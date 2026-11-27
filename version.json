@@ -1,10 +1,10 @@
 {
-  "version": "1.0.1",
-  "build": 2026112702,
-  "released_at": "2026-11-27 12:18",
-  "notes": "Windows/Mac 拆片核心提速 2 倍：1) 切镜检测取消重复全片解码并降至 320px 极速扫描，切点精度不变；2) 720p 分镜封面改用 OpenCV 单次进程内批量抽取，Windows 减少一半 ffmpeg.exe 进程启动开销；3) GIF 编码优化为 128 色差分调色板 + Bayer 抖动 + 线程隔离，速度提升 2 倍且磁盘占用减少约 34%；4) 修复更新弹窗关闭按钮对齐。",
+  "version": "1.0.2",
+  "build": 2026112703,
+  "released_at": "2026-11-27 13:04",
+  "notes": "更新《使用说明.md》（补充浏览器插件一键推送安装与用法、工作台首屏 3 分镜紧凑排版、队列彻底删除、软件内一键热更新及 Windows 提速建议），并支持后续热更新自动同步《使用说明.md》到软件根目录。",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
-  "patch_size": 261977,
-  "sha256": "dd134a52ef86111e68c89b871d53520109918ce4d4fb1b8b0f88eb8266c3e048",
-  "files_count": 30
+  "patch_size": 269319,
+  "sha256": "c1d35c37da2732827f667eac8f89e8a64a4566f4518755909d40274af7a6c810",
+  "files_count": 31
 }
