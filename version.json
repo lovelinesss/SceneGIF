@@ -1,10 +1,10 @@
 {
-  "version": "1.0.7",
-  "build": 2026112905,
-  "released_at": "2026-11-29 20:58",
-  "notes": "优化链接直达输入框：1) 将「粘贴」按钮移出输入框外侧，与「解析导入」并排对齐，不再遮挡长链接文字；2) 修正输入框单行精确高度并彻底隐藏滚动条（多行链接仍自动撑高且支持滚轮滚动）。",
+  "version": "1.0.8",
+  "build": 2026112906,
+  "released_at": "2026-11-29 21:24",
+  "notes": "修复关闭或热更新重启后所有设置选项丢失的问题：将画质敏感度、GIF分辨率/帧率、输出目录、口播开关、语音引擎、字幕校对、合并报告、浅色/深色主题、静音状态与收藏视频画质全部持久化保存到本地硬盘 data/preferences.json，彻底摆脱端口变化与 WebView2 缓存重置的影响。",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
-  "patch_size": 270794,
-  "sha256": "12afbf2dc7283997c8f04043d6169ac9f43e3a16e2d90a5b02db4e7687328342",
+  "patch_size": 272056,
+  "sha256": "6c330f2ad7c66d04dd905624a5acb79960f073c3794d4545b5fc68ac041219d7",
   "files_count": 31
 }
