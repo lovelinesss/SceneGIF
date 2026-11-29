@@ -1,10 +1,10 @@
 {
-  "version": "1.0.5",
-  "build": 2026112903,
-  "released_at": "2026-11-29 20:48",
-  "notes": "优化 Windows 端视觉观感：彻底隐藏左侧边栏与标签列表的原生灰色粗滚动条（保留鼠标滚轮顺滑滚动），并将全站内容区与弹窗滚动条美化为 6px 极细透明无箭头样式。",
+  "version": "1.0.6",
+  "build": 2026112904,
+  "released_at": "2026-11-29 20:53",
+  "notes": "1) 修复 EXE 热更新后前端静态文件未优先从 updates/frontend 加载的关键问题，从此 UI/CSS 热更真正即时生效；2) 将侧边栏底部「版本更新」与「浅色/深色外观」合并为单行并排胶囊并收紧表单间距，展开口播和清空按钮也不再溢出触发滚动条；3) 彻底隐藏侧边栏原生滚动条并美化全站滚动条。",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
-  "patch_size": 270507,
-  "sha256": "92688f9f8b9173970f6f869d7f0803684871703e276fa32b8311b8efba6dec28",
+  "patch_size": 270781,
+  "sha256": "838d3ea474a5461a42e4ef74f6d0c756b7e9eeb9b8acddac6680e4b88a973c3c",
   "files_count": 31
 }
