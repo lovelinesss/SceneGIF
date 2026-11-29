@@ -1,10 +1,10 @@
 {
-  "version": "1.0.3",
-  "build": 2026112901,
-  "released_at": "2026-11-29 19:28",
-  "notes": "修复本地 0.6B 字幕裁判模型加载漏写 import os 的问题，恢复语音与字幕融合校对满血运行。",
+  "version": "1.0.4",
+  "build": 2026112902,
+  "released_at": "2026-11-29 20:41",
+  "notes": "修复 Windows/Mac 打包环境检查更新时出现 SSL 证书校验失败（unable to get local issuer certificate）的问题：新增 certifi / 系统原生 curl (Schannel) / Gitee 通道回退机制，彻底打通一键在线更新。",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
-  "patch_size": 269216,
-  "sha256": "a0a8da70dcc10e2a99c22db2a4bdefc0457d6c0d19921393e25b2458139a0f05",
+  "patch_size": 270272,
+  "sha256": "202311b7d35e17fc65b301fa7848e6d3c06e52c3634a5a4fa3fbfa47a206904e",
   "files_count": 31
 }
