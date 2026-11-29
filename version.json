@@ -1,10 +1,10 @@
 {
-  "version": "1.0.2",
-  "build": 2026112703,
-  "released_at": "2026-11-27 13:04",
-  "notes": "更新《使用说明.md》（补充浏览器插件一键推送安装与用法、工作台首屏 3 分镜紧凑排版、队列彻底删除、软件内一键热更新及 Windows 提速建议），并支持后续热更新自动同步《使用说明.md》到软件根目录。",
+  "version": "1.0.3",
+  "build": 2026112901,
+  "released_at": "2026-11-29 19:28",
+  "notes": "修复本地 0.6B 字幕裁判模型加载漏写 import os 的问题，恢复语音与字幕融合校对满血运行。",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
-  "patch_size": 269319,
-  "sha256": "c1d35c37da2732827f667eac8f89e8a64a4566f4518755909d40274af7a6c810",
+  "patch_size": 269216,
+  "sha256": "a0a8da70dcc10e2a99c22db2a4bdefc0457d6c0d19921393e25b2458139a0f05",
   "files_count": 31
 }
