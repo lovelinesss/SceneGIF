@@ -1,10 +1,10 @@
 {
-  "version": "1.0.6",
-  "build": 2026112904,
-  "released_at": "2026-11-29 20:53",
-  "notes": "1) 修复 EXE 热更新后前端静态文件未优先从 updates/frontend 加载的关键问题，从此 UI/CSS 热更真正即时生效；2) 将侧边栏底部「版本更新」与「浅色/深色外观」合并为单行并排胶囊并收紧表单间距，展开口播和清空按钮也不再溢出触发滚动条；3) 彻底隐藏侧边栏原生滚动条并美化全站滚动条。",
+  "version": "1.0.7",
+  "build": 2026112905,
+  "released_at": "2026-11-29 20:58",
+  "notes": "优化链接直达输入框：1) 将「粘贴」按钮移出输入框外侧，与「解析导入」并排对齐，不再遮挡长链接文字；2) 修正输入框单行精确高度并彻底隐藏滚动条（多行链接仍自动撑高且支持滚轮滚动）。",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
-  "patch_size": 270781,
-  "sha256": "838d3ea474a5461a42e4ef74f6d0c756b7e9eeb9b8acddac6680e4b88a973c3c",
+  "patch_size": 270794,
+  "sha256": "12afbf2dc7283997c8f04043d6169ac9f43e3a16e2d90a5b02db4e7687328342",
   "files_count": 31
 }
