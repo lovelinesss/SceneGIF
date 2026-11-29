@@ -1,10 +1,10 @@
 {
-  "version": "1.0.4",
-  "build": 2026112902,
-  "released_at": "2026-11-29 20:41",
-  "notes": "修复 Windows/Mac 打包环境检查更新时出现 SSL 证书校验失败（unable to get local issuer certificate）的问题：新增 certifi / 系统原生 curl (Schannel) / Gitee 通道回退机制，彻底打通一键在线更新。",
+  "version": "1.0.5",
+  "build": 2026112903,
+  "released_at": "2026-11-29 20:48",
+  "notes": "优化 Windows 端视觉观感：彻底隐藏左侧边栏与标签列表的原生灰色粗滚动条（保留鼠标滚轮顺滑滚动），并将全站内容区与弹窗滚动条美化为 6px 极细透明无箭头样式。",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
-  "patch_size": 270272,
-  "sha256": "202311b7d35e17fc65b301fa7848e6d3c06e52c3634a5a4fa3fbfa47a206904e",
+  "patch_size": 270507,
+  "sha256": "92688f9f8b9173970f6f869d7f0803684871703e276fa32b8311b8efba6dec28",
   "files_count": 31
 }
