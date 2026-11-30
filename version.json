@@ -1,10 +1,10 @@
 {
-  "version": "1.0.14",
-  "build": 2026113007,
-  "released_at": "2026-11-30 22:23",
-  "notes": "优化浅色/深色外观切换动效：引入 GPU 合成级 View Transitions 整窗 280ms 柔滑交叉溶解（并附带全元素同步缓动回退），手动切换与跟随系统切换均呈现类 macOS 原生丝滑过渡。",
+  "version": "1.0.15",
+  "build": 2026113008,
+  "released_at": "2026-11-30 22:26",
+  "notes": "重做浅色/深色切换过渡动画为 macOS 原生同款 420ms 无闪烁叠加溶解：截图瞬间冻结子元素零散动画避免半途抢跑，旧层垫底新层柔和覆盖（并修复 WebKit 回退分支双帧触发逻辑）。",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
-  "patch_size": 276404,
-  "sha256": "ece291787df3354794c3eb6fe304821c0369371cbdc31e443b4824bb8903cb47",
+  "patch_size": 276686,
+  "sha256": "59d28f53015de31752ceaaf71be0a35c1dababcc7b90ba39d13984a012e64632",
   "files_count": 31
 }
