@@ -1,10 +1,10 @@
 {
   "version": "1.0.10",
-  "build": 2026113002,
-  "released_at": "2026-11-30 10:45",
-  "notes": "彻底修复软件最小化后拆片变慢/看似暂停的问题：1) Windows 11 主动退出 EcoQoS 效率模式（SetProcessInformation）并锁定正常 CPU 优先级与 ffmpeg 子进程优先级，防止最小化被系统扔到低频小核；2) 任务运行期间开启防休眠/macOS 防 App Nap；3) 前端新增独立 Web Worker 心跳驱动任务进度与浏览器推送接收，最小化也不冻结。",
+  "build": 2026113003,
+  "released_at": "2026-11-30 10:46",
+  "notes": "彻底修复软件最小化后拆片变慢/看似暂停的问题：1) Windows 11 主动退出 EcoQoS 效率模式（SetProcessInformation）并锁定主进程与 ffmpeg 子进程正常 CPU 优先级，防止最小化被系统降频扔到小核；2) 任务运行期间开启防休眠/macOS 防 App Nap；3) 前端新增独立 Web Worker 心跳驱动进度与浏览器推送接收，最小化不再冻结。",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
-  "patch_size": 274543,
-  "sha256": "f32e907c87d0d91abeed273ae40dec03259319b751f948e21c138d48537369fc",
+  "patch_size": 274542,
+  "sha256": "5333b1837a0720a70e0bb99177d6edc5603dd35958e7bdd55d0e85735f25e5b6",
   "files_count": 31
 }
