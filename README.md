@@ -1,6 +1,6 @@
 # SceneGIF 热更新通道
 
-- 最新版本：`v1.0.10` (build `2026113003`)
-- 发布时间：2026-11-30 10:46
+- 最新版本：`v1.0.11` (build `2026113004`)
+- 发布时间：2026-11-30 10:54
 - 补丁大小：268 KB
-- 更新说明：彻底修复软件最小化后拆片变慢/看似暂停的问题：1) Windows 11 主动退出 EcoQoS 效率模式（SetProcessInformation）并锁定主进程与 ffmpeg 子进程正常 CPU 优先级，防止最小化被系统降频扔到小核；2) 任务运行期间开启防休眠/macOS 防 App Nap；3) 前端新增独立 Web Worker 心跳驱动进度与浏览器推送接收，最小化不再冻结。
+- 更新说明：彻底解决「捕捉热词（画面字幕 OCR）」在最小化/切后台时卡住不动的问题：1) 关闭 PP-OCRv5 与 CLIP 的 ONNX Runtime 自旋锁空转（allow_spinning=0），消除 Windows 后台线程自旋锁饥饿；2) 为 RapidOCR 开启 CPU 内存池（enable_cpu_mem_arena=True）减少 Windows 堆锁竞争；3) 任务期间同时对工作线程退出 Windows 11 EcoQoS 并提升为 ABOVE_NORMAL 优先级（任务结束自动恢复）；4) 优化 Gitee 更新源优先走实时接口，发布新版本秒级可见。
