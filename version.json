@@ -1,10 +1,10 @@
 {
-  "version": "1.0.8",
-  "build": 2026112906,
-  "released_at": "2026-11-29 21:24",
-  "notes": "修复关闭或热更新重启后所有设置选项丢失的问题：将画质敏感度、GIF分辨率/帧率、输出目录、口播开关、语音引擎、字幕校对、合并报告、浅色/深色主题、静音状态与收藏视频画质全部持久化保存到本地硬盘 data/preferences.json，彻底摆脱端口变化与 WebView2 缓存重置的影响。",
+  "version": "1.0.9",
+  "build": 2026113001,
+  "released_at": "2026-11-30 10:33",
+  "notes": "浏览器插件升级至 v1.0.6：修复从主页/瀑布流点进抖音、小红书、B站等视频详情页或全屏弹窗后，瀑布流「⚡ 推送」按钮残留/穿透显示的问题；返回瀑布流列表时自动恢复显示。",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
-  "patch_size": 272056,
-  "sha256": "6c330f2ad7c66d04dd905624a5acb79960f073c3794d4545b5fc68ac041219d7",
+  "patch_size": 272907,
+  "sha256": "b5b64dfdb9152a515cdad07553f858f2339fa75ee0993be1c11962b99d84e932",
   "files_count": 31
 }
