@@ -1,10 +1,10 @@
 {
-  "version": "1.0.21",
-  "build": 2026120305,
-  "released_at": "2026-12-03 15:16",
-  "notes": "修复小红书主页/博主主页/搜索页与抖音主页未显示悬浮推送按钮的问题（插件升级至 v1.0.8，支持识别个人主页与搜索页卡片链接、兄弟节点链接及弹窗真实可见性校验）",
+  "version": "1.0.22",
+  "build": 2026120306,
+  "released_at": "2026-12-03 15:37",
+  "notes": "浏览器插件升级至 v1.0.9：新增「仅下载」功能（卡片悬浮⬇按钮、弹窗单条/批量仅下载、右键仅下载、打开下载目录），不进入拆解队列直接保存至 下载/SceneGIF下载；彻底修复小红书图文整组无水印原图下载并自动将 WebP/AVIF 转为高画质通用 JPG",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
-  "patch_size": 283162,
-  "sha256": "2281150113bf2847a5854a76b11807e2a3e7392c0c1dea463fb0abc012815e7b",
+  "patch_size": 292414,
+  "sha256": "ba565e0483c13e8f59e3990bdc43e02ed1498e40bd8e104f3545feee87bc090d",
   "files_count": 31
 }
