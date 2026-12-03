@@ -1,10 +1,10 @@
 {
-  "version": "1.0.20",
-  "build": 2026120304,
-  "released_at": "2026-12-03 15:01",
-  "notes": "彻底解决小红书下载视频带水印的问题：1) 链接直达解析与隐藏网页解析改为优先提取小红书无水印原片 originVideoKey（支持多 CDN 节点自动回退），仅在无原片时回退转码流；2) 浏览器插件升级至 v1.0.7，在瀑布流与详情页优先抓取无水印 originVideoKey；3) 后端接收浏览器推送时若收到带水印 /stream/ 流，也会自动升级拉取无水印原片。",
+  "version": "1.0.21",
+  "build": 2026120305,
+  "released_at": "2026-12-03 15:16",
+  "notes": "修复小红书主页/博主主页/搜索页与抖音主页未显示悬浮推送按钮的问题（插件升级至 v1.0.8，支持识别个人主页与搜索页卡片链接、兄弟节点链接及弹窗真实可见性校验）",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
-  "patch_size": 281092,
-  "sha256": "a72f8a71919a26a7f06155f47bfdb43522328d7feeae82f92ab74d5ac82a46f0",
+  "patch_size": 283162,
+  "sha256": "2281150113bf2847a5854a76b11807e2a3e7392c0c1dea463fb0abc012815e7b",
   "files_count": 31
 }
