@@ -1,10 +1,10 @@
 {
-  "version": "1.0.19",
-  "build": 2026120303,
-  "released_at": "2026-12-03 11:32",
-  "notes": "分镜工作台新增「黄金前 3 秒」重点强调：1) 自动识别前 3 秒内的全部镜头，添加琥珀金左侧强调色带、柔和微光底色与「⚡ 黄金前3秒」徽章（深/浅色双主题精调，零额外首屏占位）；2) 在前 3 秒与正片之间插入极细 3 秒分界线，直观看清切镜次数并支持一键「复制前3秒钩子」；3) 顶部单行筛选栏新增「⚡ 黄金前3秒」快捷筛选胶囊。",
+  "version": "1.0.20",
+  "build": 2026120304,
+  "released_at": "2026-12-03 15:01",
+  "notes": "彻底解决小红书下载视频带水印的问题：1) 链接直达解析与隐藏网页解析改为优先提取小红书无水印原片 originVideoKey（支持多 CDN 节点自动回退），仅在无原片时回退转码流；2) 浏览器插件升级至 v1.0.7，在瀑布流与详情页优先抓取无水印 originVideoKey；3) 后端接收浏览器推送时若收到带水印 /stream/ 流，也会自动升级拉取无水印原片。",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
-  "patch_size": 279069,
-  "sha256": "0937fddb670d49cc99b05fcebb388fba6297a5de66cdea3c6986970823d40c1d",
+  "patch_size": 281092,
+  "sha256": "a72f8a71919a26a7f06155f47bfdb43522328d7feeae82f92ab74d5ac82a46f0",
   "files_count": 31
 }
