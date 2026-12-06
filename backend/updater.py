@@ -30,19 +30,29 @@ from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
-# Update repository configuration (Gitee public update channel)
+# Dual update repository configuration:
+# 1) Gitee public update channel (primary for China mainland speed)
+# 2) GitHub SceneGIF `updates` branch (automatic failover & international mirror)
 DEFAULT_GITEE_OWNER = "lovelinessovo"
 DEFAULT_GITEE_REPO = "scenegif-updates"
 DEFAULT_GITEE_BRANCH = "master"
 
+DEFAULT_GITHUB_OWNER = "lovelinesss"
+DEFAULT_GITHUB_REPO = "SceneGIF"
+DEFAULT_GITHUB_BRANCH = "updates"
+
 DEFAULT_MANIFEST_URLS = [
     f"https://gitee.com/api/v5/repos/{DEFAULT_GITEE_OWNER}/{DEFAULT_GITEE_REPO}/contents/version.json?ref={DEFAULT_GITEE_BRANCH}",
     f"https://gitee.com/{DEFAULT_GITEE_OWNER}/{DEFAULT_GITEE_REPO}/raw/{DEFAULT_GITEE_BRANCH}/version.json",
+    f"https://raw.githubusercontent.com/{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}/{DEFAULT_GITHUB_BRANCH}/version.json",
+    f"https://api.github.com/repos/{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}/contents/version.json?ref={DEFAULT_GITHUB_BRANCH}",
 ]
 
 DEFAULT_PATCH_URLS = [
     f"https://gitee.com/{DEFAULT_GITEE_OWNER}/{DEFAULT_GITEE_REPO}/raw/{DEFAULT_GITEE_BRANCH}/scenegif_patch.zip",
     f"https://gitee.com/api/v5/repos/{DEFAULT_GITEE_OWNER}/{DEFAULT_GITEE_REPO}/contents/scenegif_patch.zip?ref={DEFAULT_GITEE_BRANCH}",
+    f"https://raw.githubusercontent.com/{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}/{DEFAULT_GITHUB_BRANCH}/scenegif_patch.zip",
+    f"https://api.github.com/repos/{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}/contents/scenegif_patch.zip?ref={DEFAULT_GITHUB_BRANCH}",
 ]
 
 # Strict allowlist of hot-updatable relative paths inside a patch zip
@@ -117,7 +127,7 @@ def get_current_version_info() -> Dict[str, Any]:
         "base_version": str(base_ver.get("version") or "1.0.0"),
         "hotfix_active": hotfix_active,
         "is_frozen": bool(getattr(sys, "frozen", False)),
-        "repo": f"{DEFAULT_GITEE_OWNER}/{DEFAULT_GITEE_REPO}",
+        "repo": f"{DEFAULT_GITEE_OWNER}/{DEFAULT_GITEE_REPO} + GitHub:{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}@{DEFAULT_GITHUB_BRANCH}",
         "updates_dir": str(updates_dir),
     }
 
@@ -232,9 +242,13 @@ def _http_get_bytes(url: str, timeout: int = 15, progress_cb=None) -> Tuple[byte
         return curl_bytes, ""
 
     # 4. Last-resort fallback for frozen PyInstaller / corporate HTTPS proxy environments
-    #    (only for our hardcoded gitee.com update channel; patch ZIP is still verified by SHA-256)
+    #    (only for our hardcoded Gitee & GitHub update channels; patch ZIP is still verified by SHA-256)
     host = (urllib.parse.urlparse(bust_url).hostname or "").lower()
-    if host == "gitee.com" or host.endswith(".gitee.com"):
+    if (
+        host == "gitee.com"
+        or host.endswith(".gitee.com")
+        or host in ("raw.githubusercontent.com", "api.github.com", "github.com")
+    ):
         unverified_ctx = ssl._create_unverified_context()
         return _urllib_fetch(req, timeout=timeout, context=unverified_ctx, progress_cb=progress_cb)
 
@@ -443,6 +457,11 @@ def apply_online_update(timeout: int = 45) -> Dict[str, Any]:
         candidate_urls: List[str] = []
         if manifest.get("patch_url"):
             candidate_urls.append(str(manifest["patch_url"]).strip())
+        if isinstance(manifest.get("patch_urls"), list):
+            for u in manifest["patch_urls"]:
+                us = str(u or "").strip()
+                if us and us not in candidate_urls:
+                    candidate_urls.append(us)
         for u in DEFAULT_PATCH_URLS:
             if u not in candidate_urls:
                 candidate_urls.append(u)

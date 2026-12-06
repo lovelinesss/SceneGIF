@@ -33,6 +33,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent
 WIN_MIRROR = PROJECT_ROOT.parent / "SceneGIF_Windows_Build"
 PUBLISH_WORK_DIR = Path.home() / ".scenegif_gitee_publish_repo"
+GITHUB_SOURCE_WORK_DIR = Path.home() / ".scenegif_github_source_repo"
 LOCAL_DIST_DIR = PROJECT_ROOT / "data" / "release_patches"
 
 GITEE_OWNER = "lovelinessovo"
@@ -40,6 +41,21 @@ GITEE_REPO = "scenegif-updates"
 GITEE_BRANCH = "master"
 GITEE_SSH_URL = f"git@gitee.com:{GITEE_OWNER}/{GITEE_REPO}.git"
 RAW_BASE_URL = f"https://gitee.com/{GITEE_OWNER}/{GITEE_REPO}/raw/{GITEE_BRANCH}"
+
+GITHUB_OWNER = "lovelinesss"
+GITHUB_REPO = "SceneGIF"
+GITHUB_UPDATES_BRANCH = "updates"
+GITHUB_SOURCE_BRANCH = "master"
+GITHUB_SSH_URL = f"git@github.com:{GITHUB_OWNER}/{GITHUB_REPO}.git"
+GITHUB_RAW_UPDATES_BASE = f"https://raw.githubusercontent.com/{GITHUB_OWNER}/{GITHUB_REPO}/{GITHUB_UPDATES_BRANCH}"
+
+SOURCE_EXCLUDE_DIRS = {
+    ".git", ".stitch", "models", "bin", "data", "venv", ".venv", "env",
+    "build", "dist", "updates", "updates_prev", "SceneGIF.iconset",
+    "__pycache__", "tools", ".vscode", ".idea", "视频同级目录",
+}
+SOURCE_EXCLUDE_EXTS = {".pyc", ".pyo", ".xlsx", ".gif", ".mp4", ".mov", ".mkv", ".zip", ".log"}
+SOURCE_EXCLUDE_NAMES = {".DS_Store", "Thumbs.db", "ehthumbs.db", "error.log", ".env", ".env.local"}
 
 INCLUDE_FILES = ["server.py", "使用说明.md"]
 INCLUDE_DIRS = ["backend", "frontend", "browser_extension"]
@@ -114,6 +130,12 @@ def build_patch_zip(version: str, build_num: int, notes: str, out_dir: Path):
         "released_at": released_at,
         "notes": notes,
         "patch_url": f"{RAW_BASE_URL}/scenegif_patch.zip",
+        "patch_urls": [
+            f"{RAW_BASE_URL}/scenegif_patch.zip",
+            f"https://gitee.com/api/v5/repos/{GITEE_OWNER}/{GITEE_REPO}/contents/scenegif_patch.zip?ref={GITEE_BRANCH}",
+            f"{GITHUB_RAW_UPDATES_BASE}/scenegif_patch.zip",
+            f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/contents/scenegif_patch.zip?ref={GITHUB_UPDATES_BRANCH}",
+        ],
         "patch_size": size_bytes,
         "sha256": sha256,
         "files_count": len(items) + 1,
@@ -210,12 +232,71 @@ def push_to_gitee(manifest: dict, zip_path: Path, manifest_path: Path):
     run_git(["push", "-u", "origin", GITEE_BRANCH], PUBLISH_WORK_DIR)
 
 
+def push_updates_to_github(manifest: dict):
+    """Mirror the exact same hot-update commit from PUBLISH_WORK_DIR to GitHub SceneGIF `updates` branch."""
+    remotes = run_git(["remote"], PUBLISH_WORK_DIR).splitlines()
+    if "github" not in remotes:
+        run_git(["remote", "add", "github", GITHUB_SSH_URL], PUBLISH_WORK_DIR)
+    else:
+        run_git(["remote", "set-url", "github", GITHUB_SSH_URL], PUBLISH_WORK_DIR)
+    run_git(["push", "--force", "github", f"{GITEE_BRANCH}:{GITHUB_UPDATES_BRANCH}"], PUBLISH_WORK_DIR)
+
+
+def sync_source_to_github_master(manifest: dict):
+    """Sync clean source-only files (excluding models/bin/data) to GitHub SceneGIF `master` branch."""
+    if not GITHUB_SOURCE_WORK_DIR.exists():
+        GITHUB_SOURCE_WORK_DIR.mkdir(parents=True, exist_ok=True)
+        run_git(["init", "-b", GITHUB_SOURCE_BRANCH], GITHUB_SOURCE_WORK_DIR)
+        run_git(["remote", "add", "origin", GITHUB_SSH_URL], GITHUB_SOURCE_WORK_DIR)
+        run_git(["config", "user.name", GITHUB_OWNER], GITHUB_SOURCE_WORK_DIR)
+        run_git(["config", "user.email", f"{GITHUB_OWNER}@users.noreply.github.com"], GITHUB_SOURCE_WORK_DIR)
+    else:
+        run_git(["remote", "set-url", "origin", GITHUB_SSH_URL], GITHUB_SOURCE_WORK_DIR)
+
+    try:
+        run_git(["fetch", "origin", GITHUB_SOURCE_BRANCH], GITHUB_SOURCE_WORK_DIR)
+        run_git(["reset", "--hard", f"origin/{GITHUB_SOURCE_BRANCH}"], GITHUB_SOURCE_WORK_DIR)
+    except Exception:
+        pass
+
+    # Clean tracked working tree except .git before copying fresh clean snapshot
+    for child in list(GITHUB_SOURCE_WORK_DIR.iterdir()):
+        if child.name == ".git":
+            continue
+        if child.is_dir():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+
+    for root, dirs, files in os.walk(PROJECT_ROOT):
+        rel_root = Path(root).relative_to(PROJECT_ROOT)
+        dirs[:] = [d for d in dirs if d not in SOURCE_EXCLUDE_DIRS and not d.endswith(".egg-info")]
+        for fname in files:
+            if fname in SOURCE_EXCLUDE_NAMES or fname.startswith("._"):
+                continue
+            p = Path(root) / fname
+            if p.suffix.lower() in SOURCE_EXCLUDE_EXTS:
+                continue
+            target = GITHUB_SOURCE_WORK_DIR / rel_root / fname
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(p, target)
+
+    run_git(["add", "-A"], GITHUB_SOURCE_WORK_DIR)
+    status = run_git(["status", "--porcelain"], GITHUB_SOURCE_WORK_DIR)
+    if not status:
+        print("[INFO] GitHub master 源码已是最新，无需重复提交。")
+        return
+    run_git(["commit", "-m", f"release: v{manifest['version']} (build {manifest['build']}) - {manifest['notes'][:60]}"], GITHUB_SOURCE_WORK_DIR)
+    run_git(["push", "-u", "origin", GITHUB_SOURCE_BRANCH], GITHUB_SOURCE_WORK_DIR)
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Build & publish SceneGIF hot-update patch to Gitee")
-    parser.add_argument("--version", "-v", required=True, help="Version string, e.g. 1.0.1")
+    parser = argparse.ArgumentParser(description="Build & publish SceneGIF hot-update patch to Gitee + GitHub")
+    parser.add_argument("--version", "-v", required=True, help="Version string, e.g. 1.0.27")
     parser.add_argument("--notes", "-n", default="常规体验优化与问题修复", help="Release notes shown in app")
     parser.add_argument("--build", "-b", type=int, default=0, help="Numeric monotonic build number")
-    parser.add_argument("--no-push", action="store_true", help="Only build local patch zip without pushing to Gitee")
+    parser.add_argument("--no-push", action="store_true", help="Only build local patch zip without pushing")
+    parser.add_argument("--skip-github-source", action="store_true", help="Skip syncing clean source to GitHub master")
     args = parser.parse_args()
 
     build_num = args.build or int(time.strftime("%Y%m%d%H"))
@@ -234,9 +315,20 @@ def main():
     print(f"     离线补丁：{archived_zip}")
 
     if not args.no_push:
-        print(f"[...] 正在推送到 Gitee ({GITEE_SSH_URL})...")
+        print(f"[...] 1/3 正在推送补丁到 Gitee ({GITEE_SSH_URL})...")
         push_to_gitee(manifest, zip_path, manifest_path)
-        print("[OK] 已推送至 Gitee！Windows 端点击「检查更新」即可一键秒更。")
+        print("[OK] 已推送至 Gitee！")
+
+        print(f"[...] 2/3 正在同步补丁到 GitHub updates 分支 ({GITHUB_SSH_URL} -> {GITHUB_UPDATES_BRANCH})...")
+        push_updates_to_github(manifest)
+        print("[OK] 已同步至 GitHub updates 分支！")
+
+        if not args.skip_github_source:
+            print(f"[...] 3/3 正在同步纯源码到 GitHub master ({GITHUB_SSH_URL} -> {GITHUB_SOURCE_BRANCH})...")
+            sync_source_to_github_master(manifest)
+            print("[OK] 已同步源码至 GitHub master！")
+
+        print("[DONE] Gitee + GitHub 双通道已全部同步完成！")
 
 
 if __name__ == "__main__":
