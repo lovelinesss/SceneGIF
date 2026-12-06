@@ -1,0 +1,47 @@
+# Python & Build Artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+build/
+dist/
+
+# Virtual Environments & Env Files
+venv/
+.venv/
+env/
+.env
+.env.local
+
+# Large Offline Models & Binaries (distribute via GitHub Releases)
+models/
+bin/
+tools/offline_packages/
+
+# Runtime User Data, Hot-Update Caches & Exports
+data/
+updates/
+updates_prev/
+视频同级目录/
+*.xlsx
+*.gif
+*.mp4
+*.mov
+*.mkv
+*.zip
+
+# Design Scratch & Local IDE/OS Files
+.stitch/
+SceneGIF.iconset/
+.vscode/
+.idea/
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+error.log
+*.log

@@ -1,0 +1,66 @@
+{
+  "manifest_version": 3,
+  "name": "SceneGIF 爆款视频一键推送",
+  "version": "1.0.12",
+  "description": "逛巨量创意、蝉妈妈、抖音、小红书或任意视频/图文网页时，卡片默认显示「推送拆解」与「仅下载」按钮，支持小红书无水印原片与高清原图一键保存。",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "contextMenus",
+    "storage",
+    "downloads"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "icons": {
+    "128": "icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "一键推送视频到 SceneGIF",
+    "default_icon": {
+      "128": "icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.douyin.com/*",
+        "https://*.xiaohongshu.com/*",
+        "https://cc.oceanengine.com/*",
+        "https://*.chanmama.com/*",
+        "https://*.kaogujia.com/*",
+        "https://*.bilibili.com/*"
+      ],
+      "js": ["content_bridge.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*.douyin.com/*",
+        "https://*.xiaohongshu.com/*",
+        "https://cc.oceanengine.com/*",
+        "https://*.chanmama.com/*",
+        "https://*.kaogujia.com/*",
+        "https://*.bilibili.com/*"
+      ],
+      "js": ["content_overlay.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    }
+  ],
+  "commands": {
+    "push-current-video": {
+      "suggested_key": {
+        "default": "Alt+S",
+        "mac": "Alt+S"
+      },
+      "description": "一键推送当前页面视频到 SceneGIF"
+    }
+  }
+}

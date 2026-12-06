@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>SceneGIF 爆款视频一键推送</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 350px;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "Microsoft YaHei", sans-serif;
+      background: #ffffff;
+      color: #18181b;
+      padding: 14px;
+      user-select: none;
+    }
+    @media (prefers-color-scheme: dark) {
+      body { background: #161618; color: #f4f4f5; }
+      .card, .toggle-row, .history-item, .wf-item { background: #202024 !important; border-color: rgba(255,255,255,0.09) !important; }
+      .wf-item:hover { border-color: rgba(59,130,246,0.5) !important; }
+      .secondary-btn { background: #26262b !important; color: #e4e4e7 !important; border-color: rgba(255,255,255,0.12) !important; }
+      .muted { color: #a1a1aa !important; }
+      .status-pill.offline { background: rgba(239,68,68,0.16) !important; }
+      .shortcut-hint { color: #71717a !important; }
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 11px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .brand img {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+    }
+    .ver-tag {
+      font-size: 10px;
+      font-weight: 600;
+      color: #71717a;
+      background: rgba(113,113,122,0.12);
+      padding: 1px 5px;
+      border-radius: 5px;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 99px;
+      background: rgba(34, 197, 94, 0.14);
+      color: #16a34a;
+    }
+    .status-pill.offline {
+      background: rgba(239, 68, 68, 0.12);
+      color: #ef4444;
+    }
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    .card {
+      background: #f8fafc;
+      border: 1px solid #e4e4e7;
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
+    .page-title {
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.4;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      margin-bottom: 6px;
+    }
+    .detect-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      color: #2563eb;
+      background: rgba(37, 99, 235, 0.10);
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-weight: 600;
+    }
+    .detect-tag.fallback {
+      color: #71717a;
+      background: rgba(113, 113, 122, 0.12);
+    }
+    .push-btn {
+      width: 100%;
+      height: 36px;
+      border: none;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: transform 0.12s ease, opacity 0.15s ease;
+      margin-bottom: 8px;
+    }
+    .push-btn:hover:not(:disabled) { opacity: 0.94; }
+    .push-btn:active:not(:disabled) { transform: scale(0.985); }
+    .push-btn:disabled { opacity: 0.48; cursor: not-allowed; }
+    .dl-btn {
+      width: 100%;
+      height: 34px;
+      border-radius: 9px;
+      border: 1px solid rgba(13, 148, 136, 0.36);
+      background: rgba(13, 148, 136, 0.11);
+      color: #0f766e;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: transform 0.12s ease, background 0.15s ease, opacity 0.15s ease;
+      margin-bottom: 8px;
+    }
+    .dl-btn:hover:not(:disabled) { background: rgba(13, 148, 136, 0.18); }
+    .dl-btn:active:not(:disabled) { transform: scale(0.985); }
+    .dl-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    @media (prefers-color-scheme: dark) {
+      .dl-btn {
+        background: rgba(20, 184, 166, 0.16);
+        border-color: rgba(45, 212, 191, 0.36);
+        color: #5eead4;
+      }
+      .dl-btn:hover:not(:disabled) { background: rgba(20, 184, 166, 0.24); }
+    }
+    .secondary-btn {
+      width: 100%;
+      height: 32px;
+      border-radius: 8px;
+      border: 1px solid #d4d4d8;
+      background: #f4f4f5;
+      color: #18181b;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      margin-bottom: 9px;
+      transition: all 0.15s ease;
+    }
+    .secondary-btn.is-active {
+      border-color: rgba(22, 163, 74, 0.45) !important;
+      background: rgba(22, 163, 74, 0.12) !important;
+      color: #16a34a !important;
+    }
+    /* Waterfall Multi-Select Panel */
+    .wf-section {
+      margin-bottom: 10px;
+    }
+    .wf-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+    .wf-toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .link-btn {
+      background: transparent;
+      border: none;
+      color: #2563eb;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 0;
+    }
+    .wf-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 210px;
+      overflow-y: auto;
+      padding-right: 2px;
+      margin-bottom: 8px;
+    }
+    .wf-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: #f8fafc;
+      border: 1px solid #e4e4e7;
+      cursor: pointer;
+      transition: border-color 0.14s ease;
+    }
+    .wf-item:hover {
+      border-color: #93c5fd;
+    }
+    .wf-item input[type="checkbox"] {
+      width: 14px;
+      height: 14px;
+      accent-color: #2563eb;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+    .wf-thumb {
+      width: 32px;
+      height: 42px;
+      border-radius: 5px;
+      object-fit: cover;
+      background: #27272a;
+      flex-shrink: 0;
+    }
+    .wf-meta {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .wf-title {
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.3;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .wf-sub {
+      font-size: 10px;
+      color: #71717a;
+    }
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: #f8fafc;
+      border: 1px solid #e4e4e7;
+      font-size: 12px;
+      margin-bottom: 8px;
+      cursor: pointer;
+    }
+    .toggle-row input {
+      width: 15px;
+      height: 15px;
+      accent-color: #2563eb;
+      cursor: pointer;
+    }
+    .feedback {
+      font-size: 12px;
+      min-height: 16px;
+      margin-bottom: 8px;
+      text-align: center;
+      font-weight: 500;
+    }
+    .feedback.ok { color: #16a34a; }
+    .feedback.err { color: #ef4444; }
+    .section-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: #71717a;
+      margin-bottom: 6px;
+    }
+    .history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      max-height: 125px;
+      overflow-y: auto;
+    }
+    .history-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 9px;
+      border-radius: 8px;
+      background: #f8fafc;
+      border: 1px solid #e4e4e7;
+      font-size: 11px;
+    }
+    .history-name {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 500;
+    }
+    .history-state { flex-shrink: 0; font-weight: 600; }
+    .history-state.downloading { color: #2563eb; }
+    .history-state.ready { color: #16a34a; }
+    .history-state.failed { color: #ef4444; }
+    .muted { color: #71717a; }
+    .shortcut-hint {
+      margin-top: 8px;
+      font-size: 10.5px;
+      color: #a1a1aa;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">
+      <img src="icon128.png" alt="SceneGIF">
+      <span>SceneGIF 一键推送</span>
+      <span id="extVersionTag" class="ver-tag">v1.0.5</span>
+    </div>
+    <span id="statusPill" class="status-pill offline">
+      <span class="dot"></span>
+      <span id="statusText">检测中...</span>
+    </span>
+  </div>
+
+  <!-- Always-accessible Card Overlay Mode Toggle -->
+  <button id="toggleOverlayBtn" class="secondary-btn" type="button" style="display: none;">
+    <span>✨ 在页面每张卡片上显示「悬浮推送按钮」</span>
+  </button>
+
+  <!-- Mode 1: Single Video / Image Mode -->
+  <div id="singleModeBox">
+    <div class="card">
+      <div id="pageTitle" class="page-title muted">正在读取当前网页...</div>
+      <span id="detectTag" class="detect-tag fallback">检测视频/图文源中...</span>
+    </div>
+    <button id="pushBtn" class="push-btn" disabled>
+      <span>⚡ 一键推送当前视频到 SceneGIF</span>
+    </button>
+    <button id="downloadOnlyBtn" class="dl-btn" type="button" disabled>
+      <span>⬇ 仅下载无水印原片 / 原图到本地</span>
+    </button>
+  </div>
+
+  <!-- Mode 2: Waterfall / Grid Multi-Select Mode -->
+  <div id="waterfallSection" class="wf-section" style="display: none;">
+    <div class="wf-toolbar">
+      <span id="wfCountLabel" class="section-title" style="margin-bottom: 0;">当前页扫描到 0 条素材</span>
+      <div class="wf-toolbar-actions">
+        <button id="wfSelectAllBtn" class="link-btn" type="button">全选</button>
+        <button id="wfClearBtn" class="link-btn" type="button" style="color: #71717a;">清空</button>
+      </div>
+    </div>
+    <div id="wfList" class="wf-list"></div>
+    <button id="batchPushBtn" class="push-btn" disabled>
+      <span>⚡ 批量推送已选视频 (0 条)</span>
+    </button>
+    <button id="batchDownloadBtn" class="dl-btn" type="button" disabled>
+      <span>⬇ 批量仅下载已选原片/原图 (0 条)</span>
+    </button>
+  </div>
+
+  <label class="toggle-row">
+    <span>推送完成后自动开始拆解</span>
+    <input type="checkbox" id="autoProcessToggle" checked>
+  </label>
+
+  <div id="feedback" class="feedback"></div>
+
+  <div class="wf-toolbar" style="margin-bottom: 6px;">
+    <span class="section-title" style="margin-bottom: 0;">最近推送 / 下载记录</span>
+    <div class="wf-toolbar-actions">
+      <button id="openDownloadsBtn" class="link-btn" type="button" style="display: none;">📂 打开下载目录</button>
+      <button id="clearHistoryBtn" class="link-btn" type="button" style="color: #71717a;">清空</button>
+    </div>
+  </div>
+  <div id="historyList" class="history-list">
+    <div class="muted" style="font-size: 11px; text-align: center; padding: 8px 0;">暂无记录</div>
+  </div>
+
+  <div class="shortcut-hint">详情页快捷键 Option+S / Alt+S · 「仅下载」直接保存到 下载/SceneGIF下载</div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+name: Build Windows Release
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Build SceneGIF.exe with PyInstaller
+        shell: cmd
+        run: |
+          python -m PyInstaller ^
+            --name "SceneGIF" ^
+            --icon "SceneGIF.ico" ^
+            --windowed ^
+            --onedir ^
+            --noconfirm ^
+            --add-data "frontend;frontend" ^
+                            --hidden-import "pywebview" ^
+            --hidden-import "pythonnet" ^
+            --hidden-import "xlsxwriter" ^
+            --hidden-import "numpy" ^
+            --hidden-import "server" ^
+            --hidden-import "backend" ^
+            --collect-all "sherpa_onnx" ^
+            app.py
+
+      - name: Upload Windows Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SceneGIF-Windows-x64-Exe
+          path: dist/SceneGIF/
