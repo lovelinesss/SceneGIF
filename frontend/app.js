@@ -4253,7 +4253,7 @@ async function openExtensionFolderFromUpdate() {
     if (!resp.ok || !data.ok) {
       throw new Error(data.error || '无法打开插件目录');
     }
-    showToast('已打开最新浏览器插件目录');
+    showToast('已定位 browser_extension 文件夹，直接拖入浏览器扩展页即可');
   } catch (e) {
     showToast(`打开插件目录失败：${e.message || e}`);
   }

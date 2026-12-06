@@ -199,6 +199,25 @@ def open_folder(path: str) -> bool:
         return False
 
 
+def reveal_in_file_manager(path: str) -> bool:
+    """Open parent folder in the OS file manager with the target file/folder highlighted for drag-and-drop."""
+    try:
+        target = os.path.normpath(os.path.abspath(path))
+        system = platform.system()
+        if system == "Windows":
+            # explorer /select,"<path>" opens parent directory and selects the folder itself
+            subprocess.Popen(f'explorer /select,"{target}"', shell=False)
+        elif system == "Darwin":
+            subprocess.Popen(["open", "-R", target], **get_subprocess_kwargs())
+        else:
+            parent = str(Path(target).parent)
+            subprocess.Popen(["xdg-open", parent], **get_subprocess_kwargs())
+        return True
+    except Exception as e:
+        print(f"Failed to reveal in file manager: {e}")
+        return open_folder(str(Path(path).parent))
+
+
 def select_folder() -> str:
     """Open a native OS folder picker dialog and return the selected path."""
     try:

@@ -179,7 +179,7 @@
     '测速中...': 'Testing...',
     '不可达': 'Offline',
     '🧩 浏览器插件同步更新': '🧩 Browser Extension Update Guide',
-    '📂 打开插件目录': '📂 Open Extension Folder',
+    '📂 定位插件文件夹': '📂 Reveal Extension Folder',
     '📋 复制扩展页地址': '📋 Copy Extensions URL',
     '仅下载约 300KB 纯代码增量补丁，绝不改动你的模型、历史任务和灵感库，支持异常自动回滚。': 'Downloads a ~300 KB code-only incremental patch with SHA-256 verification & auto-rollback. Your models, history, and library stay untouched.',
     '准备中...': 'Preparing...',

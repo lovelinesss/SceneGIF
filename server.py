@@ -698,11 +698,12 @@ class RequestHandler(BaseHTTPRequestHandler):
 
             if path == "/api/update/open-extension-dir":
                 from backend.updater import get_active_extension_dir
+                from backend.utils import reveal_in_file_manager
                 ext_dir = get_active_extension_dir()
                 if not ext_dir.exists():
                     self.send_json(404, {"ok": False, "error": "未找到 browser_extension 目录"})
                     return
-                open_folder(str(ext_dir))
+                reveal_in_file_manager(str(ext_dir))
                 self.send_json(200, {"ok": True, "extension_dir": str(ext_dir)})
                 return
 
