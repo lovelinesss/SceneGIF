@@ -1,10 +1,16 @@
 {
-  "version": "1.0.26",
-  "build": 2026120601,
-  "released_at": "2026-12-06 10:38",
-  "notes": "左侧「参数设置」与灵感库画质全面升级为横向一键点选分段按钮（精细/标准/极简、240/320/480/640、6/8/10/12 FPS、语音引擎、字幕校对、收藏画质），点一下即选并带实时说明提示，深浅色模式与 Windows 视觉更统一",
+  "version": "1.0.27",
+  "build": 2026120602,
+  "released_at": "2026-12-06 13:20",
+  "notes": "升级 Gitee + GitHub（lovelinesss/SceneGIF:updates）双通道容灾热更新，发布脚本支持三路一键同步",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
-  "patch_size": 302039,
-  "sha256": "825c5e58898a988b85c37cb711cafd16cf7e148651b3d2d745fbd3664ec8a09e",
+  "patch_urls": [
+    "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
+    "https://gitee.com/api/v5/repos/lovelinessovo/scenegif-updates/contents/scenegif_patch.zip?ref=master",
+    "https://raw.githubusercontent.com/lovelinesss/SceneGIF/updates/scenegif_patch.zip",
+    "https://api.github.com/repos/lovelinesss/SceneGIF/contents/scenegif_patch.zip?ref=updates"
+  ],
+  "patch_size": 302142,
+  "sha256": "d3d5be2f4a434d36ab58adb8c74db13f7c6130171fbd01bfec4953670362a600",
   "files_count": 31
 }
