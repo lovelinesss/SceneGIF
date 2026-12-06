@@ -721,40 +721,60 @@ def trigger_app_restart(delay_sec: float = 0.65):
             if sys.platform == "win32":
                 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
                 CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
-                si = subprocess.STARTUPINFO()
-                si.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 0x00000001)
-                si.wShowWindow = 0  # SW_HIDE
                 win_flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
 
                 if getattr(sys, "frozen", False):
-                    exe = sys.executable
-                    # Use cmd.exe directly (shell=False) with CREATE_NO_WINDOW + SW_HIDE and WITHOUT
-                    # DETACHED_PROCESS (combining CREATE_NO_WINDOW | DETACHED_PROCESS pops a black console).
-                    cmd_exe = os.environ.get("COMSPEC") or "cmd.exe"
-                    subprocess.Popen(
-                        [cmd_exe, "/c", f'ping -n 3 127.0.0.1 >nul & start "" "{exe}"'],
-                        cwd=str(app_root),
-                        stdin=subprocess.DEVNULL,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        close_fds=True,
-                        startupinfo=si,
-                        creationflags=win_flags,
-                    )
+                    target_cmd = f'"{sys.executable}"'
                 else:
                     entry = str(app_root / "app.py")
                     py = sys.executable
                     pyw = str(Path(py).with_name("pythonw.exe"))
                     if os.path.isfile(pyw):
                         py = pyw
+                    target_cmd = f'"{py}" "{entry}"'
+
+                wscript_bin = shutil.which("wscript.exe") or os.path.join(
+                    os.environ.get("SystemRoot", r"C:\Windows"), "System32", "wscript.exe"
+                )
+                if os.path.isfile(wscript_bin):
+                    # wscript.exe is a native Windows GUI-subsystem binary:
+                    # 100% incapable of popping a black console window, supports Unicode paths via UTF-16,
+                    # waits for old process to exit cleanly, launches SceneGIF visibly (SW_SHOWNORMAL=1),
+                    # and deletes itself immediately afterwards.
+                    vbs_cmd = target_cmd.replace('"', '""')
+                    vbs_cwd = str(app_root).replace('"', '""')
+                    vbs_body = (
+                        "WScript.Sleep 1500\r\n"
+                        "Dim sh, fso\r\n"
+                        'Set sh = CreateObject("WScript.Shell")\r\n'
+                        f'sh.CurrentDirectory = "{vbs_cwd}"\r\n'
+                        f'sh.Run "{vbs_cmd}", 1, False\r\n'
+                        'Set fso = CreateObject("Scripting.FileSystemObject")\r\n'
+                        "On Error Resume Next\r\n"
+                        "fso.DeleteFile WScript.ScriptFullName, True\r\n"
+                    )
+                    fd, vbs_path = tempfile.mkstemp(prefix="scenegif_restart_", suffix=".vbs")
+                    os.close(fd)
+                    Path(vbs_path).write_text(vbs_body, encoding="utf-16")
                     subprocess.Popen(
-                        [py, entry],
+                        [wscript_bin, "//B", "//Nologo", vbs_path],
+                        cwd=str(app_root),
+                        close_fds=True,
+                        creationflags=CREATE_NEW_PROCESS_GROUP,
+                    )
+                else:
+                    # Fallback: pass raw command string (NOT a list!) with shell=False so Python's
+                    # list2cmdline never escapes quotes into \" which breaks cmd.exe.
+                    cmd_exe = os.environ.get("COMSPEC") or "cmd.exe"
+                    raw_cmd = f'"{cmd_exe}" /c ping -n 3 127.0.0.1 >nul & start "" {target_cmd}'
+                    subprocess.Popen(
+                        raw_cmd,
+                        shell=False,
                         cwd=str(app_root),
                         stdin=subprocess.DEVNULL,
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
                         close_fds=True,
-                        startupinfo=si,
                         creationflags=win_flags,
                     )
             else:
