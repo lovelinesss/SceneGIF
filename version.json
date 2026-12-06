@@ -1,10 +1,10 @@
 {
-  "version": "1.0.25",
-  "build": 2026120403,
-  "released_at": "2026-12-04 11:11",
-  "notes": "浏览器插件升级至 v1.0.12：全面过滤抖音/小红书/B站主页头像（头像图床、圆形样式与个人资料头部区域）以及直播卡片（live.douyin.com/webcast/awemeType=101/直播中角标/人在看等），均不再显示推送和下载按钮，也不混入批量扫描列表",
+  "version": "1.0.26",
+  "build": 2026120601,
+  "released_at": "2026-12-06 10:38",
+  "notes": "左侧「参数设置」与灵感库画质全面升级为横向一键点选分段按钮（精细/标准/极简、240/320/480/640、6/8/10/12 FPS、语音引擎、字幕校对、收藏画质），点一下即选并带实时说明提示，深浅色模式与 Windows 视觉更统一",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
-  "patch_size": 300782,
-  "sha256": "a2b47595a8bd884e7c3ed136d2783cf49b939ce669844b370a48933cbac125a4",
+  "patch_size": 302039,
+  "sha256": "825c5e58898a988b85c37cb711cafd16cf7e148651b3d2d745fbd3664ec8a09e",
   "files_count": 31
 }
