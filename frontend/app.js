@@ -278,6 +278,9 @@ function _applyPreferencesObject(prefs) {
     if (prefs.favVideoQuality && typeof setFavVideoQuality === 'function') {
       setFavVideoQuality(prefs.favVideoQuality, true, false);
     }
+    if (prefs.lang && window.SceneI18n && typeof window.SceneI18n.setLang === 'function') {
+      window.SceneI18n.setLang(prefs.lang, false);
+    }
     if (typeof syncParamSegmentedControls === 'function') {
       syncParamSegmentedControls();
     }
@@ -297,7 +300,8 @@ function _collectCurrentPreferences() {
     ocrModeSelect: ocrModeSelect ? ocrModeSelect.value : 'phonetic',
     mergeReports: mergeReports ? mergeReports.checked : false,
     hoverAudioMuted: typeof _wbHoverUserMuted !== 'undefined' ? Boolean(_wbHoverUserMuted) : false,
-    favVideoQuality: typeof getFavVideoQuality === 'function' ? getFavVideoQuality() : '480p'
+    favVideoQuality: typeof getFavVideoQuality === 'function' ? getFavVideoQuality() : '480p',
+    lang: window.SceneI18n && typeof window.SceneI18n.getLang === 'function' ? window.SceneI18n.getLang() : 'zh'
   };
 }
 
@@ -546,7 +550,7 @@ function switchView(viewName) {
     if (viewExtractor) viewExtractor.style.display = 'flex';
     if (extractorSettingsSection) extractorSettingsSection.style.display = 'block';
     if (favoritesSettingsSection) favoritesSettingsSection.style.display = 'none';
-    if (sidebarThemeFooter) sidebarThemeFooter.style.display = 'block';
+    if (sidebarThemeFooter) sidebarThemeFooter.style.display = 'flex';
     if (navExtractor) navExtractor.classList.add('active');
     if (navFavorites) navFavorites.classList.remove('active');
   } else if (viewName === 'favorites') {
@@ -4007,12 +4011,80 @@ async function fetchLocalVersionInfo() {
   } catch (e) {}
 }
 
+let _selectedUpdateSource = (() => {
+  try {
+    const saved = localStorage.getItem('scenegif_update_source');
+    if (saved === 'gitee' || saved === 'github') return saved;
+  } catch (e) {}
+  return 'gitee';
+})();
+
+function _updateSourceLabel(src) {
+  return src === 'github' ? 'GitHub 镜像源' : 'Gitee 国内源';
+}
+
+function _renderUpdateSourceSelection() {
+  const gBtn = document.getElementById('updateSourceBtnGitee');
+  const ghBtn = document.getElementById('updateSourceBtnGithub');
+  const tag = document.getElementById('updateChannelTag');
+  if (gBtn) gBtn.classList.toggle('active', _selectedUpdateSource === 'gitee');
+  if (ghBtn) ghBtn.classList.toggle('active', _selectedUpdateSource === 'github');
+  if (tag) tag.textContent = _updateSourceLabel(_selectedUpdateSource);
+}
+
+function _renderUpdateSourceProbes(sources, isChecking = false) {
+  const map = [
+    { key: 'gitee', dotId: 'updateDotGitee', latId: 'updateLatencyGitee' },
+    { key: 'github', dotId: 'updateDotGithub', latId: 'updateLatencyGithub' },
+  ];
+  for (const item of map) {
+    const dot = document.getElementById(item.dotId);
+    const lat = document.getElementById(item.latId);
+    if (!dot || !lat) continue;
+    dot.classList.remove('is-fast', 'is-mid', 'is-err');
+    lat.classList.remove('is-fast', 'is-mid', 'is-err');
+    if (isChecking) {
+      lat.textContent = '测速中...';
+      continue;
+    }
+    const info = sources && sources[item.key];
+    if (!info) {
+      lat.textContent = '--';
+      continue;
+    }
+    if (info.ok && typeof info.latency_ms === 'number') {
+      const ms = info.latency_ms;
+      const cls = ms < 600 ? 'is-fast' : (ms < 1800 ? 'is-mid' : 'is-err');
+      dot.classList.add(cls);
+      lat.classList.add(cls);
+      lat.textContent = `${ms} ms`;
+    } else {
+      dot.classList.add('is-err');
+      lat.classList.add('is-err');
+      lat.textContent = '不可达';
+    }
+  }
+}
+
+function selectUpdateSource(src) {
+  if (_updateBusy) return;
+  if (src !== 'gitee' && src !== 'github') return;
+  _selectedUpdateSource = src;
+  try { localStorage.setItem('scenegif_update_source', src); } catch (e) {}
+  _renderUpdateSourceSelection();
+  runUpdateCheck(false);
+}
+
 function openUpdateModal() {
   const overlay = document.getElementById('updateModalOverlay');
   if (!overlay) return;
   overlay.style.display = 'flex';
+  _renderUpdateSourceSelection();
   fetchLocalVersionInfo();
-  if (!_lastUpdateCheckData && !_updateBusy) {
+  if (_lastUpdateCheckData && _lastUpdateCheckData.sources) {
+    _renderUpdateSourceProbes(_lastUpdateCheckData.sources, false);
+  }
+  if (!_updateBusy) {
     runUpdateCheck(false);
   }
 }
@@ -4042,15 +4114,25 @@ async function runUpdateCheck(silent = false) {
   const checkBtn = document.getElementById('updateCheckNowBtn');
 
   if (!silent) {
-    if (headline) headline.textContent = '正在连接 Gitee 国内源检查新版本...';
+    _renderUpdateSourceSelection();
+    _renderUpdateSourceProbes(null, true);
+    if (headline) headline.textContent = `正在连接 ${_updateSourceLabel(_selectedUpdateSource)} 并测速...`;
     if (checkBtn) checkBtn.disabled = true;
     _setUpdateModalProgress(true, 30, '检查中...');
   }
 
   try {
-    const resp = await fetch('/api/update/check');
+    const querySource = silent ? 'auto' : _selectedUpdateSource;
+    const resp = await fetch(`/api/update/check?source=${encodeURIComponent(querySource)}`);
     const data = await resp.json();
     _lastUpdateCheckData = data;
+    if (data.sources) {
+      _renderUpdateSourceProbes(data.sources, false);
+    }
+    if (data.used_source && (data.used_source === 'gitee' || data.used_source === 'github')) {
+      const tag = document.getElementById('updateChannelTag');
+      if (tag) tag.textContent = _updateSourceLabel(data.used_source);
+    }
     if (data.current) {
       const verText = `v${data.current.version || '1.0.0'}`;
       const badge = document.getElementById('sidebarVersionBadge');
@@ -4135,11 +4217,15 @@ async function runOnlineHotUpdate() {
   if (applyBtn) applyBtn.disabled = true;
   if (checkBtn) checkBtn.disabled = true;
   if (offlineBtn) offlineBtn.disabled = true;
-  if (headline) headline.textContent = '正在下载并校验增量更新补丁...';
+  if (headline) headline.textContent = `正在从 ${_updateSourceLabel(_selectedUpdateSource)} 下载并校验补丁...`;
   _setUpdateModalProgress(true, 45, '下载与安装中，请勿关闭窗口...');
 
   try {
-    const resp = await fetch('/api/update/apply', { method: 'POST' });
+    const resp = await fetch('/api/update/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source: _selectedUpdateSource }),
+    });
     const data = await resp.json();
     if (!resp.ok || !data.ok) {
       throw new Error(data.error || '更新安装失败');

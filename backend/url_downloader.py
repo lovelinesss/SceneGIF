@@ -104,6 +104,26 @@ def _normalize_douyin_url(url: str) -> str:
     return resolved
 
 
+def _normalize_tiktok_url(url: str) -> str:
+    """Resolve TikTok short links (vm/vt.tiktok.com, /t/...) and strip tracking query params."""
+    raw = (url or "").strip()
+    lower = raw.lower()
+    if any(k in lower for k in ("vm.tiktok.com", "vt.tiktok.com", "/t/", "m.tiktok.com")):
+        raw = _resolve_redirect_url(raw)
+    try:
+        parsed = urllib.parse.urlparse(raw)
+        if "tiktok.com" in (parsed.netloc or "").lower():
+            m = re.search(r"/@([^/]+)/(video|photo)/(\d{15,22})", parsed.path)
+            if m:
+                return f"https://www.tiktok.com/@{m.group(1)}/{m.group(2)}/{m.group(3)}"
+            m2 = re.search(r"/(video|photo)/(\d{15,22})", parsed.path)
+            if m2:
+                return f"https://www.tiktok.com/@_/{m2.group(1)}/{m2.group(2)}"
+    except Exception:
+        pass
+    return raw
+
+
 _XHS_CDN_HOSTS = (
     "https://sns-video-bd.xhscdn.com/",
     "https://sns-video-hw.xhscdn.com/",
@@ -733,19 +753,36 @@ def _download_stream_to_file(stream_url: str, dest_path: Path, referer: str = ""
     return total_bytes
 
 
-def _download_with_ytdlp(url: str, uploads_dir: Path, video_id: str) -> Optional[Dict[str, Any]]:
-    """Use yt-dlp for Bilibili / YouTube / standard video sites."""
-    ytdlp_bin = shutil.which("yt-dlp")
+def _find_ytdlp_bin() -> Optional[str]:
+    found = shutil.which("yt-dlp")
+    if found:
+        return found
+    for cand in ("/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp"):
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
+def _download_with_ytdlp(url: str, uploads_dir: Path, video_id: str, prefer_tiktok_no_wm: bool = False) -> Optional[Dict[str, Any]]:
+    """Use yt-dlp for TikTok / Bilibili / YouTube / standard video sites."""
+    ytdlp_bin = _find_ytdlp_bin()
     if not ytdlp_bin:
         return None
 
     out_template = str(uploads_dir / f"{video_id}.%(ext)s")
+    fmt_selector = (
+        "b[ext=mp4][format_id!=download][height>=720][vcodec^=avc]/"
+        "b[ext=mp4][format_id!=download]/"
+        "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b"
+        if prefer_tiktok_no_wm
+        else "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b"
+    )
     cmd = [
         ytdlp_bin,
         "--no-playlist",
         "--no-warnings",
         "--merge-output-format", "mp4",
-        "-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b",
+        "-f", fmt_selector,
         "--print", "after_move:filepath",
         "--print", "title",
         "-o", out_template,
@@ -921,6 +958,24 @@ def download_video_from_url(raw_input: str, uploads_dir: Path, task_id: Optional
         set_download_progress(task_id, 100, "下载完成！", size, size)
         return res
 
+    # 3.5 TikTok (tiktok.com / vm.tiktok.com / vt.tiktok.com)
+    if "tiktok.com" in lower_url:
+        set_download_progress(task_id, 12, "正在解析 TikTok 无水印视频...")
+        norm_tk = _normalize_tiktok_url(url)
+        if not re.search(r"/(?:video|photo)/\d{15,22}", norm_tk):
+            raise ValueError("当前推送的是 TikTok 列表页或直播页而非具体视频，请点击视频卡片上的按钮或点开单条视频后再推送。")
+        set_download_progress(task_id, 28, "正在高速下载 TikTok 无水印原片...")
+        ytdlp_res = _download_with_ytdlp(norm_tk, uploads_dir, video_id, prefer_tiktok_no_wm=True)
+        if ytdlp_res:
+            raw_fname = str(ytdlp_res.get("filename") or "TikTok视频.mp4")
+            stem = Path(raw_fname).stem
+            clean_tk_title = sanitize_filename(re.sub(r"\s*[-|]\s*TikTok.*$", "", stem, flags=re.I).strip())[:42] or "TikTok视频"
+            ytdlp_res["filename"] = f"{clean_tk_title}{Path(raw_fname).suffix or '.mp4'}"
+            res = _finalize_download_result(ytdlp_res, uploads_dir)
+            set_download_progress(task_id, 100, "下载完成！", res.get("file_size", 0), res.get("file_size", 0))
+            return res
+        raise ValueError("未能从该 TikTok 链接提取到无水印视频（请确认网络可访问 TikTok，且已安装 yt-dlp）。")
+
     # 4. Bilibili / YouTube / Other platforms -> Try yt-dlp first, then fallback to hidden webview
     set_download_progress(task_id, 25, "正在调用视频引擎解析下载...")
     ytdlp_res = _download_with_ytdlp(url, uploads_dir, video_id)
@@ -944,7 +999,7 @@ def download_video_from_url(raw_input: str, uploads_dir: Path, task_id: Optional
             set_download_progress(task_id, 100, "下载完成！", size, size)
             return res
 
-    raise ValueError("暂不支持该链接或未能解析出视频流（目前支持：抖音分享链接、小红书视频链接、B站链接及 .mp4 直链）。")
+    raise ValueError("暂不支持该链接或未能解析出视频流（目前支持：抖音分享链接、TikTok、小红书视频链接、B站链接及 .mp4 直链）。")
 
 
 def _looks_like_html_file(path: Path) -> bool:
@@ -975,7 +1030,7 @@ def download_from_browser_push(
     uploads_dir.mkdir(parents=True, exist_ok=True)
     clean_media = (media_url or "").strip()
     clean_page = (page_url or "").strip()
-    clean_title = sanitize_filename((title or "").replace("- 抖音", "").replace("- 小红书", "").strip())[:42]
+    clean_title = sanitize_filename(re.sub(r"\s*[-|]\s*TikTok.*$", "", (title or "").replace("- 抖音", "").replace("- 小红书", ""), flags=re.I).strip())[:42]
 
     # If browser pushed a watermarked XHS /stream/ URL alongside an XHS note page_url,
     # automatically upgrade to the watermark-free originVideoKey original MP4 first!
@@ -1285,7 +1340,7 @@ def download_only_from_browser(
     out_root = get_standalone_downloads_dir(fallback_downloads_dir)
     clean_page = (page_url or "").strip()
     clean_media = (media_url or "").strip()
-    clean_title = _safe_download_name((title or "").replace("- 抖音", "").replace("- 小红书", "").strip(), max_len=40, default="")
+    clean_title = _safe_download_name(re.sub(r"\s*[-|]\s*TikTok.*$", "", (title or "").replace("- 抖音", "").replace("- 小红书", ""), flags=re.I).strip(), max_len=40, default="")
     supplied_images = [
         str(u).strip()
         for u in (image_urls or [])

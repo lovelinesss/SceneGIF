@@ -42,6 +42,22 @@
       if (/\/(?:video|note)\/\d+/i.test(path)) return true;
       if (/[?&]modal_id=\d+/i.test(search)) return true;
     }
+    if (host.includes('tiktok.com')) {
+      if (/\/(?:video|photo)\/\d+/i.test(path)) return true;
+      if (/\/live(?:\/|\?|$)/i.test(path)) return true;
+      if (hasVisibleSelector('[data-e2e="browse-video"], [class*="DivBrowserModeContainer"]', 300, 300)) return true;
+      // Hide floating card buttons on fullscreen single-video swipe feeds (For You / Following / Friends)
+      if (/^\/(?:following|friends)?\/?$/i.test(path)) {
+        const visibleFullVids = Array.from(document.querySelectorAll('video')).filter(v => {
+          if (!isElementActuallyVisible(v, 240, window.innerHeight * 0.58)) return false;
+          const r = v.getBoundingClientRect();
+          return r.top >= -40 && r.top <= 200;
+        });
+        if (visibleFullVids.length > 0 && document.querySelectorAll('[data-e2e="explore-item"], [data-e2e="user-post-item"]').length < 3) {
+          return true;
+        }
+      }
+    }
     if (host.includes('xiaohongshu.com')) {
       if (/\/explore\/[0-9a-f]{16,}/i.test(path)) return true;
       if (/\/discovery\/item\/[0-9a-f]{16,}/i.test(path)) return true;
@@ -142,8 +158,8 @@
     } catch (_) {
       return null;
     }
-    // Douyin
-    const dm = abs.match(/\/(?:video|note)\/(\d{15,22})/) || abs.match(/[?&]modal_id=(\d{15,22})/);
+    // Douyin & TikTok (/@user/video/<id>, /@user/photo/<id>, /video/<id>, /note/<id>, ?modal_id=<id>)
+    const dm = abs.match(/\/(?:video|note|photo)\/(\d{15,22})/) || abs.match(/[?&]modal_id=(\d{15,22})/);
     if (dm) {
       return { awemeId: dm[1], anchorHref: abs };
     }
@@ -163,8 +179,8 @@
     const s = normUrl(u);
     if (!s || s.startsWith('blob:')) return false;
     if (/\.(png|jpe?g|webp|gif|svg|css|js|ico|woff2?|json|flv|m3u8)(\?|$)/i.test(s)) return false;
-    if (/pull-flv|pull-hls|pull-cmaf|\/webcast\/|live\.douyin\.com|live\.bilibili\.com/i.test(s)) return false;
-    return /\.(mp4|mov|m4v|webm)(\?|$)/i.test(s) || /douyinvod\.com|douyinstatic\.com|bytevcloud|snssdk\.com|xhscdn\.com|tos-cn-ve|mime_type=video/i.test(s);
+    if (/pull-flv|pull-hls|pull-cmaf|\/webcast\/|live\.douyin\.com|live\.bilibili\.com|tiktok\.com\/@[^/]+\/live|tiktok\.com\/live/i.test(s)) return false;
+    return /\.(mp4|mov|m4v|webm)(\?|$)/i.test(s) || /douyinvod\.com|douyinstatic\.com|bytevcloud|snssdk\.com|xhscdn\.com|tiktokcdn\.com|tiktokv\.com|tos-cn-ve|mime_type=video/i.test(s);
   };
   const cleanText = (s, maxLen = 52) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, maxLen);
 
@@ -193,7 +209,7 @@
     const isImg = el.tagName === 'IMG';
     if (isImg) {
       const src = el.currentSrc || el.src || '';
-      if (/aweme-avatar|tos-cn-avt|sns-avatar|\/avatar\/|avatar_thumb|avatar_larger|avatar_medium|user-avatar|headimg|hdslb\.com\/bfs\/face\//i.test(src)) {
+      if (/aweme-avatar|tos-cn-avt|tos-[a-z0-9]+-avt|sns-avatar|\/avatar\/|avatar_thumb|avatar_larger|avatar_medium|user-avatar|headimg|hdslb\.com\/bfs\/face\//i.test(src)) {
         return true;
       }
       if (/头像/.test(el.alt || '')) return true;
@@ -212,7 +228,7 @@
 
   function isLiveCard(el, cardHost, info) {
     if (info && info.isLive) return true;
-    const liveUrlRe = /\.flv(\?|$)|\.m3u8(\?|$)|pull-flv|pull-hls|pull-cmaf|live\.douyin\.com|live\.bilibili\.com|\/webcast\/|webcast_room|room_id=|xiaohongshu\.com\/live/i;
+    const liveUrlRe = /\.flv(\?|$)|\.m3u8(\?|$)|pull-flv|pull-hls|pull-cmaf|live\.douyin\.com|live\.bilibili\.com|\/webcast\/|webcast_room|room_id=|xiaohongshu\.com\/live|tiktok\.com\/@[^/]+\/live|tiktok\.com\/live/i;
     if (info && (liveUrlRe.test(info.mediaUrl || '') || liveUrlRe.test(info.anchorHref || ''))) return true;
     if (el && el.tagName === 'VIDEO' && liveUrlRe.test(el.currentSrc || el.src || '')) return true;
 
@@ -411,6 +427,17 @@
     if (mediaEl.tagName === 'SECTION' && mediaEl.classList.contains('note-item')) {
       return mediaEl;
     }
+    const tkCardSel = '[data-e2e="explore-item"], [data-e2e="user-post-item"], [data-e2e="search_video-item"], [data-e2e="search_top-item"], [data-e2e="challenge-item"], [data-e2e="music-item"]';
+    if (mediaEl.matches && mediaEl.matches(tkCardSel)) {
+      return mediaEl;
+    }
+    const tkCard = mediaEl.closest && mediaEl.closest(tkCardSel);
+    if (tkCard) {
+      const tr = tkCard.getBoundingClientRect();
+      if (tr.width >= 100 && tr.height >= 100 && tr.width <= window.innerWidth * 0.72) {
+        return tkCard;
+      }
+    }
     const xhsCard = mediaEl.closest && mediaEl.closest('section.note-item');
     if (xhsCard) {
       const xr = xhsCard.getBoundingClientRect();
@@ -603,6 +630,13 @@
         })
       : [];
 
+    const tkCards = host.includes('tiktok.com')
+      ? Array.from(document.querySelectorAll('[data-e2e="explore-item"], [data-e2e="user-post-item"], [data-e2e="search_video-item"], [data-e2e="search_top-item"], [data-e2e="challenge-item"], [data-e2e="music-item"]')).filter(card => {
+          const r = card.getBoundingClientRect();
+          return r.width >= 100 && r.height >= 100 && r.width <= maxCardW;
+        })
+      : [];
+
     const allVideos = Array.from(document.querySelectorAll('video')).filter(v => {
       const r = v.getBoundingClientRect();
       return r.width >= 90 && r.height >= 90 && r.width <= maxCardW && r.height <= maxCardH;
@@ -615,7 +649,7 @@
     let count = 0;
     const boundKeys = new Set();
 
-    for (const el of [...xhsSections.slice(0, 90), ...allVideos, ...largeImgs.slice(0, 90)]) {
+    for (const el of [...tkCards.slice(0, 90), ...xhsSections.slice(0, 90), ...allVideos, ...largeImgs.slice(0, 90)]) {
       if (isAvatarElement(el, null)) continue;
       const cardHost = pickCardHost(el);
       if (!cardHost) continue;
@@ -641,14 +675,29 @@
 
       const pageUrl = (host.includes('douyin.com') && finalId)
         ? `https://www.douyin.com/video/${finalId}`
-        : (anchorHref || window.location.href);
-      const titleEl = cardHost.querySelector('.title, a.title, [class*="title"]');
+        : (anchorHref || (host.includes('tiktok.com') && finalId ? `https://www.tiktok.com/@_/video/${finalId}` : window.location.href));
+      const titleEl = cardHost.querySelector('.title, a.title, [class*="title"], [data-e2e="explore-card-desc"], [data-e2e="search-card-desc"]');
+      const rawImgAlt = (() => {
+        const imgNode = (!isVid && el.tagName === 'IMG') ? el : cardHost.querySelector('img[alt]');
+        const altStr = (imgNode && imgNode.alt) ? imgNode.alt.trim() : '';
+        if (!altStr) return '';
+        if (host.includes('tiktok.com')) {
+          const mCn = altStr.match(/创作的\s*(.+)$/);
+          if (mCn && mCn[1].trim()) return mCn[1].trim();
+          const mEn = altStr.match(/created by .+? with .+?\s+(.+)$/i);
+          if (mEn && mEn[1].trim()) return mEn[1].trim();
+        }
+        return altStr;
+      })();
+      const fallbackLabel = finalId
+        ? (host.includes('tiktok.com') ? `TikTok_${finalId.slice(-6)}` : `抖音视频_${finalId.slice(-6)}`)
+        : '网页视频';
       const title = cleanText(
         info.desc ||
         (titleEl && titleEl.innerText) ||
-        (!isVid && el.tagName === 'IMG' && el.alt) ||
+        rawImgAlt ||
         cardHost.innerText ||
-        (finalId ? `抖音视频_${finalId.slice(-6)}` : '网页视频')
+        fallbackLabel
       );
       const payload = { awemeId: finalId, mediaUrl: finalMedia, pageUrl, title };
 

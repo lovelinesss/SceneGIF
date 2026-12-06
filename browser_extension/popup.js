@@ -212,7 +212,10 @@ async function initPopup() {
           downloadOnlyBtn.innerHTML = '<span>⬇ 仅下载无水印原片到本地</span>';
         }
       } else if (det.awemeId) {
-        detectTagEl.textContent = `🎬 已定位抖音视频 #${det.awemeId.slice(-6)}`;
+        const isTk = /tiktok\.com/i.test(det.pageUrl || '');
+        detectTagEl.textContent = isTk
+          ? `🎬 已定位 TikTok 视频 #${det.awemeId.slice(-6)}`
+          : `🎬 已定位抖音视频 #${det.awemeId.slice(-6)}`;
         detectTagEl.className = 'detect-tag';
       } else if (det.isNonVideoPage) {
         detectTagEl.textContent = det.debugSummary ? `⚠️ ${det.debugSummary}` : '⚠️ 未扫到卡片，请向下滚动或点开视频';
@@ -223,7 +226,7 @@ async function initPopup() {
         detectTagEl.textContent = '🔗 检测到网页视频（自动解析）';
         detectTagEl.className = 'detect-tag';
       } else {
-        detectTagEl.textContent = '🔗 网页链接模式（支持抖音/小红书图文视频/B站）';
+        detectTagEl.textContent = '🔗 网页链接模式（支持抖音/TikTok/小红书/B站）';
         detectTagEl.className = 'detect-tag fallback';
       }
     }

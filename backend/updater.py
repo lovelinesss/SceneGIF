@@ -10,6 +10,7 @@ Supports:
 """
 import ast
 import base64
+import concurrent.futures
 import hashlib
 import json
 import logging
@@ -41,19 +42,30 @@ DEFAULT_GITHUB_OWNER = "lovelinesss"
 DEFAULT_GITHUB_REPO = "SceneGIF"
 DEFAULT_GITHUB_BRANCH = "updates"
 
-DEFAULT_MANIFEST_URLS = [
-    f"https://gitee.com/api/v5/repos/{DEFAULT_GITEE_OWNER}/{DEFAULT_GITEE_REPO}/contents/version.json?ref={DEFAULT_GITEE_BRANCH}",
-    f"https://gitee.com/{DEFAULT_GITEE_OWNER}/{DEFAULT_GITEE_REPO}/raw/{DEFAULT_GITEE_BRANCH}/version.json",
-    f"https://raw.githubusercontent.com/{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}/{DEFAULT_GITHUB_BRANCH}/version.json",
-    f"https://api.github.com/repos/{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}/contents/version.json?ref={DEFAULT_GITHUB_BRANCH}",
-]
+SOURCE_MANIFEST_URLS: Dict[str, List[str]] = {
+    "gitee": [
+        f"https://gitee.com/api/v5/repos/{DEFAULT_GITEE_OWNER}/{DEFAULT_GITEE_REPO}/contents/version.json?ref={DEFAULT_GITEE_BRANCH}",
+        f"https://gitee.com/{DEFAULT_GITEE_OWNER}/{DEFAULT_GITEE_REPO}/raw/{DEFAULT_GITEE_BRANCH}/version.json",
+    ],
+    "github": [
+        f"https://raw.githubusercontent.com/{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}/{DEFAULT_GITHUB_BRANCH}/version.json",
+        f"https://api.github.com/repos/{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}/contents/version.json?ref={DEFAULT_GITHUB_BRANCH}",
+    ],
+}
 
-DEFAULT_PATCH_URLS = [
-    f"https://gitee.com/{DEFAULT_GITEE_OWNER}/{DEFAULT_GITEE_REPO}/raw/{DEFAULT_GITEE_BRANCH}/scenegif_patch.zip",
-    f"https://gitee.com/api/v5/repos/{DEFAULT_GITEE_OWNER}/{DEFAULT_GITEE_REPO}/contents/scenegif_patch.zip?ref={DEFAULT_GITEE_BRANCH}",
-    f"https://raw.githubusercontent.com/{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}/{DEFAULT_GITHUB_BRANCH}/scenegif_patch.zip",
-    f"https://api.github.com/repos/{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}/contents/scenegif_patch.zip?ref={DEFAULT_GITHUB_BRANCH}",
-]
+SOURCE_PATCH_URLS: Dict[str, List[str]] = {
+    "gitee": [
+        f"https://gitee.com/{DEFAULT_GITEE_OWNER}/{DEFAULT_GITEE_REPO}/raw/{DEFAULT_GITEE_BRANCH}/scenegif_patch.zip",
+        f"https://gitee.com/api/v5/repos/{DEFAULT_GITEE_OWNER}/{DEFAULT_GITEE_REPO}/contents/scenegif_patch.zip?ref={DEFAULT_GITEE_BRANCH}",
+    ],
+    "github": [
+        f"https://raw.githubusercontent.com/{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}/{DEFAULT_GITHUB_BRANCH}/scenegif_patch.zip",
+        f"https://api.github.com/repos/{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}/contents/scenegif_patch.zip?ref={DEFAULT_GITHUB_BRANCH}",
+    ],
+}
+
+DEFAULT_MANIFEST_URLS = SOURCE_MANIFEST_URLS["gitee"] + SOURCE_MANIFEST_URLS["github"]
+DEFAULT_PATCH_URLS = SOURCE_PATCH_URLS["gitee"] + SOURCE_PATCH_URLS["github"]
 
 # Strict allowlist of hot-updatable relative paths inside a patch zip
 ALLOWED_TOP_FILES = {"server.py", "version.json", "使用说明.md"}
@@ -196,6 +208,10 @@ def _curl_fetch(url: str, timeout: int) -> Optional[bytes]:
     }
     if sys.platform == "win32":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 0x00000001)
+        si.wShowWindow = 0
+        kwargs["startupinfo"] = si
     try:
         proc = subprocess.run(cmd, **kwargs)
         if proc.returncode == 0 and proc.stdout:
@@ -268,9 +284,75 @@ def _decode_maybe_gitee_api_bytes(raw: bytes) -> bytes:
     return raw
 
 
-def _fetch_remote_manifest(timeout: int = 12) -> Dict[str, Any]:
+def _normalize_source_choice(source: str) -> str:
+    s = str(source or "auto").strip().lower()
+    return s if s in ("gitee", "github", "auto") else "auto"
+
+
+def _probe_single_source(source_key: str, timeout: int = 8) -> Dict[str, Any]:
+    urls = SOURCE_MANIFEST_URLS.get(source_key, [])
     errors: List[str] = []
-    for url in DEFAULT_MANIFEST_URLS:
+    for url in urls:
+        t0 = time.perf_counter()
+        try:
+            raw, _ = _http_get_bytes(url, timeout=timeout)
+            elapsed_ms = max(1, int(round((time.perf_counter() - t0) * 1000)))
+            decoded = _decode_maybe_gitee_api_bytes(raw)
+            data = json.loads(decoded.decode("utf-8"))
+            if isinstance(data, dict) and data.get("version"):
+                return {
+                    "ok": True,
+                    "source": source_key,
+                    "latency_ms": elapsed_ms,
+                    "version": str(data.get("version") or ""),
+                    "build": int(data.get("build") or 0),
+                    "manifest": data,
+                    "error": "",
+                }
+            errors.append("invalid manifest json")
+        except Exception as e:
+            errors.append(str(e))
+    return {
+        "ok": False,
+        "source": source_key,
+        "latency_ms": None,
+        "version": "",
+        "build": 0,
+        "manifest": None,
+        "error": errors[0] if errors else "连接超时",
+    }
+
+
+def probe_update_sources(timeout: int = 8) -> Dict[str, Dict[str, Any]]:
+    """Probe Gitee and GitHub update channels in parallel and measure latency (ms)."""
+    results: Dict[str, Dict[str, Any]] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        futs = {
+            pool.submit(_probe_single_source, key, timeout): key
+            for key in ("gitee", "github")
+        }
+        for fut in concurrent.futures.as_completed(futs):
+            key = futs[fut]
+            try:
+                results[key] = fut.result()
+            except Exception as e:
+                results[key] = {
+                    "ok": False,
+                    "source": key,
+                    "latency_ms": None,
+                    "version": "",
+                    "build": 0,
+                    "manifest": None,
+                    "error": str(e),
+                }
+    return results
+
+
+def _fetch_remote_manifest(timeout: int = 12, source: str = "auto") -> Dict[str, Any]:
+    choice = _normalize_source_choice(source)
+    urls = SOURCE_MANIFEST_URLS[choice] if choice in SOURCE_MANIFEST_URLS else DEFAULT_MANIFEST_URLS
+    errors: List[str] = []
+    for url in urls:
         try:
             raw, _ = _http_get_bytes(url, timeout=timeout)
             decoded = _decode_maybe_gitee_api_bytes(raw)
@@ -283,11 +365,51 @@ def _fetch_remote_manifest(timeout: int = 12) -> Dict[str, Any]:
     raise RuntimeError("无法获取远端版本信息：" + " | ".join(errors[:2]))
 
 
-def check_for_updates(timeout: int = 12) -> Dict[str, Any]:
+def check_for_updates(timeout: int = 10, source: str = "auto") -> Dict[str, Any]:
     current = get_current_version_info()
-    _set_state(status="checking", progress=10, message="正在连接国内更新源检查新版本...", error="")
+    choice = _normalize_source_choice(source)
+    _set_state(status="checking", progress=10, message="正在测速并检查双源更新...", error="")
     try:
-        remote = _fetch_remote_manifest(timeout=timeout)
+        probes = probe_update_sources(timeout=min(timeout, 8))
+        sources_public = {
+            k: {
+                "ok": bool(v.get("ok")),
+                "latency_ms": v.get("latency_ms"),
+                "version": str(v.get("version") or ""),
+                "error": str(v.get("error") or ""),
+            }
+            for k, v in probes.items()
+        }
+
+        if choice in ("gitee", "github"):
+            picked = probes.get(choice) or {}
+            if not picked.get("ok") or not picked.get("manifest"):
+                label = "Gitee 国内源" if choice == "gitee" else "GitHub 镜像源"
+                err_msg = f"{label}暂不可达：{picked.get('error') or '连接超时'}"
+                _set_state(status="error", progress=0, message="检查更新失败", error=err_msg)
+                return {
+                    "ok": False,
+                    "has_update": False,
+                    "selected_source": choice,
+                    "used_source": choice,
+                    "sources": sources_public,
+                    "current": current,
+                    "error": err_msg,
+                }
+            used_source = choice
+        else:
+            if probes.get("gitee", {}).get("ok") and probes["gitee"].get("manifest"):
+                picked = probes["gitee"]
+                used_source = "gitee"
+            elif probes.get("github", {}).get("ok") and probes["github"].get("manifest"):
+                picked = probes["github"]
+                used_source = "github"
+            else:
+                g_err = probes.get("gitee", {}).get("error") or "超时"
+                gh_err = probes.get("github", {}).get("error") or "超时"
+                raise RuntimeError(f"Gitee({g_err}) 与 GitHub({gh_err}) 均暂不可达")
+
+        remote = picked["manifest"]
         remote_ver = str(remote.get("version") or "1.0.0")
         remote_build = int(remote.get("build") or 0)
         local_ver = current["version"]
@@ -301,13 +423,17 @@ def check_for_updates(timeout: int = 12) -> Dict[str, Any]:
         result = {
             "ok": True,
             "has_update": has_update,
+            "selected_source": choice,
+            "used_source": used_source,
+            "latency_ms": picked.get("latency_ms"),
+            "sources": sources_public,
             "current": current,
             "remote": {
                 "version": remote_ver,
                 "build": remote_build,
                 "released_at": str(remote.get("released_at") or ""),
                 "notes": str(remote.get("notes") or "优化体验与修复问题"),
-                "patch_url": str(remote.get("patch_url") or DEFAULT_PATCH_URLS[0]),
+                "patch_url": str(remote.get("patch_url") or SOURCE_PATCH_URLS[used_source][0]),
                 "patch_size": int(remote.get("patch_size") or 0),
                 "sha256": str(remote.get("sha256") or "").strip().lower(),
             },
@@ -328,6 +454,7 @@ def check_for_updates(timeout: int = 12) -> Dict[str, Any]:
         return {
             "ok": False,
             "has_update": False,
+            "selected_source": choice,
             "current": current,
             "error": err_msg,
         }
@@ -448,23 +575,35 @@ def _validate_and_install_patch_zip(zip_path: Path, expected_sha256: str = "") -
         raise
 
 
-def apply_online_update(timeout: int = 45) -> Dict[str, Any]:
+def apply_online_update(timeout: int = 45, source: str = "auto") -> Dict[str, Any]:
+    choice = _normalize_source_choice(source)
     _set_state(status="downloading", progress=5, message="正在获取最新补丁信息...", error="")
     tmp_zip: Optional[Path] = None
     try:
-        manifest = _fetch_remote_manifest(timeout=15)
+        manifest = _fetch_remote_manifest(timeout=15, source=choice)
         expected_sha = str(manifest.get("sha256") or "").strip().lower()
         candidate_urls: List[str] = []
-        if manifest.get("patch_url"):
-            candidate_urls.append(str(manifest["patch_url"]).strip())
-        if isinstance(manifest.get("patch_urls"), list):
-            for u in manifest["patch_urls"]:
-                us = str(u or "").strip()
-                if us and us not in candidate_urls:
-                    candidate_urls.append(us)
-        for u in DEFAULT_PATCH_URLS:
-            if u not in candidate_urls:
+        if choice == "github":
+            for u in SOURCE_PATCH_URLS["github"]:
                 candidate_urls.append(u)
+            for u in SOURCE_PATCH_URLS["gitee"]:
+                candidate_urls.append(u)
+        elif choice == "gitee":
+            for u in SOURCE_PATCH_URLS["gitee"]:
+                candidate_urls.append(u)
+            for u in SOURCE_PATCH_URLS["github"]:
+                candidate_urls.append(u)
+        else:
+            if manifest.get("patch_url"):
+                candidate_urls.append(str(manifest["patch_url"]).strip())
+            if isinstance(manifest.get("patch_urls"), list):
+                for u in manifest["patch_urls"]:
+                    us = str(u or "").strip()
+                    if us and us not in candidate_urls:
+                        candidate_urls.append(us)
+            for u in DEFAULT_PATCH_URLS:
+                if u not in candidate_urls:
+                    candidate_urls.append(u)
 
         patch_bytes: Optional[bytes] = None
         last_err = ""
@@ -562,23 +701,42 @@ def trigger_app_restart(delay_sec: float = 0.65):
         try:
             if sys.platform == "win32":
                 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
-                DETACHED_PROCESS = getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+                CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+                si = subprocess.STARTUPINFO()
+                si.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 0x00000001)
+                si.wShowWindow = 0  # SW_HIDE
+                win_flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+
                 if getattr(sys, "frozen", False):
                     exe = sys.executable
-                    cmd = f'cmd /c ping -n 3 127.0.0.1 >nul && start "" "{exe}"'
+                    # Use cmd.exe directly (shell=False) with CREATE_NO_WINDOW + SW_HIDE and WITHOUT
+                    # DETACHED_PROCESS (combining CREATE_NO_WINDOW | DETACHED_PROCESS pops a black console).
+                    cmd_exe = os.environ.get("COMSPEC") or "cmd.exe"
                     subprocess.Popen(
-                        cmd,
-                        shell=True,
+                        [cmd_exe, "/c", f'ping -n 3 127.0.0.1 >nul & start "" "{exe}"'],
                         cwd=str(app_root),
-                        creationflags=CREATE_NO_WINDOW | DETACHED_PROCESS,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        close_fds=True,
+                        startupinfo=si,
+                        creationflags=win_flags,
                     )
                 else:
                     entry = str(app_root / "app.py")
                     py = sys.executable
+                    pyw = str(Path(py).with_name("pythonw.exe"))
+                    if os.path.isfile(pyw):
+                        py = pyw
                     subprocess.Popen(
                         [py, entry],
                         cwd=str(app_root),
-                        creationflags=CREATE_NO_WINDOW | DETACHED_PROCESS,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        close_fds=True,
+                        startupinfo=si,
+                        creationflags=win_flags,
                     )
             else:
                 if getattr(sys, "frozen", False):

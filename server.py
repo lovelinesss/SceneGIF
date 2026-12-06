@@ -441,7 +441,9 @@ class RequestHandler(BaseHTTPRequestHandler):
 
         if path == "/api/update/check":
             from backend.updater import check_for_updates
-            self.send_json(200, check_for_updates())
+            qs = urllib.parse.parse_qs(parsed.query)
+            source = (qs.get("source", ["auto"])[0] or "auto").strip()
+            self.send_json(200, check_for_updates(source=source))
             return
 
         if path == "/api/jobs/history":
@@ -664,7 +666,16 @@ class RequestHandler(BaseHTTPRequestHandler):
 
             if path == "/api/update/apply":
                 from backend.updater import apply_online_update
-                res = apply_online_update()
+                source = "auto"
+                try:
+                    length = int(self.headers.get("Content-Length", 0))
+                    if length > 0:
+                        req_body = json.loads(self.rfile.read(length).decode("utf-8"))
+                        if isinstance(req_body, dict) and req_body.get("source"):
+                            source = str(req_body["source"]).strip()
+                except Exception:
+                    pass
+                res = apply_online_update(source=source)
                 self.send_json(200 if res.get("ok") else 400, res)
                 return
 

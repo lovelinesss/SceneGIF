@@ -67,10 +67,10 @@ function _domScanPageInMainWorld() {
     const s = normUrl(u);
     if (!s || s.startsWith('blob:')) return false;
     if (/\.(png|jpe?g|webp|gif|svg|css|js|ico|woff2?|json|flv|m3u8)(\?|$)/i.test(s)) return false;
-    if (/pull-flv|pull-hls|pull-cmaf|\/webcast\/|live\.douyin\.com|live\.bilibili\.com/i.test(s)) return false;
+    if (/pull-flv|pull-hls|pull-cmaf|\/webcast\/|live\.douyin\.com|live\.bilibili\.com|tiktok\.com\/@[^/]+\/live|tiktok\.com\/live/i.test(s)) return false;
     return (
       /\.(mp4|mov|m4v|webm)(\?|$)/i.test(s) ||
-      /douyinvod\.com|douyinstatic\.com|bytevcloud|snssdk\.com|xhscdn\.com|bilivideo|akamaized|tos-cn-ve|video_id=|mime_type=video/i.test(s)
+      /douyinvod\.com|douyinstatic\.com|bytevcloud|snssdk\.com|xhscdn\.com|tiktokcdn\.com|tiktokv\.com|bilivideo|akamaized|tos-cn-ve|video_id=|mime_type=video/i.test(s)
     );
   };
   const cleanText = (s, maxLen = 54) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, maxLen);
@@ -95,7 +95,7 @@ function _domScanPageInMainWorld() {
     if (!el || el.nodeType !== 1) return false;
     if (el.tagName === 'IMG') {
       const src = el.currentSrc || el.src || '';
-      if (/aweme-avatar|tos-cn-avt|sns-avatar|\/avatar\/|avatar_thumb|avatar_larger|avatar_medium|user-avatar|headimg|hdslb\.com\/bfs\/face\//i.test(src)) return true;
+      if (/aweme-avatar|tos-cn-avt|tos-[a-z0-9]+-avt|sns-avatar|\/avatar\/|avatar_thumb|avatar_larger|avatar_medium|user-avatar|headimg|hdslb\.com\/bfs\/face\//i.test(src)) return true;
       if (/头像/.test(el.alt || '')) return true;
       if (isCircularNode(el) || isCircularNode(el.parentElement)) return true;
     }
@@ -111,7 +111,7 @@ function _domScanPageInMainWorld() {
 
   function isLiveCardNode(el, cardBox, info) {
     if (info && info.isLive) return true;
-    const liveRe = /\.flv(\?|$)|\.m3u8(\?|$)|pull-flv|pull-hls|pull-cmaf|live\.douyin\.com|live\.bilibili\.com|\/webcast\/|webcast_room|room_id=|xiaohongshu\.com\/live/i;
+    const liveRe = /\.flv(\?|$)|\.m3u8(\?|$)|pull-flv|pull-hls|pull-cmaf|live\.douyin\.com|live\.bilibili\.com|\/webcast\/|webcast_room|room_id=|xiaohongshu\.com\/live|tiktok\.com\/@[^/]+\/live|tiktok\.com\/live/i;
     if (info && (liveRe.test(info.mediaUrl || '') || liveRe.test(info.anchorHref || ''))) return true;
     if (el && el.tagName === 'VIDEO' && liveRe.test(el.currentSrc || el.src || '')) return true;
     if (cardBox && typeof cardBox.querySelectorAll === 'function') {
@@ -298,7 +298,7 @@ function _domScanPageInMainWorld() {
       if (cur.tagName === 'A' && (cur.getAttribute('href') || cur.href)) {
         const rawHref = cur.getAttribute('href') || cur.href;
         const absHref = cur.href || rawHref;
-        const m = absHref.match(/\/(?:video|note)\/(\d{15,22})/) || absHref.match(/modal_id=(\d{15,22})/);
+        const m = absHref.match(/\/(?:video|note|photo)\/(\d{15,22})/) || absHref.match(/modal_id=(\d{15,22})/);
         const xhsNorm = normalizeXhsHref(rawHref);
         if (m) {
           best = best || { awemeId: m[1], mediaUrl: '', coverUrl: '', desc: '', score: 130 };
@@ -356,7 +356,7 @@ function _domScanPageInMainWorld() {
   const host = (window.location.hostname || '').toLowerCase();
   const urlObj = (() => { try { return new URL(locHref); } catch (_) { return null; } })();
   const modalId = urlObj ? (urlObj.searchParams.get('modal_id') || '') : '';
-  const pathVideoMatch = locHref.match(/\/(?:video|note)\/(\d{15,22})/);
+  const pathVideoMatch = locHref.match(/\/(?:video|note|photo)\/(\d{15,22})/);
   const urlAwemeId = (/^\d{15,22}$/.test(modalId) ? modalId : '') || (pathVideoMatch ? pathVideoMatch[1] : '');
 
   const waterfallItems = [];
@@ -379,7 +379,7 @@ function _domScanPageInMainWorld() {
   const scanTargets = [...allVideos, ...largeImgs.slice(0, 80)];
   for (const el of scanTargets) {
     if (waterfallItems.length >= 40) break;
-    const cardBox = el.closest('section.note-item, li, section, article, [id^="waterfall"]') || el.parentElement;
+    const cardBox = el.closest('[data-e2e="explore-item"], [data-e2e="user-post-item"], [data-e2e="search_video-item"], [data-e2e="search_top-item"], section.note-item, li, section, article, [id^="waterfall"]') || el.parentElement;
     if (isAvatarNode(el, cardBox) || isLiveCardNode(el, cardBox, null)) continue;
     const isVid = el.tagName === 'VIDEO';
     let directSrc = '';
@@ -398,14 +398,18 @@ function _domScanPageInMainWorld() {
     if ((!anchorHref || !anchorHref.includes('xsec_token=')) && cardBox) {
       for (const a of cardBox.querySelectorAll('a[href]')) {
         const rawH = a.getAttribute('href') || a.href;
+        const absH = a.href || rawH;
         const xh = normalizeXhsHref(rawH);
         if (xh) {
           anchorHref = xh;
           if (xh.includes('xsec_token=')) break;
+        } else if (!anchorHref && /tiktok\.com\/@[^/]+\/(?:video|photo)\/\d{15,22}/i.test(absH)) {
+          anchorHref = absH;
         }
       }
     }
-    const finalId = info.awemeId || '';
+    const tkAnchorMatch = anchorHref.match(/\/(?:video|photo)\/(\d{15,22})/);
+    const finalId = info.awemeId || (tkAnchorMatch ? tkAnchorMatch[1] : '');
     const finalMedia = directSrc || info.mediaUrl || '';
 
     if (!finalId && !finalMedia && !anchorHref) continue;
@@ -415,10 +419,16 @@ function _domScanPageInMainWorld() {
       pageUrl = `https://www.douyin.com/video/${finalId}`;
     } else if (anchorHref) {
       pageUrl = anchorHref;
+    } else if (host.includes('tiktok.com') && finalId) {
+      pageUrl = `https://www.tiktok.com/@_/video/${finalId}`;
     }
 
     const cover = info.coverUrl || (isVid ? normUrl(el.poster) : normUrl(el.currentSrc || el.src)) || '';
-    const rawTitle = info.desc || (!isVid && el.alt && el.alt.trim()) || (cardBox && cleanText(cardBox.innerText, 48)) || (finalId ? `抖音视频_${finalId.slice(-6)}` : '网页视频');
+    const cleanedAlt = (!isVid && el.alt && el.alt.trim())
+      ? (host.includes('tiktok.com') ? (el.alt.trim().match(/创作的\s*(.+)$/)?.[1] || el.alt.trim()) : el.alt.trim())
+      : '';
+    const fallbackName = finalId ? (host.includes('tiktok.com') ? `TikTok_${finalId.slice(-6)}` : `抖音视频_${finalId.slice(-6)}`) : '网页视频';
+    const rawTitle = info.desc || cleanedAlt || (cardBox && cleanText(cardBox.innerText, 48)) || fallbackName;
 
     addWaterfallItem({
       id: finalId || finalMedia || pageUrl,
@@ -427,7 +437,7 @@ function _domScanPageInMainWorld() {
       mediaUrl: finalMedia,
       cover,
       title: cleanText(rawTitle, 48),
-      sourceTag: finalMedia ? '直连流' : (finalId ? '抖音视频' : (host.includes('xiaohongshu') ? '小红书' : '视频')),
+      sourceTag: finalMedia ? '直连流' : (host.includes('tiktok.com') ? 'TikTok' : (finalId ? '抖音视频' : (host.includes('xiaohongshu') ? '小红书' : '视频'))),
     });
   }
 
@@ -637,8 +647,9 @@ function _domScanPageInMainWorld() {
 
   const isImageNote = isXhsPhotoNote || (allCapturedImages.length > 0 && !finalMediaUrl);
   const isDouyinListPath = host.includes('douyin.com') && /\/(search|discover|channel|follow|friend|hot|user)/i.test(urlObj ? urlObj.pathname : '');
+  const isTikTokListPath = host.includes('tiktok.com') && (/^\/(?:explore|search|following|friends|live|tag|music)(?:\/|$)/i.test(urlObj ? urlObj.pathname : '') || /^\/@[^/]+\/?$/i.test(urlObj ? urlObj.pathname : ''));
   const isWaterfallPage = waterfallItems.length >= 2 && !urlAwemeId && !isXhsDetail && !isImageNote;
-  const isNonVideoPage = isDouyinListPath && !finalMediaUrl && !finalAwemeId && !isImageNote;
+  const isNonVideoPage = (isDouyinListPath || isTikTokListPath) && !finalMediaUrl && !finalAwemeId && !isImageNote;
 
   const genericTitles = new Set(['发现更多精彩视频 - 抖音搜索', '抖音-记录美好生活', '抖音', '小红书 - 你的生活指南']);
   let cleanTitle = (modalMatch && modalMatch.title) || activeInfo.desc || '';
@@ -824,7 +835,7 @@ function _mainWorldToggleCardButtons(enable) {
         if (m) best = best || { awemeId: m[1], mediaUrl: '', desc: '', sc: 120 };
       }
       if (cur.tagName === 'A' && cur.href) {
-        const m = cur.href.match(/\/(?:video|note)\/(\d{15,22})/) || cur.href.match(/modal_id=(\d{15,22})/);
+        const m = cur.href.match(/\/(?:video|note|photo)\/(\d{15,22})/) || cur.href.match(/modal_id=(\d{15,22})/);
         if (m) {
           best = best || { awemeId: m[1], mediaUrl: '', desc: '', sc: 130 };
           best.anchorHref = cur.href;

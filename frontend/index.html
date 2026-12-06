@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SceneGIF Lite</title>
   <link rel="icon" type="image/png" href="/frontend/icon.png">
-  <link rel="stylesheet" href="/frontend/style.css?v=20261206_v62">
+  <link rel="stylesheet" href="/frontend/style.css?v=20261206_v68">
 </head>
 <body>
   <div class="mac-window">
@@ -20,6 +20,14 @@
         <img src="/frontend/icon.png" style="width: 20px; height: 20px; border-radius: 5px; object-fit: contain;">
         <span>SceneGIF 智能分镜提取</span>
       </div>
+      <button type="button" id="langToggleBtn" class="titlebar-lang-btn" onclick="toggleAppLanguage()" title="Switch to English">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="2" y1="12" x2="22" y2="12"></line>
+          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+        </svg>
+        <span id="langToggleText">EN</span>
+      </button>
     </div>
 
     <div class="window-content">
@@ -598,10 +606,27 @@
         </button>
       </div>
 
+      <div class="update-source-picker" id="updateSourcePicker">
+        <button type="button" class="update-source-card active" id="updateSourceBtnGitee" data-source="gitee" onclick="selectUpdateSource('gitee')">
+          <span class="update-source-left">
+            <span class="update-source-dot" id="updateDotGitee"></span>
+            <span class="update-source-name">Gitee 国内源</span>
+          </span>
+          <span class="update-source-latency" id="updateLatencyGitee">测速中...</span>
+        </button>
+        <button type="button" class="update-source-card" id="updateSourceBtnGithub" data-source="github" onclick="selectUpdateSource('github')">
+          <span class="update-source-left">
+            <span class="update-source-dot" id="updateDotGithub"></span>
+            <span class="update-source-name">GitHub 镜像源</span>
+          </span>
+          <span class="update-source-latency" id="updateLatencyGithub">测速中...</span>
+        </button>
+      </div>
+
       <div class="update-status-card" id="updateStatusCard">
         <div class="update-status-row">
           <span class="update-status-headline" id="updateStatusHeadline">点击「检查更新」获取最新补丁</span>
-          <span class="update-channel-tag">Gitee 国内源</span>
+          <span class="update-channel-tag" id="updateChannelTag">Gitee 国内源</span>
         </div>
         <div class="update-notes-box" id="updateNotesBox">仅下载约 300KB 纯代码增量补丁，绝不改动你的模型、历史任务和灵感库，支持异常自动回滚。</div>
         <div class="update-progress-wrap" id="updateProgressWrap" style="display: none;">
@@ -625,6 +650,7 @@
   <!-- Global Toast -->
   <div id="toast" class="toast"></div>
 
-  <script src="/frontend/app.js?v=20261206_v62"></script>
+  <script src="/frontend/i18n.js?v=20261206_v68"></script>
+  <script src="/frontend/app.js?v=20261206_v68"></script>
 </body>
 </html>

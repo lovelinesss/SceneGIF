@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "SceneGIF 爆款视频一键推送",
-  "version": "1.0.12",
-  "description": "逛巨量创意、蝉妈妈、抖音、小红书或任意视频/图文网页时，卡片默认显示「推送拆解」与「仅下载」按钮，支持小红书无水印原片与高清原图一键保存。",
+  "version": "1.0.13",
+  "description": "逛巨量创意、蝉妈妈、抖音、TikTok、小红书、B站或任意视频/图文网页时，卡片默认显示「推送拆解」与「仅下载」按钮，支持无水印原片与高清原图一键保存。",
   "permissions": [
     "activeTab",
     "scripting",
@@ -31,6 +31,7 @@
     {
       "matches": [
         "https://*.douyin.com/*",
+        "https://*.tiktok.com/*",
         "https://*.xiaohongshu.com/*",
         "https://cc.oceanengine.com/*",
         "https://*.chanmama.com/*",
@@ -43,6 +44,7 @@
     {
       "matches": [
         "https://*.douyin.com/*",
+        "https://*.tiktok.com/*",
         "https://*.xiaohongshu.com/*",
         "https://cc.oceanengine.com/*",
         "https://*.chanmama.com/*",
