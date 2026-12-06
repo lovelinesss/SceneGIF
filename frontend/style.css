@@ -3295,11 +3295,23 @@ body.standalone-mode #wbPopoutBtn {
   height: 32px;
   box-sizing: border-box;
   justify-content: center;
-  padding: 0 8px;
-  gap: 5px;
-  font-size: 12px;
+  padding: 0 6px;
+  gap: 4px;
+  font-size: 11.5px;
   border-radius: 8px;
   white-space: nowrap;
+}
+
+.sidebar-lang-pill {
+  flex: 0 0 auto;
+  min-width: 38px;
+  padding: 0 8px;
+  font-weight: 600;
+}
+
+.sidebar-lang-pill.is-en {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
 }
 
 .sidebar-footer-text {

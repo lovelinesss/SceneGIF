@@ -557,7 +557,7 @@ function switchView(viewName) {
     if (viewFavorites) viewFavorites.style.display = 'flex';
     if (extractorSettingsSection) extractorSettingsSection.style.display = 'none';
     if (favoritesSettingsSection) favoritesSettingsSection.style.display = 'block';
-    if (sidebarThemeFooter) sidebarThemeFooter.style.display = 'none';
+    if (sidebarThemeFooter) sidebarThemeFooter.style.display = 'flex';
     if (navExtractor) navExtractor.classList.remove('active');
     if (navFavorites) navFavorites.classList.add('active');
     loadFavorites();
@@ -565,7 +565,7 @@ function switchView(viewName) {
     if (viewWorkbench) viewWorkbench.style.display = 'flex';
     if (extractorSettingsSection) extractorSettingsSection.style.display = 'block';
     if (favoritesSettingsSection) favoritesSettingsSection.style.display = 'none';
-    if (sidebarThemeFooter) sidebarThemeFooter.style.display = 'none';
+    if (sidebarThemeFooter) sidebarThemeFooter.style.display = 'flex';
     if (navExtractor) navExtractor.classList.add('active');
     if (navFavorites) navFavorites.classList.remove('active');
   }

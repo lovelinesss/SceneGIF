@@ -48,8 +48,8 @@ SOURCE_MANIFEST_URLS: Dict[str, List[str]] = {
         f"https://gitee.com/{DEFAULT_GITEE_OWNER}/{DEFAULT_GITEE_REPO}/raw/{DEFAULT_GITEE_BRANCH}/version.json",
     ],
     "github": [
-        f"https://raw.githubusercontent.com/{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}/{DEFAULT_GITHUB_BRANCH}/version.json",
         f"https://api.github.com/repos/{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}/contents/version.json?ref={DEFAULT_GITHUB_BRANCH}",
+        f"https://raw.githubusercontent.com/{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}/{DEFAULT_GITHUB_BRANCH}/version.json",
     ],
 }
 

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SceneGIF Lite</title>
   <link rel="icon" type="image/png" href="/frontend/icon.png">
-  <link rel="stylesheet" href="/frontend/style.css?v=20261206_v69">
+  <link rel="stylesheet" href="/frontend/style.css?v=20261206_v70">
 </head>
 <body>
   <div class="mac-window">
@@ -20,14 +20,6 @@
         <img src="/frontend/icon.png" style="width: 20px; height: 20px; border-radius: 5px; object-fit: contain;">
         <span>SceneGIF 智能分镜提取</span>
       </div>
-      <button type="button" id="langToggleBtn" class="titlebar-lang-btn" onclick="toggleAppLanguage()" title="Switch to English">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;">
-          <circle cx="12" cy="12" r="10"></circle>
-          <line x1="2" y1="12" x2="22" y2="12"></line>
-          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
-        </svg>
-        <span id="langToggleText">EN</span>
-      </button>
     </div>
 
     <div class="window-content">
@@ -239,6 +231,9 @@
               <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
             </svg>
             <span class="sidebar-footer-text" id="themeToggleText">浅色</span>
+          </button>
+          <button type="button" id="langToggleBtn" class="sidebar-theme-btn sidebar-footer-pill sidebar-lang-pill" onclick="toggleAppLanguage()" title="切换界面语言 / Switch Language">
+            <span class="sidebar-footer-text" id="langToggleText">EN</span>
           </button>
         </div>
       </div>
@@ -664,7 +659,7 @@
   <!-- Global Toast -->
   <div id="toast" class="toast"></div>
 
-  <script src="/frontend/i18n.js?v=20261206_v69"></script>
-  <script src="/frontend/app.js?v=20261206_v69"></script>
+  <script src="/frontend/i18n.js?v=20261206_v70"></script>
+  <script src="/frontend/app.js?v=20261206_v70"></script>
 </body>
 </html>
