@@ -17,6 +17,35 @@
 
 ---
 
+## 界面预览
+
+### 主界面 · 浅色 / 深色模式（一键点选参数栏 + 链接直达解析）
+
+<table>
+  <tr>
+    <td align="center"><b>浅色外观</b></td>
+    <td align="center"><b>深色外观</b></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/01-home-light.png" alt="SceneGIF 浅色主界面"></td>
+    <td><img src="docs/images/02-home-dark.png" alt="SceneGIF 深色主界面"></td>
+  </tr>
+</table>
+
+### 分镜工作台（⚡ 黄金前 3 秒高亮 + 逐镜台词与悬停有声预览）
+
+<p align="center">
+  <img src="docs/images/03-workbench-hook.png" alt="分镜工作台与黄金前3秒高亮" width="100%">
+</p>
+
+### 爆款灵感库（瀑布流收藏 + 预设词库筛选 + 一键导出）
+
+<p align="center">
+  <img src="docs/images/04-favorites-library.png" alt="爆款灵感库" width="100%">
+</p>
+
+---
+
 ## 核心特性
 
 - **极速智能分镜切分与动图导出**
@@ -49,7 +78,7 @@
 
 #### 1. 克隆仓库并安装 Python 依赖
 ```bash
-git clone https://github.com/lovelinesss/H.git SceneGIF
+git clone https://github.com/lovelinesss/SceneGIF.git
 cd SceneGIF
 python3 -m venv venv
 source venv/bin/activate   # Windows: venv\Scripts\activate
