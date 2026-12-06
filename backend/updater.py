@@ -116,6 +116,21 @@ def _read_json_file(path: Path) -> Optional[Dict[str, Any]]:
     return None
 
 
+def get_active_extension_dir() -> Path:
+    """Return the active browser_extension directory (preferring hot-updated updates/browser_extension)."""
+    app_root = get_app_root()
+    bundle_root = _get_bundle_root()
+    candidates = [
+        app_root / "updates" / "browser_extension",
+        app_root / "browser_extension",
+        bundle_root / "browser_extension",
+    ]
+    for cand in candidates:
+        if (cand / "manifest.json").is_file():
+            return cand
+    return app_root / "browser_extension"
+
+
 def get_current_version_info() -> Dict[str, Any]:
     app_root = get_app_root()
     bundle_root = _get_bundle_root()
@@ -130,6 +145,8 @@ def get_current_version_info() -> Dict[str, Any]:
 
     hotfix_active = bool(hotfix_ver and (updates_dir / "server.py").is_file())
     active = hotfix_ver if hotfix_active else base_ver
+    ext_dir = get_active_extension_dir()
+    ext_manifest = _read_json_file(ext_dir / "manifest.json") or {}
 
     return {
         "version": str(active.get("version") or "1.0.0"),
@@ -141,6 +158,8 @@ def get_current_version_info() -> Dict[str, Any]:
         "is_frozen": bool(getattr(sys, "frozen", False)),
         "repo": f"{DEFAULT_GITEE_OWNER}/{DEFAULT_GITEE_REPO} + GitHub:{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}@{DEFAULT_GITHUB_BRANCH}",
         "updates_dir": str(updates_dir),
+        "extension_version": str(ext_manifest.get("version") or ""),
+        "extension_dir": str(ext_dir),
     }
 
 

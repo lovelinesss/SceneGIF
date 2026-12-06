@@ -4008,6 +4008,10 @@ async function fetchLocalVersionInfo() {
       const modeTag = cur.hotfix_active ? ' · 已启用热更新' : '';
       curLabel.textContent = `当前版本：${verText}${modeTag}`;
     }
+    const extTag = document.getElementById('updateExtVerTag');
+    if (extTag && cur.extension_version) {
+      extTag.textContent = `当前内置 v${cur.extension_version}`;
+    }
   } catch (e) {}
 }
 
@@ -4239,6 +4243,38 @@ async function runOnlineHotUpdate() {
     if (headline) headline.textContent = '更新失败（原版本未受任何影响）';
     _setUpdateModalProgress(false);
     showToast(`更新失败：${e.message || e}`);
+  }
+}
+
+async function openExtensionFolderFromUpdate() {
+  try {
+    const resp = await fetch('/api/update/open-extension-dir', { method: 'POST' });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      throw new Error(data.error || '无法打开插件目录');
+    }
+    showToast('已打开最新浏览器插件目录');
+  } catch (e) {
+    showToast(`打开插件目录失败：${e.message || e}`);
+  }
+}
+
+async function copyExtensionsUrlFromUpdate() {
+  const url = 'chrome://extensions/';
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(url);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    showToast('已复制 chrome://extensions/，粘贴到浏览器地址栏打开即可');
+  } catch (e) {
+    showToast('请在浏览器地址栏输入 chrome://extensions/');
   }
 }
 

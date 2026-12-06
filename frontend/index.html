@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SceneGIF Lite</title>
   <link rel="icon" type="image/png" href="/frontend/icon.png">
-  <link rel="stylesheet" href="/frontend/style.css?v=20261206_v68">
+  <link rel="stylesheet" href="/frontend/style.css?v=20261206_v69">
 </head>
 <body>
   <div class="mac-window">
@@ -637,6 +637,20 @@
         </div>
       </div>
 
+      <div class="update-ext-guide" id="updateExtGuide">
+        <div class="update-ext-guide-header">
+          <span class="update-ext-guide-title">🧩 浏览器插件同步更新</span>
+          <span class="update-ext-ver-tag" id="updateExtVerTag">当前内置 v1.0.13</span>
+        </div>
+        <div class="update-ext-guide-steps">
+          热更新会自动同步最新插件文件；请在浏览器打开 <code>chrome://extensions</code> → 开启「开发者模式」→ 点 SceneGIF 插件的 <b>↻ 刷新</b>（首次安装点「加载已解压的扩展程序」选插件目录）。
+        </div>
+        <div class="update-ext-guide-actions">
+          <button type="button" class="update-ext-btn" onclick="openExtensionFolderFromUpdate()">📂 打开插件目录</button>
+          <button type="button" class="update-ext-btn" onclick="copyExtensionsUrlFromUpdate()">📋 复制扩展页地址</button>
+        </div>
+      </div>
+
       <input type="file" id="offlinePatchFileInput" accept=".zip" style="display: none;">
 
       <div class="update-modal-actions">
@@ -650,7 +664,7 @@
   <!-- Global Toast -->
   <div id="toast" class="toast"></div>
 
-  <script src="/frontend/i18n.js?v=20261206_v68"></script>
-  <script src="/frontend/app.js?v=20261206_v68"></script>
+  <script src="/frontend/i18n.js?v=20261206_v69"></script>
+  <script src="/frontend/app.js?v=20261206_v69"></script>
 </body>
 </html>

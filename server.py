@@ -696,6 +696,16 @@ class RequestHandler(BaseHTTPRequestHandler):
                 trigger_app_restart(delay_sec=0.6)
                 return
 
+            if path == "/api/update/open-extension-dir":
+                from backend.updater import get_active_extension_dir
+                ext_dir = get_active_extension_dir()
+                if not ext_dir.exists():
+                    self.send_json(404, {"ok": False, "error": "未找到 browser_extension 目录"})
+                    return
+                open_folder(str(ext_dir))
+                self.send_json(200, {"ok": True, "extension_dir": str(ext_dir)})
+                return
+
             if path == "/api/preferences":
                 length = int(self.headers.get("Content-Length", 0))
                 body = self.rfile.read(length) if length > 0 else b"{}"
