@@ -1,8 +1,8 @@
 {
-  "version": "1.0.30",
-  "build": 2026120605,
-  "released_at": "2026-12-06 14:06",
-  "notes": "1. 将中英文切换按钮（EN/中文）移至左下角底栏与版本号、浅色/深色并排，并在全页面常驻，彻底解决 Windows 隐藏顶部标题栏后看不到英文切换的问题；2. 优化 GitHub 更新检测优先走零缓存 Contents API，实现推送后秒级检测到新版。",
+  "version": "1.0.31",
+  "build": 2026120606,
+  "released_at": "2026-12-06 14:12",
+  "notes": "修复 Windows 静默热更新退出后无法自动重新打开的问题，改用原生 GUI 静默拉起机制（无黑框且自动重启打开）。",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
   "patch_urls": [
     "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
@@ -10,7 +10,7 @@
     "https://raw.githubusercontent.com/lovelinesss/SceneGIF/updates/scenegif_patch.zip",
     "https://api.github.com/repos/lovelinesss/SceneGIF/contents/scenegif_patch.zip?ref=updates"
   ],
-  "patch_size": 314988,
-  "sha256": "4fa04259cadc22f1ec5b7f36c2bca01b9bf3022df16ea75c95aa894f6ec2224e",
+  "patch_size": 315360,
+  "sha256": "ec00973bc344fdce18fb579e2dcc9c79a58fb735e661f2a2c0cd4d47d9dedca7",
   "files_count": 32
 }
