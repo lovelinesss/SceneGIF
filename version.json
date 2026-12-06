@@ -1,8 +1,8 @@
 {
-  "version": "1.0.27",
-  "build": 2026120602,
-  "released_at": "2026-12-06 13:20",
-  "notes": "升级 Gitee + GitHub（lovelinesss/SceneGIF:updates）双通道容灾热更新，发布脚本支持三路一键同步",
+  "version": "1.0.28",
+  "build": 2026120603,
+  "released_at": "2026-12-06 13:59",
+  "notes": "1. 新增中英文双语界面一键切换；2. 热更新中心新增 Gitee 国内源 / GitHub 镜像源自由切换与实时延迟测速；3. 修复 Windows 热更新重启时弹出黑框问题；4. 修复切回首页后左下角版本号与主题按钮变竖排的 Bug；5. 浏览器插件 (v1.0.13) 与后端新增 TikTok 无水印视频支持。",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
   "patch_urls": [
     "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
@@ -10,7 +10,7 @@
     "https://raw.githubusercontent.com/lovelinesss/SceneGIF/updates/scenegif_patch.zip",
     "https://api.github.com/repos/lovelinesss/SceneGIF/contents/scenegif_patch.zip?ref=updates"
   ],
-  "patch_size": 302142,
-  "sha256": "d3d5be2f4a434d36ab58adb8c74db13f7c6130171fbd01bfec4953670362a600",
-  "files_count": 31
+  "patch_size": 313913,
+  "sha256": "055562afcd5f038d35dc29810805d78147203a3e392e919d191762a08c55d43b",
+  "files_count": 32
 }
