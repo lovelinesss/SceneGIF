@@ -176,13 +176,18 @@ SceneGIF/
 
 ---
 
+## 开发者
+
+- **[@lovelinesss](https://github.com/lovelinesss)** — 项目发起人、产品设计与核心开发
+- **Antigravity (Google DeepMind)** — AI 协同架构与全栈工程开发
+
 ## 致谢与第三方协议
 
 本项目构建于以下优秀开源项目之上，各组件遵循其各自原开源协议：
 - [FFmpeg](https://ffmpeg.org/)
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) & Qwen3-ASR / Paraformer
+- [Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B) & [ONNX Runtime](https://onnxruntime.ai/)
 - [RapidOCR](https://github.com/RapidAI/RapidOCR) (PP-OCRv5)
-- [Chinese-CLIP](https://github.com/OFA-Sys/Chinese-CLIP)
 - [pywebview](https://pywebview.flowrl.com/) / [XlsxWriter](https://xlsxwriter.readthedocs.io/)
 
 ## 免责声明

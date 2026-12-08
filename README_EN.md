@@ -175,13 +175,18 @@ SceneGIF/
 
 ---
 
+## Developers
+
+- **[@lovelinesss](https://github.com/lovelinesss)** — Creator, Product Design & Core Development
+- **Antigravity (Google DeepMind)** — AI Co-Author & Full-Stack Engineering
+
 ## Credits & Third-Party Licenses
 
 Built on top of awesome open-source projects (each governed by its own license):
 - [FFmpeg](https://ffmpeg.org/)
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) & Qwen3-ASR / Paraformer
+- [Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B) & [ONNX Runtime](https://onnxruntime.ai/)
 - [RapidOCR](https://github.com/RapidAI/RapidOCR) (PP-OCRv5)
-- [Chinese-CLIP](https://github.com/OFA-Sys/Chinese-CLIP)
 - [pywebview](https://pywebview.flowrl.com/) / [XlsxWriter](https://xlsxwriter.readthedocs.io/)
 
 ## Disclaimer
