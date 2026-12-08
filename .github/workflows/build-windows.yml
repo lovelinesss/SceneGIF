@@ -1,10 +1,13 @@
-name: Build Windows Release
+name: Build Windows Lite Release (No Models)
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - 'win-lite-*'
 
 jobs:
-  build-windows:
+  build-windows-lite:
     runs-on: windows-latest
 
     steps:
@@ -21,7 +24,21 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Build SceneGIF.exe with PyInstaller
+      - name: Download FFmpeg & FFprobe for Windows
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path bin | Out-Null
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile "ffmpeg.zip"
+          Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg_tmp" -Force
+          $ffBin = Get-ChildItem -Path "ffmpeg_tmp" -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
+          $fpBin = Get-ChildItem -Path "ffmpeg_tmp" -Recurse -Filter "ffprobe.exe" | Select-Object -First 1
+          Copy-Item $ffBin.FullName -Destination "bin/ffmpeg.exe" -Force
+          Copy-Item $fpBin.FullName -Destination "bin/ffprobe.exe" -Force
+          Remove-Item "ffmpeg.zip" -Force
+          Remove-Item "ffmpeg_tmp" -Recurse -Force
+          Get-ChildItem bin
+
+      - name: Build SceneGIF Lite (No-Model) EXE with PyInstaller
         shell: cmd
         run: |
           python -m PyInstaller ^
@@ -30,18 +47,63 @@ jobs:
             --windowed ^
             --onedir ^
             --noconfirm ^
+            --add-data "SceneGIF.ico;." ^
+            --add-data "version.json;." ^
             --add-data "frontend;frontend" ^
-                            --hidden-import "pywebview" ^
+            --add-data "browser_extension;browser_extension" ^
+            --add-data "bin;bin" ^
+            --hidden-import "webview" ^
+            --hidden-import "webview.platforms.edgechromium" ^
+            --hidden-import "webview.platforms.winforms" ^
             --hidden-import "pythonnet" ^
+            --hidden-import "clr_loader" ^
+            --hidden-import "bottle" ^
+            --hidden-import "proxy_tools" ^
             --hidden-import "xlsxwriter" ^
             --hidden-import "numpy" ^
+            --hidden-import "cv2" ^
+            --hidden-import "PIL" ^
+            --hidden-import "shapely" ^
+            --hidden-import "pyclipper" ^
+            --hidden-import "yaml" ^
             --hidden-import "server" ^
             --hidden-import "backend" ^
+            --hidden-import "backend.job_manager" ^
+            --hidden-import "backend.favorites_db" ^
+            --hidden-import "backend.speech_recognition" ^
+            --hidden-import "backend.subtitle_ocr" ^
+            --hidden-import "backend.local_qwen35" ^
+            --hidden-import "backend.text_referee" ^
+            --hidden-import "backend.scene_detector" ^
+            --hidden-import "backend.gif_exporter" ^
+            --hidden-import "backend.excel_report" ^
+            --hidden-import "backend.html_report" ^
+            --hidden-import "backend.html_grid" ^
+            --hidden-import "backend.video_info" ^
+            --hidden-import "backend.visual_tagger" ^
+            --hidden-import "backend.model_manager" ^
+            --hidden-import "backend.url_downloader" ^
+            --hidden-import "backend.updater" ^
+            --hidden-import "backend.utils" ^
+            --collect-all "webview" ^
+            --collect-all "pythonnet" ^
+            --collect-all "clr_loader" ^
             --collect-all "sherpa_onnx" ^
+            --collect-all "soundfile" ^
+            --collect-all "rapidocr_onnxruntime" ^
+            --collect-all "pypinyin" ^
+            --collect-all "onnxruntime" ^
             app.py
 
-      - name: Upload Windows Build Artifact
+      - name: Package Portable Windows Lite ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist/SceneGIF/models" | Out-Null
+          Compress-Archive -Path "dist/SceneGIF/*" -DestinationPath "dist/SceneGIF-Windows-x64-Lite-NoModels.zip" -Force
+          Get-Item "dist/SceneGIF-Windows-x64-Lite-NoModels.zip" | Select-Object Name, @{N='SizeMB';E={[math]::Round($_.Length/1MB,1)}}
+
+      - name: Upload Windows Lite Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SceneGIF-Windows-x64-Exe
-          path: dist/SceneGIF/
+          name: SceneGIF-Windows-x64-Lite-NoModels
+          path: dist/SceneGIF-Windows-x64-Lite-NoModels.zip

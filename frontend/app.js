@@ -1892,7 +1892,7 @@ let currentPresetTags = [
   { tag: '👤 真人出镜', category: 'visual', prompt: '女性面部近景对着镜头说话自拍 | 美妆博主看着镜头讲解口播半身人像', builtin: true },
   { tag: '🧴 产品特写', category: 'visual', prompt: '桌面上摆放着护肤品瓶子和礼盒套装 | 化妆品瓶子和玻璃罐特写陈列', builtin: true },
   { tag: '🤲 手持展示', category: 'visual', prompt: '手里举着一个护肤品瓶子对着镜头展示 | 女生手里拿着化妆品小瓶放在脸旁边展示', builtin: true },
-  { tag: '💧 滴管/质地', category: 'visual', prompt: '玻璃滴管吸取或滴出金黄色精华液 | 透明玻璃杯里装满黄色液体和悬浮油珠', builtin: true },
+  { tag: '💧 效果质地', category: 'visual', prompt: '玻璃滴管吸取或滴出金黄色精华液 | 透明玻璃杯里装满黄色液体和悬浮油珠', builtin: true },
   { tag: '✨ 涂抹试用', category: 'visual', prompt: '往皮肤上涂抹白色面霜乳液推开 | 拿着刮痧板或美容仪按摩眼周和脸部', builtin: true },
   { tag: '⚖️ 前后对比', category: 'visual', prompt: '画面左右分屏两张照片拼接对比效果 | 上下分屏两张脸部对比图片', builtin: true },
   { tag: '🔬 科研/背书', category: 'visual', prompt: '皮肤表皮细胞结构三维科普动画图 | 实验室科研人员与检测报告数据图表', builtin: true },
@@ -1968,7 +1968,30 @@ function copyWorkbenchHook3sText() {
   copyToClipboard(texts.join(' '), '⚡ 已复制黄金前 3 秒钩子文案！');
 }
 
+function _getTagStageClass(tag) {
+  const s = String(tag || '');
+  if (/钩子|痛点|焦虑|误区|悬念|反转|冲突|问题|提问|年龄|对比/.test(s)) return 'is-stage-hook';
+  if (/卖点|成分|配方|背书|品牌|产品|功效|解决|权威|原理|介绍/.test(s)) return 'is-stage-sell';
+  if (/效果|成效|质感|质地|示范|试用|教学|演示|体验|感受|步骤|场景|滴管|涂抹|展示/.test(s)) return 'is-stage-proof';
+  if (/行动|呼吁|转化|下单|引导|收尾|金句|价值|情感|共鸣|推荐|总结|人群/.test(s)) return 'is-stage-cta';
+  return 'is-stage-sell';
+}
+
+function _renderWorkbenchFormulaBanner(jobData) {
+  const banner = document.getElementById('wbFormulaBanner');
+  const textEl = document.getElementById('wbFormulaText');
+  if (!banner || !textEl) return;
+  const formula = jobData && jobData.script_analysis && jobData.script_analysis.formula;
+  if (formula) {
+    textEl.textContent = _cleanAnalysisFieldText(formula);
+    banner.style.display = 'flex';
+  } else {
+    banner.style.display = 'none';
+  }
+}
+
 function renderWorkbenchTagFilters(scenes) {
+  _renderWorkbenchFormulaBanner(currentWorkbenchData);
   if (!wbTagFilterBar) return;
   if (!scenes || scenes.length === 0) {
     wbTagFilterBar.style.display = 'none';
@@ -2375,12 +2398,13 @@ function renderWorkbench(data) {
           <div class="scene-card-toolbar">
             <div class="tag-pills-row" id="tags-row-${scene.index}">
               <span style="font-size: 11px; color: var(--text-secondary); margin-right: 4px;">AI 标签:</span>
-              ${categoryTags.map(tag => `
-                <button class="scene-tag-btn ${selectedTagList.includes(tag) ? 'selected' : ''}" 
+              ${selectedTagList.length > 0 ? selectedTagList.map(tag => `
+                <button class="scene-tag-btn selected ${_getTagStageClass(tag)}" 
                         data-tag-val="${escapeHtml(tag)}"
-                        onclick="handleSelectSceneTag(${scene.index}, '${escapeJsString(tag)}')">${renderCategoryTagInner(tag)}</button>
-              `).join('')}
-              <button class="scene-tag-btn" onclick="openTagPresetModal()" title="管理预设标签词库" style="border-style: dashed; opacity: 0.75;">+ 词库</button>
+                        title="点击可移除此标签"
+                        onclick="handleSelectSceneTag(${scene.index}, '${escapeJsString(tag)}')">${escapeHtml(tag)} <span style="opacity:0.6;font-size:10px;margin-left:2px;">×</span></button>
+              `).join('') : '<span style="font-size: 11px; color: var(--text-tertiary, var(--text-secondary));">暂无标签</span>'}
+              <button class="scene-tag-btn scene-tag-add-btn" onclick="openSceneTagPicker(event, ${scene.index})" title="为当前镜头选择或新增标签">+</button>
             </div>
 
             <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
@@ -2396,6 +2420,17 @@ function renderWorkbench(data) {
                 ${isAllFav ? `${UI_ICONS.check}<span>整体已收藏</span>` : `${UI_ICONS.sparkles}<span>画面+金句整体收藏</span>`}
               </button>
             </div>
+          </div>
+
+          <!-- Visual Analysis Row (auto-filled by local Qwen3.5-0.8B, synced to Excel '画面描述' col) -->
+          <div style="display: flex; gap: 6px; align-items: center;">
+            <span style="font-size: 11px; color: var(--accent-color, #2563eb); white-space: nowrap; font-weight: 600;">🎬 画面分析:</span>
+            <input type="text"
+                   class="scene-note-input"
+                   id="scene-visual-desc-${scene.index}"
+                   placeholder="点击顶部「🎬 画面分析」由本地 Qwen3.5 自动看图生成画面描述（自动同步至表格画面描述列）..."
+                   value="${escapeHtml(scene.visual_desc || '')}"
+                   oninput="handleSceneVisualDescChange(${scene.index}, this.value)">
           </div>
 
           <!-- Note Input -->
@@ -2592,19 +2627,16 @@ function handleSelectSceneTag(sceneIndex, tag) {
     renderWorkbenchTagFilters(currentWorkbenchData.scenes || []);
     applyWorkbenchTagFilter();
   }
-  const tagsRow = document.getElementById(`tags-row-${sceneIndex}`);
-  if (tagsRow) {
-    const btns = tagsRow.querySelectorAll('.scene-tag-btn[data-tag-val]');
-    btns.forEach(b => {
-      const btnTag = b.getAttribute('data-tag-val') || b.textContent.trim();
-      if (list.includes(btnTag)) {
-        b.classList.add('selected');
-      } else {
-        b.classList.remove('selected');
-      }
-    });
-  }
+  _rerenderSceneTagRow(sceneIndex);
   triggerSceneSync(sceneIndex, { tags: newTagsStr });
+}
+
+// Visual description input change (real-time debounced sync to Excel report column G '画面描述')
+function handleSceneVisualDescChange(sceneIndex, desc) {
+  if (!currentWorkbenchData) return;
+  const scene = (currentWorkbenchData.scenes || []).find(s => s.index === sceneIndex);
+  if (scene) scene.visual_desc = desc;
+  triggerSceneSync(sceneIndex, { visual_desc: desc });
 }
 
 // Note input change (real-time debounced sync to Excel report column I)
@@ -3824,20 +3856,68 @@ async function handleAutoTagCurrentWorkbench(btnEl) {
     btnEl.innerHTML = '<span>⏳ AI 视觉识别中...</span>';
   }
   try {
-    showToast('🧠 正在使用 Chinese-CLIP 视觉模型识别分镜画面...');
+    showToast('🧠 正在使用本地 Qwen3.5-0.8B 结合画面与文案精准打标（纯本地离线）...');
     const res = await fetch('/api/jobs/auto-tag', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ job_id: currentWorkbenchData.job_id })
+      body: JSON.stringify({
+        job_id: currentWorkbenchData.job_id,
+      })
     });
     const data = await res.json();
     if (!res.ok || !data.success || !data.job) throw new Error('打标失败');
     currentWorkbenchData = data.job;
     renderWorkbench(currentWorkbenchData);
-    showToast('✨ AI 视觉与文案自动打标完成，已同步至分镜与 Excel 表格！');
+    showToast('✨ 本地 Qwen3.5-0.8B 画面+文案双维度打标完成，已同步至分镜与 Excel 表格！');
   } catch (e) {
     console.error(e);
     showToast('AI 打标失败，请重试');
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = origHtml;
+    }
+  }
+}
+
+async function handleVisualAnalysisCurrentWorkbench(btnEl) {
+  if (!currentWorkbenchData || !currentWorkbenchData.job_id) return;
+  if (btnEl && btnEl.disabled) return;
+  const origHtml = btnEl ? btnEl.innerHTML : '';
+  const totalScenes = (currentWorkbenchData.scenes || []).length;
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.innerHTML = '<span>⏳ 本地 Qwen3.5 看图中...</span>';
+  }
+  try {
+    showToast(`🎬 本地 Qwen3.5-0.8B 正在逐镜分析 ${totalScenes} 个画面（纯本地离线，约 ${Math.max(3, totalScenes)} 秒）...`);
+    const res = await fetch('/api/jobs/visual-analysis', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        job_id: currentWorkbenchData.job_id,
+        force: true,
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.detail || '画面分析失败');
+    }
+    const descMap = {};
+    (data.scenes || []).forEach(item => {
+      descMap[item.index] = item.visual_desc || '';
+    });
+    (currentWorkbenchData.scenes || []).forEach(sc => {
+      if (Object.prototype.hasOwnProperty.call(descMap, sc.index)) {
+        sc.visual_desc = descMap[sc.index];
+        const inp = document.getElementById(`scene-visual-desc-${sc.index}`);
+        if (inp) inp.value = sc.visual_desc;
+      }
+    });
+    showToast(`🎬 画面分析完成！已为 ${data.updated || 0} 个分镜写入画面描述，并自动同步至 Excel 表格！`);
+  } catch (e) {
+    console.error(e);
+    showToast(`画面分析失败：${e.message || '请重试'}`);
   } finally {
     if (btnEl) {
       btnEl.disabled = false;
@@ -3870,6 +3950,44 @@ function checkUrlParameters() {
 let _extInboxTimer = null;
 let _extInboxBusy = false;
 
+function _renderExtensionDownloadingBar(downloadingList) {
+  let box = document.getElementById('extDownloadingProgressHost');
+  if (!downloadingList || downloadingList.length === 0) {
+    if (box) box.style.display = 'none';
+    return;
+  }
+  if (queueContainer) queueContainer.style.display = 'block';
+  if (!box && queueList && queueList.parentElement) {
+    box = document.createElement('div');
+    box.id = 'extDownloadingProgressHost';
+    box.style.cssText = 'display:flex;flex-direction:column;gap:8px;margin-bottom:10px;';
+    queueList.parentElement.insertBefore(box, queueList);
+  }
+  if (!box) return;
+  box.style.display = 'flex';
+  box.innerHTML = downloadingList.map(it => {
+    const pct = Math.max(5, Math.min(99, Number(it.percent || 15)));
+    const title = escapeHtml((it.title || '浏览器推送视频').slice(0, 34));
+    const st = escapeHtml(it.status_text || '正在高速下载视频...');
+    return `
+      <div class="file-item has-progress" style="border: 1px solid var(--accent-border); background: var(--accent-soft);">
+        <div class="file-item-top">
+          <span class="file-name">🧩 正在接收：${title}</span>
+          <span class="queue-progress-pct">${pct}%</span>
+        </div>
+        <div class="queue-progress-wrap">
+          <div class="queue-progress-meta">
+            <span class="queue-progress-msg">${st}</span>
+          </div>
+          <div class="url-dl-progress-track">
+            <div class="url-dl-progress-fill" style="width:${pct}%;"></div>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
 async function pollExtensionInbox() {
   if (_extInboxBusy || document.body.classList.contains('standalone-mode')) return;
   _extInboxBusy = true;
@@ -3877,6 +3995,7 @@ async function pollExtensionInbox() {
     const resp = await fetch('/api/extension/inbox');
     if (!resp.ok) return;
     const data = await resp.json();
+    _renderExtensionDownloadingBar(Array.isArray(data.downloading_items) ? data.downloading_items : []);
     const items = Array.isArray(data.items) ? data.items : [];
     if (items.length === 0) return;
 
@@ -3947,7 +4066,7 @@ async function pollExtensionInbox() {
 
 function startExtensionInboxPoller() {
   if (_extInboxTimer || document.body.classList.contains('standalone-mode')) return;
-  _extInboxTimer = setInterval(pollExtensionInbox, 2200);
+  _extInboxTimer = setInterval(pollExtensionInbox, 900);
 
   // Dedicated Web Worker heartbeat: resists Chromium/WebView2 minimized-window timer throttling
   try {
@@ -4321,6 +4440,906 @@ function initOfflinePatchInput() {
   });
 }
 
+// =========================================================
+// Viral Script Rewrite Studio (v2: Product Profiles + Clean Left/Right Copywriting)
+// =========================================================
+const DEFAULT_FREE_RELAY_URL = 'https://scenegif-ai.tcylike.workers.dev/v1';
+const REWRITE_PRESETS = {
+  builtin_free: { label: '内置免费通道', base_url: DEFAULT_FREE_RELAY_URL, model: 'glm-4-flash' },
+  zhipu: { label: '智谱 glm-4-flash', base_url: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash' },
+  siliconflow: { label: '硅基流动 Qwen2.5-7B', base_url: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen2.5-7B-Instruct' },
+  deepseek: { label: 'DeepSeek', base_url: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+  ollama: { label: '本地 Ollama', base_url: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:3b' },
+};
+
+let _rewriteStyle = 'light';
+let _rewriteBusy = false;
+let _rewriteProducts = [];
+let _activeRewriteProductName = '';
+let _rewriteVersions = [];
+let _activeRewriteVerIdx = -1;
+
+function _loadRewriteConfig() {
+  try {
+    const raw = localStorage.getItem('scenegif_rewrite_cfg');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && (parsed.api_key || /127\.0\.0\.1|localhost|scenegif-ai\.tcylike\.workers\.dev/i.test(parsed.base_url || ''))) {
+        return parsed;
+      }
+    }
+  } catch (e) {}
+  return {
+    provider: 'builtin_free',
+    base_url: DEFAULT_FREE_RELAY_URL,
+    model: 'glm-4-flash',
+    api_key: '',
+  };
+}
+
+function saveRewriteConfig() {
+  const keyEl = document.getElementById('rewriteApiKeyInput');
+  const modelEl = document.getElementById('rewriteModelInput');
+  const baseEl = document.getElementById('rewriteBaseUrlInput');
+  const cfg = _loadRewriteConfig();
+  cfg.api_key = keyEl ? keyEl.value.trim() : cfg.api_key;
+  cfg.model = modelEl ? modelEl.value.trim() : cfg.model;
+  cfg.base_url = baseEl ? baseEl.value.trim() : cfg.base_url;
+  try { localStorage.setItem('scenegif_rewrite_cfg', JSON.stringify(cfg)); } catch (e) {}
+  _updateRewriteApiBadge(cfg);
+}
+
+function _updateRewriteApiBadge(cfg) {
+  const badge = document.getElementById('rewriteApiStatusBadge');
+  if (!badge) return;
+  const isBuiltIn = /scenegif-ai\.tcylike\.workers\.dev/i.test(cfg.base_url || '');
+  const isLocal = /127\.0\.0\.1|localhost/i.test(cfg.base_url || '');
+  if (isBuiltIn) {
+    badge.textContent = '内置免费';
+  } else if (cfg.api_key || isLocal) {
+    badge.textContent = cfg.model || '已配置';
+  } else {
+    badge.textContent = '配置模型';
+  }
+}
+
+function toggleRewriteApiPanel(forceOpen) {
+  const panel = document.getElementById('rewriteApiPanel');
+  if (!panel) return;
+  const show = typeof forceOpen === 'boolean' ? forceOpen : (panel.style.display === 'none');
+  panel.style.display = show ? 'flex' : 'none';
+}
+
+function applyRewritePreset(provider) {
+  const p = REWRITE_PRESETS[provider];
+  if (!p) return;
+  const cfg = _loadRewriteConfig();
+  cfg.provider = provider;
+  cfg.base_url = p.base_url;
+  cfg.model = p.model;
+  try { localStorage.setItem('scenegif_rewrite_cfg', JSON.stringify(cfg)); } catch (e) {}
+  const modelEl = document.getElementById('rewriteModelInput');
+  const baseEl = document.getElementById('rewriteBaseUrlInput');
+  if (modelEl) modelEl.value = p.model;
+  if (baseEl) baseEl.value = p.base_url;
+  document.querySelectorAll('.rewrite-preset-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.provider === provider);
+  });
+  _updateRewriteApiBadge(cfg);
+}
+
+function selectRewriteStyle(style) {
+  _rewriteStyle = style || 'light';
+  document.querySelectorAll('#rewriteStylePills .rewrite-pill').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.style === _rewriteStyle);
+  });
+}
+
+// --- Product Profile Library (5 rich fields persisted in preferences.json + localStorage) ---
+function _loadRewriteProductsLocal() {
+  try {
+    const raw = localStorage.getItem('scenegif_rewrite_products');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (e) {}
+  return [];
+}
+
+function _persistRewriteProducts(list, activeName = '') {
+  _rewriteProducts = Array.isArray(list) ? list : [];
+  _activeRewriteProductName = activeName;
+  try {
+    localStorage.setItem('scenegif_rewrite_products', JSON.stringify(_rewriteProducts));
+    localStorage.setItem('scenegif_rewrite_last_prod', _activeRewriteProductName || '');
+  } catch (e) {}
+  try {
+    fetch('/api/preferences', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        rewrite_products: _rewriteProducts,
+        rewrite_last_product: _activeRewriteProductName || '',
+      }),
+    }).catch(() => {});
+  } catch (e) {}
+}
+
+async function _syncRewriteProductsFromServer() {
+  _rewriteProducts = _loadRewriteProductsLocal();
+  try {
+    _activeRewriteProductName = localStorage.getItem('scenegif_rewrite_last_prod') || '';
+  } catch (e) {}
+  try {
+    const resp = await fetch('/api/preferences');
+    if (resp.ok) {
+      const data = await resp.json();
+      const prefs = (data && data.preferences) || {};
+      if (Array.isArray(prefs.rewrite_products) && prefs.rewrite_products.length > 0) {
+        const byName = new Map();
+        prefs.rewrite_products.forEach(p => { if (p && p.name) byName.set(p.name, p); });
+        _rewriteProducts.forEach(p => { if (p && p.name && !byName.has(p.name)) byName.set(p.name, p); });
+        _rewriteProducts = Array.from(byName.values());
+        try { localStorage.setItem('scenegif_rewrite_products', JSON.stringify(_rewriteProducts)); } catch (e) {}
+      }
+      if (prefs.rewrite_last_product && !_activeRewriteProductName) {
+        _activeRewriteProductName = prefs.rewrite_last_product;
+      }
+    }
+  } catch (e) {}
+}
+
+function _readProductForm() {
+  return {
+    name: (document.getElementById('rewriteProductInput')?.value || '').trim(),
+    price: (document.getElementById('rewritePriceInput')?.value || '').trim(),
+    audience: (document.getElementById('rewriteAudienceInput')?.value || '').trim(),
+    forbidden: (document.getElementById('rewriteForbiddenInput')?.value || '').trim(),
+    points: (document.getElementById('rewritePointsInput')?.value || '').trim(),
+  };
+}
+
+function _fillProductForm(prod) {
+  const p = prod || {};
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+  setVal('rewriteProductInput', p.name);
+  setVal('rewritePriceInput', p.price);
+  setVal('rewriteAudienceInput', p.audience);
+  setVal('rewriteForbiddenInput', p.forbidden);
+  setVal('rewritePointsInput', p.points);
+}
+
+function _renderProfileSummary() {
+  const sumEl = document.getElementById('rewriteProfileSummary');
+  if (!sumEl) return;
+  const p = _readProductForm();
+  if (!p.name) {
+    sumEl.style.display = 'none';
+    return;
+  }
+  const bits = [`当前产品：${p.name}`];
+  if (p.audience) bits.push(`人群：${p.audience}`);
+  if (p.points) bits.push(`卖点：${p.points}`);
+  if (p.price) bits.push(`价格：${p.price}`);
+  if (p.forbidden) bits.push(`禁用词：${p.forbidden}`);
+  sumEl.textContent = bits.join('  ·  ');
+}
+
+function toggleProductProfileEditor(forceOpen) {
+  const editor = document.getElementById('rewriteProfileEditor');
+  const sumEl = document.getElementById('rewriteProfileSummary');
+  const btn = document.getElementById('rewriteToggleProfileBtn');
+  if (!editor) return;
+  const show = typeof forceOpen === 'boolean' ? forceOpen : (editor.style.display === 'none');
+  editor.style.display = show ? 'block' : 'none';
+  if (sumEl) {
+    _renderProfileSummary();
+    sumEl.style.display = (!show && _readProductForm().name) ? 'block' : 'none';
+  }
+  if (btn) btn.textContent = show ? '收起档案' : '编辑档案';
+}
+
+function startNewProductProfile() {
+  _activeRewriteProductName = '';
+  _fillProductForm({});
+  renderRewriteProductChips();
+  toggleProductProfileEditor(true);
+  document.getElementById('rewriteProductInput')?.focus();
+}
+
+function renderRewriteProductChips() {
+  const container = document.getElementById('rewriteProductsChips');
+  const searchEl = document.getElementById('rewriteProductSearch');
+  if (!container) return;
+  if (searchEl) {
+    searchEl.style.display = _rewriteProducts.length >= 6 ? 'inline-block' : 'none';
+  }
+  const kw = (searchEl && searchEl.value || '').trim().toLowerCase();
+  const list = kw
+    ? _rewriteProducts.filter(p =>
+        (p.name || '').toLowerCase().includes(kw) ||
+        (p.points || '').toLowerCase().includes(kw) ||
+        (p.audience || '').toLowerCase().includes(kw)
+      )
+    : _rewriteProducts;
+
+  if (list.length === 0) {
+    container.innerHTML = `<span class="rewrite-products-empty">${_rewriteProducts.length === 0 ? '暂无已存产品，填好下方档案保存即可一键复用' : '无匹配产品'}</span>`;
+    return;
+  }
+  container.innerHTML = '';
+  list.forEach(prod => {
+    const chip = document.createElement('div');
+    chip.className = `rewrite-prod-chip${prod.name === _activeRewriteProductName ? ' active' : ''}`;
+    chip.title = [prod.name, prod.audience && `人群：${prod.audience}`, prod.points && `卖点：${prod.points}`, prod.price && `价格：${prod.price}`, prod.forbidden && `禁用词：${prod.forbidden}`].filter(Boolean).join('\n');
+    chip.innerHTML = `
+      <span class="rewrite-prod-chip-name">${escapeHtml(prod.name)}</span>
+      <span class="rewrite-prod-chip-del" title="删除此产品">×</span>
+    `;
+    chip.addEventListener('click', (ev) => {
+      if (ev.target && ev.target.classList.contains('rewrite-prod-chip-del')) {
+        ev.stopPropagation();
+        deleteProductFromLibrary(prod.name);
+        return;
+      }
+      selectProductFromLibrary(prod.name);
+    });
+    container.appendChild(chip);
+  });
+}
+
+function selectProductFromLibrary(name) {
+  const found = _rewriteProducts.find(p => p.name === name);
+  if (!found) return;
+  _activeRewriteProductName = found.name;
+  _fillProductForm(found);
+  try { localStorage.setItem('scenegif_rewrite_last_prod', found.name); } catch (e) {}
+  renderRewriteProductChips();
+  toggleProductProfileEditor(false);
+  _checkForbiddenWordsLive();
+}
+
+function saveCurrentProductToLibrary(showFeedback = true) {
+  const p = _readProductForm();
+  if (!p.name) {
+    if (showFeedback) showToast('请先填写「产品名称」再保存');
+    document.getElementById('rewriteProductInput')?.focus();
+    return false;
+  }
+  const next = _rewriteProducts.filter(item => item.name !== p.name);
+  next.unshift({ ...p, updated_at: Date.now() });
+  _persistRewriteProducts(next.slice(0, 50), p.name);
+  renderRewriteProductChips();
+  if (showFeedback) {
+    toggleProductProfileEditor(false);
+    showToast(`💾 已保存产品档案：${p.name}`);
+  }
+  return true;
+}
+
+function deleteProductFromLibrary(name) {
+  const next = _rewriteProducts.filter(p => p.name !== name);
+  const nextActive = _activeRewriteProductName === name ? (next[0] ? next[0].name : '') : _activeRewriteProductName;
+  _persistRewriteProducts(next, nextActive);
+  renderRewriteProductChips();
+  if (nextActive) {
+    selectProductFromLibrary(nextActive);
+  } else {
+    _fillProductForm({});
+    toggleProductProfileEditor(true);
+  }
+  showToast(`已移除产品：${name}`);
+}
+
+// --- Original Text Assembly, Word Stats & Multi-Version History ---
+function _buildWorkbenchFullScriptText() {
+  const fullEl = document.getElementById('wbFullScriptText');
+  if (fullEl && fullEl.value && fullEl.value.trim()) {
+    return fullEl.value.trim();
+  }
+  const scenes = (currentWorkbenchData && currentWorkbenchData.scenes) || [];
+  const lines = [];
+  scenes.forEach((s, idx) => {
+    const num = s.index || (idx + 1);
+    const el = document.getElementById(`scene-text-${num}`);
+    const t = (el ? el.value : (s.golden_quote || s.text || '')).trim();
+    if (t) lines.push(t);
+  });
+  return lines.join('\n');
+}
+
+function _countChars(str) {
+  return (str || '').replace(/\s+/g, '').length;
+}
+
+function updateRewriteWordStats() {
+  const orig = document.getElementById('rewriteOrigTextarea')?.value || '';
+  const nw = document.getElementById('rewriteNewTextarea')?.value || '';
+  const origLen = _countChars(orig);
+  const newLen = _countChars(nw);
+  const origSec = Math.max(1, Math.round(origLen / 4.5));
+  const origStat = document.getElementById('rewriteOrigStat');
+  const newStat = document.getElementById('rewriteNewStat');
+  if (origStat) origStat.textContent = origLen ? `${origLen} 字 · 约 ${origSec} 秒` : '0 字';
+  if (newStat) {
+    if (!newLen) {
+      newStat.textContent = '等待生成';
+    } else {
+      const diff = newLen - origLen;
+      const diffStr = diff === 0 ? '字数一致' : (diff > 0 ? `+${diff} 字` : `${diff} 字`);
+      const newSec = Math.max(1, Math.round(newLen / 4.5));
+      newStat.textContent = `${newLen} 字（${diffStr}）· 约 ${newSec} 秒`;
+    }
+  }
+}
+
+function _checkForbiddenWordsLive() {
+  const warnEl = document.getElementById('rewriteForbiddenWarn');
+  if (!warnEl) return;
+  const forbiddenRaw = (document.getElementById('rewriteForbiddenInput')?.value || '').trim();
+  const nw = (document.getElementById('rewriteNewTextarea')?.value || '').toLowerCase();
+  if (!forbiddenRaw || !nw) {
+    warnEl.style.display = 'none';
+    return;
+  }
+  const words = forbiddenRaw.split(/[,，、;；\n\s]+/).map(w => w.trim()).filter(Boolean);
+  const hits = words.filter(w => nw.includes(w.toLowerCase()));
+  if (hits.length > 0) {
+    warnEl.textContent = `⚠️ 检测到禁用词红线：${hits.join('、')}（建议直接修改或再生成一版）`;
+    warnEl.style.display = 'block';
+  } else {
+    warnEl.style.display = 'none';
+  }
+}
+
+function onRewriteNewTextEdit() {
+  const ta = document.getElementById('rewriteNewTextarea');
+  if (ta && _activeRewriteVerIdx >= 0 && _rewriteVersions[_activeRewriteVerIdx]) {
+    _rewriteVersions[_activeRewriteVerIdx].text = ta.value;
+  }
+  updateRewriteWordStats();
+  _checkForbiddenWordsLive();
+}
+
+function _renderRewriteVersionTabs() {
+  const wrap = document.getElementById('rewriteVersionTabs');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+  if (_rewriteVersions.length <= 1) return;
+  _rewriteVersions.forEach((ver, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `rewrite-ver-tab${idx === _activeRewriteVerIdx ? ' active' : ''}`;
+    btn.textContent = `第${idx + 1}版`;
+    btn.onclick = () => {
+      _activeRewriteVerIdx = idx;
+      const ta = document.getElementById('rewriteNewTextarea');
+      if (ta) ta.value = ver.text || '';
+      _renderRewriteVersionTabs();
+      updateRewriteWordStats();
+      _checkForbiddenWordsLive();
+    };
+    wrap.appendChild(btn);
+  });
+}
+
+async function openRewriteModal() {
+  if (!currentWorkbenchData || !Array.isArray(currentWorkbenchData.scenes) || currentWorkbenchData.scenes.length === 0) {
+    showToast('当前工作台暂无可仿写的文案');
+    return;
+  }
+  const overlay = document.getElementById('rewriteModalOverlay');
+  if (!overlay) return;
+  overlay.style.display = 'flex';
+
+  const cfg = _loadRewriteConfig();
+  const keyEl = document.getElementById('rewriteApiKeyInput');
+  const modelEl = document.getElementById('rewriteModelInput');
+  const baseEl = document.getElementById('rewriteBaseUrlInput');
+  if (keyEl) keyEl.value = cfg.api_key || '';
+  if (modelEl) modelEl.value = cfg.model || REWRITE_PRESETS.zhipu.model;
+  if (baseEl) baseEl.value = cfg.base_url || REWRITE_PRESETS.zhipu.base_url;
+  document.querySelectorAll('.rewrite-preset-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.provider === (cfg.provider || 'zhipu'));
+  });
+  _updateRewriteApiBadge(cfg);
+
+  const sub = document.getElementById('rewriteModalSub');
+  if (sub) {
+    sub.textContent = `参考原片：${currentWorkbenchData.video_filename || '视频'} · 左原爆款文案 ↔ 右仿写新文案`;
+  }
+
+  const origTa = document.getElementById('rewriteOrigTextarea');
+  if (origTa) origTa.value = _buildWorkbenchFullScriptText();
+  const newTa = document.getElementById('rewriteNewTextarea');
+
+  // Restore saved rewrite versions for this exact video if any exist
+  _rewriteVersions = [];
+  _activeRewriteVerIdx = -1;
+  try {
+    const savedHist = localStorage.getItem(`scenegif_rw_hist_${currentWorkbenchData.job_id}`);
+    if (savedHist) {
+      const arr = JSON.parse(savedHist);
+      if (Array.isArray(arr) && arr.length > 0) {
+        _rewriteVersions = arr;
+        _activeRewriteVerIdx = arr.length - 1;
+      }
+    }
+  } catch (e) {}
+  if (newTa) {
+    newTa.value = (_activeRewriteVerIdx >= 0 && _rewriteVersions[_activeRewriteVerIdx])
+      ? (_rewriteVersions[_activeRewriteVerIdx].text || '')
+      : '';
+  }
+  _renderRewriteVersionTabs();
+  const runBtn = document.getElementById('rewriteRunBtn');
+  if (runBtn) runBtn.textContent = _rewriteVersions.length > 0 ? '↻ 再生成一版' : '✨ 开始仿写';
+
+  await _syncRewriteProductsFromServer();
+  renderRewriteProductChips();
+  if (_rewriteProducts.length > 0) {
+    const target = _rewriteProducts.find(p => p.name === _activeRewriteProductName) || _rewriteProducts[0];
+    if (target) {
+      selectProductFromLibrary(target.name);
+    }
+  } else {
+    _fillProductForm({});
+    toggleProductProfileEditor(true);
+  }
+  updateRewriteWordStats();
+  _checkForbiddenWordsLive();
+}
+
+function closeRewriteModal() {
+  if (_rewriteBusy) return;
+  const overlay = document.getElementById('rewriteModalOverlay');
+  if (overlay) overlay.style.display = 'none';
+}
+
+async function runAiScriptRewrite() {
+  if (_rewriteBusy) return;
+  const origText = (document.getElementById('rewriteOrigTextarea')?.value || '').trim();
+  if (!origText) {
+    showToast('左侧原爆款文案为空，请先输入或提取文案');
+    return;
+  }
+  const product = _readProductForm();
+  if (!product.name) {
+    toggleProductProfileEditor(true);
+    showToast('请先填写「产品名称」');
+    document.getElementById('rewriteProductInput')?.focus();
+    return;
+  }
+  // Auto-save/update product profile silently
+  saveCurrentProductToLibrary(false);
+  toggleProductProfileEditor(false);
+  saveRewriteConfig();
+
+  const cfg = _loadRewriteConfig();
+  const isNoKeyOk = /127\.0\.0\.1|localhost|scenegif-ai\.tcylike\.workers\.dev/i.test(cfg.base_url || '');
+  if (!cfg.api_key && !isNoKeyOk) {
+    toggleRewriteApiPanel(true);
+    showToast('请先在顶部「⚙️ 模型接口」填入 API Key');
+    return;
+  }
+
+  const runBtn = document.getElementById('rewriteRunBtn');
+  const newStat = document.getElementById('rewriteNewStat');
+  _rewriteBusy = true;
+  if (runBtn) {
+    runBtn.disabled = true;
+    runBtn.textContent = '⏳ 正在仿写...';
+  }
+  if (newStat) newStat.textContent = `正在调用 ${cfg.model || 'AI'} 生成...`;
+
+  try {
+    const resp = await fetch('/api/script/rewrite', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        original_text: origText,
+        product,
+        style: _rewriteStyle,
+        base_url: cfg.base_url,
+        api_key: cfg.api_key,
+        model: cfg.model,
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      throw new Error(data.error || '仿写失败');
+    }
+    const newText = data.rewritten_text || '';
+    _rewriteVersions.push({ text: newText, model: data.model || 'glm-4-flash' });
+    if (_rewriteVersions.length > 5) _rewriteVersions.shift();
+    _activeRewriteVerIdx = _rewriteVersions.length - 1;
+    try {
+      if (currentWorkbenchData && currentWorkbenchData.job_id) {
+        localStorage.setItem(`scenegif_rw_hist_${currentWorkbenchData.job_id}`, JSON.stringify(_rewriteVersions));
+      }
+    } catch (e) {}
+
+    const newTa = document.getElementById('rewriteNewTextarea');
+    if (newTa) newTa.value = newText;
+    _renderRewriteVersionTabs();
+    updateRewriteWordStats();
+    _checkForbiddenWordsLive();
+    showToast(`✨ 第 ${_rewriteVersions.length} 版仿写已生成！`);
+  } catch (e) {
+    if (newStat) newStat.textContent = '生成失败';
+    showToast(`仿写失败：${e.message || e}`);
+  } finally {
+    _rewriteBusy = false;
+    if (runBtn) {
+      runBtn.disabled = false;
+      runBtn.textContent = _rewriteVersions.length > 0 ? '↻ 再生成一版' : '✨ 开始仿写';
+    }
+  }
+}
+
+function copyRewrittenFullScript() {
+  const txt = (document.getElementById('rewriteNewTextarea')?.value || '').trim();
+  if (!txt) {
+    showToast('右侧暂无可复制的新文案');
+    return;
+  }
+  copyToClipboard(txt, '📋 已复制仿写新文案！');
+}
+
+async function exportRewrittenExcel() {
+  const origText = (document.getElementById('rewriteOrigTextarea')?.value || '').trim();
+  const newText = (document.getElementById('rewriteNewTextarea')?.value || '').trim();
+  if (!newText) {
+    showToast('请先生成仿写新文案再导出');
+    return;
+  }
+  const product = _readProductForm();
+  try {
+    const resp = await fetch('/api/script/export-excel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        video_name: (currentWorkbenchData && currentWorkbenchData.video_filename) || '',
+        product,
+        original_text: origText,
+        rewritten_text: newText,
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || '导出失败');
+    showToast(`📊 已导出：${data.filename}`);
+  } catch (e) {
+    showToast(`导出 Excel 失败：${e.message || e}`);
+  }
+}
+
+// =========================================================
+// Viral Script Breakdown Analysis Modal (VLM Grid + Script)
+// =========================================================
+let _lastScriptAnalysisReport = null;
+let _scriptAnalysisBusy = false;
+
+function openScriptAnalysisModal() {
+  if (!currentWorkbenchData || !currentWorkbenchData.job_id) {
+    showToast('当前工作台暂无可分析的视频');
+    return;
+  }
+  const overlay = document.getElementById('scriptAnalysisModalOverlay');
+  if (!overlay) return;
+  overlay.style.display = 'flex';
+  const sub = document.getElementById('scriptAnalysisSub');
+  if (sub) {
+    sub.textContent = `当前分析：${currentWorkbenchData.video_filename || '视频'}（共 ${(currentWorkbenchData.scenes || []).length} 镜）`;
+  }
+  // If already analyzed and cached on this video, display immediately without re-running!
+  if (currentWorkbenchData.script_analysis && currentWorkbenchData.script_analysis.formula) {
+    _lastScriptAnalysisReport = currentWorkbenchData.script_analysis;
+    _renderScriptAnalysisReport(_lastScriptAnalysisReport);
+    return;
+  }
+  runScriptAnalysis(false);
+}
+
+function closeScriptAnalysisModal() {
+  if (_scriptAnalysisBusy) return;
+  const overlay = document.getElementById('scriptAnalysisModalOverlay');
+  if (overlay) overlay.style.display = 'none';
+}
+
+function _cleanAnalysisFieldText(rawVal) {
+  if (!rawVal) return '';
+  if (typeof rawVal === 'object') {
+    const vals = Array.isArray(rawVal) ? rawVal : Object.values(rawVal);
+    return vals.map((v, i) => `${i + 1}. ${String(v || '').trim()}`).filter(Boolean).join('\n');
+  }
+  const s = String(rawVal).trim();
+  // Clean previously cached Python-dict string like {'step1': '...', 'step2': '...'}
+  if (/^\{['"]step\d+['"]\s*:/i.test(s) || /^\{['"].+['"]\s*:\s*['"]/.test(s)) {
+    const matches = Array.from(s.matchAll(/:\s*['"]([^'"]+)['"]/g)).map(m => m[1].trim()).filter(Boolean);
+    if (matches.length > 0) {
+      return matches.map((m, i) => `${i + 1}. ${m}`).join('\n');
+    }
+  }
+  return s;
+}
+
+function _renderScriptAnalysisReport(rep) {
+  const body = document.getElementById('scriptAnalysisBody');
+  if (!body) return;
+  if (!rep) {
+    body.innerHTML = '<div class="analysis-loading">暂无分析结果</div>';
+    return;
+  }
+  const sections = [
+    { key: 'formula', title: '🔥 核心爆款公式', cls: 'is-formula' },
+    { key: 'hook_3s', title: '⚡ 黄金前 3 秒留人拆解', cls: '' },
+    { key: 'structure', title: '📈 全片情绪与转化节奏', cls: '' },
+    { key: 'selling_strategy', title: '💎 核心说服力与信任背书', cls: '' },
+    { key: 'reusable_template', title: '🎯 换自己产品的可复用拍摄套路', cls: '' },
+  ];
+  body.innerHTML = sections
+    .map(s => ({ ...s, text: _cleanAnalysisFieldText(rep[s.key]) }))
+    .filter(s => s.text)
+    .map(s => `
+      <div class="analysis-card ${s.cls}">
+        <div class="analysis-card-title">${s.title}</div>
+        <div class="analysis-card-text">${escapeHtml(s.text)}</div>
+      </div>
+    `).join('');
+}
+
+async function runScriptAnalysis(force = false) {
+  if (_scriptAnalysisBusy || !currentWorkbenchData || !currentWorkbenchData.job_id) return;
+  const body = document.getElementById('scriptAnalysisBody');
+  const rerunBtn = document.getElementById('scriptAnalysisRerunBtn');
+  const cfg = _loadRewriteConfig();
+
+  _scriptAnalysisBusy = true;
+  if (rerunBtn) rerunBtn.disabled = true;
+  if (body) body.innerHTML = '<div class="analysis-loading">⏳ 正在结合全片画面拼图与口播台词深度拆解，约需 10–15 秒...</div>';
+
+  try {
+    const resp = await fetch('/api/jobs/script-analysis', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        job_id: currentWorkbenchData.job_id,
+        base_url: cfg.base_url || '',
+        api_key: cfg.api_key || '',
+        model: cfg.model || '',
+        force: Boolean(force),
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      throw new Error(data.error || '脚本分析失败');
+    }
+    _lastScriptAnalysisReport = data.report;
+    if (currentWorkbenchData) {
+      currentWorkbenchData.script_analysis = data.report;
+      _renderWorkbenchFormulaBanner(currentWorkbenchData);
+    }
+    _renderScriptAnalysisReport(data.report);
+  } catch (e) {
+    if (body) {
+      body.innerHTML = `<div class="analysis-loading" style="color:#ef4444;">❌ ${escapeHtml(e.message || String(e))}</div>`;
+    }
+  } finally {
+    _scriptAnalysisBusy = false;
+    if (rerunBtn) rerunBtn.disabled = false;
+  }
+}
+
+function copyScriptAnalysisReport() {
+  if (!_lastScriptAnalysisReport) {
+    showToast('暂无可复制的拆解报告');
+    return;
+  }
+  const r = _lastScriptAnalysisReport;
+  const txt = [
+    `【爆款脚本拆解】${(currentWorkbenchData && currentWorkbenchData.video_filename) || ''}`,
+    '',
+    `🔥 核心爆款公式：\n${r.formula || ''}`,
+    '',
+    `⚡ 黄金前 3 秒留人拆解：\n${r.hook_3s || ''}`,
+    '',
+    `📈 全片情绪与转化节奏：\n${r.structure || ''}`,
+    '',
+    `💎 核心说服力与信任背书：\n${r.selling_strategy || ''}`,
+    '',
+    `🎯 可复用拍摄套路：\n${r.reusable_template || ''}`,
+  ].join('\n');
+  copyToClipboard(txt, '📋 已复制完整爆款脚本拆解报告！');
+}
+
+// =========================================================
+// Per-Scene Tag Picker Popover (Select existing / AI / custom tags)
+// =========================================================
+let _activeTagPickerSceneIdx = null;
+
+function closeSceneTagPicker() {
+  const existing = document.getElementById('sceneTagPickerPopover');
+  if (existing) existing.remove();
+  _activeTagPickerSceneIdx = null;
+}
+
+function _rerenderSceneTagRow(sceneIndex) {
+  const row = document.getElementById(`tags-row-${sceneIndex}`);
+  if (!row) return;
+  const raw = (sceneSelectedTags[sceneIndex] || '').trim();
+  const list = raw ? raw.split(',').map(x => x.trim()).filter(Boolean) : [];
+  const pillsHtml = list.length > 0
+    ? list.map(tag => `
+        <button class="scene-tag-btn selected ${_getTagStageClass(tag)}"
+                data-tag-val="${escapeHtml(tag)}"
+                title="点击可移除此标签"
+                onclick="handleSelectSceneTag(${sceneIndex}, '${escapeJsString(tag)}')">${escapeHtml(tag)} <span style="opacity:0.6;font-size:10px;margin-left:2px;">×</span></button>
+      `).join('')
+    : '<span style="font-size: 11px; color: var(--text-tertiary, var(--text-secondary));">暂无标签</span>';
+  row.innerHTML = `
+    <span style="font-size: 11px; color: var(--text-secondary); margin-right: 4px;">AI 标签:</span>
+    ${pillsHtml}
+    <button class="scene-tag-btn scene-tag-add-btn" onclick="openSceneTagPicker(event, ${sceneIndex})" title="为当前镜头选择或新增标签">+</button>
+  `;
+}
+
+function _collectAvailableTagsForPicker() {
+  const videoTags = [];
+  const seenVideo = new Set();
+  if (currentWorkbenchData && Array.isArray(currentWorkbenchData.scenes)) {
+    currentWorkbenchData.scenes.forEach(s => {
+      const raw = (s.tags !== undefined && s.tags !== null) ? String(s.tags) : (sceneSelectedTags[s.index] || '');
+      raw.split(',').map(x => x.trim()).filter(Boolean).forEach(t => {
+        if (!seenVideo.has(t)) {
+          seenVideo.add(t);
+          videoTags.push(t);
+        }
+      });
+    });
+  }
+  const rawPresets = (typeof currentPresetTags !== 'undefined' && Array.isArray(currentPresetTags)) ? currentPresetTags : [];
+  const presetList = rawPresets
+    .map(item => (typeof item === 'string' ? item : (item && item.tag) || ''))
+    .filter(t => t && !seenVideo.has(t));
+  return { videoTags, presetList };
+}
+
+function _toggleTagForSceneFromPicker(sceneIndex, tag, btnEl) {
+  handleSelectSceneTag(sceneIndex, tag);
+  _rerenderSceneTagRow(sceneIndex);
+  if (btnEl) {
+    const curList = (sceneSelectedTags[sceneIndex] || '').split(',').map(x => x.trim()).filter(Boolean);
+    btnEl.classList.toggle('selected', curList.includes(tag));
+  }
+}
+
+async function _addCustomTagFromPicker(sceneIndex) {
+  const input = document.getElementById('sceneTagPickerInput');
+  if (!input) return;
+  const val = input.value.trim().replace(/[,，]/g, '');
+  if (!val) return;
+  const curList = (sceneSelectedTags[sceneIndex] || '').split(',').map(x => x.trim()).filter(Boolean);
+  if (!curList.includes(val)) {
+    handleSelectSceneTag(sceneIndex, val);
+    _rerenderSceneTagRow(sceneIndex);
+  }
+  // Persist to user's preset dictionary if not already present
+  const existingNames = (typeof currentPresetTags !== 'undefined' && Array.isArray(currentPresetTags))
+    ? currentPresetTags.map(x => (typeof x === 'string' ? x : (x && x.tag) || ''))
+    : [];
+  if (!existingNames.includes(val)) {
+    try {
+      const res = await fetch('/api/tags/presets/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tag: val }),
+      });
+      if (res.ok) {
+        const d = await res.json();
+        if (Array.isArray(d.tags)) currentPresetTags = d.tags;
+      }
+    } catch (_) {}
+  }
+  input.value = '';
+  // Re-open refreshed picker in place
+  const addBtn = document.querySelector(`#tags-row-${sceneIndex} .scene-tag-add-btn`);
+  if (addBtn) {
+    openSceneTagPicker({ stopPropagation: () => {}, currentTarget: addBtn }, sceneIndex, true);
+  }
+}
+
+function openSceneTagPicker(ev, sceneIndex, forceKeepOpen = false) {
+  if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+  const anchorBtn = ev && ev.currentTarget;
+  if (!forceKeepOpen && _activeTagPickerSceneIdx === sceneIndex && document.getElementById('sceneTagPickerPopover')) {
+    closeSceneTagPicker();
+    return;
+  }
+  closeSceneTagPicker();
+  _activeTagPickerSceneIdx = sceneIndex;
+
+  const curList = (sceneSelectedTags[sceneIndex] || '').split(',').map(x => x.trim()).filter(Boolean);
+  const { videoTags, presetList } = _collectAvailableTagsForPicker();
+
+  const pop = document.createElement('div');
+  pop.id = 'sceneTagPickerPopover';
+  pop.className = 'scene-tag-picker-popover';
+  pop.addEventListener('click', (e) => e.stopPropagation());
+
+  const renderGroup = (title, tags) => {
+    if (!tags || tags.length === 0) return '';
+    return `
+      <div class="scene-tag-picker-group">
+        <div class="scene-tag-picker-group-title">${title}</div>
+        <div class="scene-tag-picker-chips">
+          ${tags.map(t => `
+            <button type="button" class="scene-tag-btn ${curList.includes(t) ? `selected ${_getTagStageClass(t)}` : ''}"
+                    data-picker-tag="${escapeHtml(t)}">${escapeHtml(t)}</button>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  };
+
+  pop.innerHTML = `
+    <div class="scene-tag-picker-top">
+      <input type="text" id="sceneTagPickerInput" class="scene-tag-picker-input" placeholder="输入新标签按回车添加..." autocomplete="off">
+      <button type="button" class="scene-tag-picker-add-ok" id="sceneTagPickerAddOk">添加</button>
+    </div>
+    ${renderGroup('本视频已用标签', videoTags)}
+    ${renderGroup('常用词库标签', presetList)}
+    <div class="scene-tag-picker-footer">
+      <button type="button" class="scene-tag-picker-manage" onclick="closeSceneTagPicker(); openTagPresetModal();">管理词库</button>
+      <button type="button" class="scene-tag-picker-close" onclick="closeSceneTagPicker()">完成</button>
+    </div>
+  `;
+
+  document.body.appendChild(pop);
+
+  // Position cleanly near the "+" button within viewport bounds
+  if (anchorBtn && typeof anchorBtn.getBoundingClientRect === 'function') {
+    const r = anchorBtn.getBoundingClientRect();
+    const popW = 300;
+    const popH = pop.offsetHeight || 220;
+    let left = r.left;
+    if (left + popW > window.innerWidth - 14) left = window.innerWidth - popW - 14;
+    if (left < 12) left = 12;
+    let top = r.bottom + 6;
+    if (top + popH > window.innerHeight - 14) top = Math.max(12, r.top - popH - 6);
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
+  }
+
+  pop.querySelectorAll('[data-picker-tag]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const tag = btn.getAttribute('data-picker-tag');
+      _toggleTagForSceneFromPicker(sceneIndex, tag, btn);
+    });
+  });
+
+  const inp = pop.querySelector('#sceneTagPickerInput');
+  const addOk = pop.querySelector('#sceneTagPickerAddOk');
+  if (addOk) addOk.addEventListener('click', () => _addCustomTagFromPicker(sceneIndex));
+  if (inp) {
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        _addCustomTagFromPicker(sceneIndex);
+      } else if (e.key === 'Escape') {
+        closeSceneTagPicker();
+      }
+    });
+    setTimeout(() => inp.focus(), 30);
+  }
+}
+
+document.addEventListener('click', () => {
+  if (document.getElementById('sceneTagPickerPopover')) {
+    closeSceneTagPicker();
+  }
+});
+
 // Initialize on Startup
 let hasInitialized = false;
 function initializeApp() {
@@ -4343,3 +5362,231 @@ document.addEventListener('DOMContentLoaded', initializeApp);
 if (document.readyState !== 'loading') {
   initializeApp();
 }
+
+
+// ================= Local AI Model Manager (Domestic Mirrors) =================
+let _modelPollTimer = null;
+
+function _renderSidebarModelBadge(data) {
+  const badge = document.getElementById('sidebarModelBadge');
+  if (!badge || !data) return;
+  const models = data.models || [];
+  const installedCnt = models.filter(m => m.installed).length;
+  const missingRec = Number(data.missing_recommended || 0);
+  const anyDownloading = models.some(m => m.download && (m.download.status === 'downloading' || m.download.status === 'extracting'));
+  if (anyDownloading) {
+    badge.textContent = '下载中...';
+    badge.style.background = 'rgba(37,99,235,0.16)';
+    badge.style.color = '#3b82f6';
+  } else if (missingRec > 0) {
+    badge.textContent = `缺 ${missingRec} 个`;
+    badge.style.background = 'rgba(245,158,11,0.18)';
+    badge.style.color = '#f59e0b';
+  } else {
+    badge.textContent = `${installedCnt}/${models.length} 就绪`;
+    badge.style.background = 'rgba(52,199,89,0.14)';
+    badge.style.color = '#22c55e';
+  }
+}
+
+function _renderModelManagerModal(data) {
+  const listEl = document.getElementById('modelManagerList');
+  const diskEl = document.getElementById('modelManagerDiskSummary');
+  const dlAllBtn = document.getElementById('modelDownloadAllBtn');
+  const legacyBanner = document.getElementById('modelLegacyBanner');
+  const legacyText = document.getElementById('modelLegacyText');
+  if (!listEl || !data) return;
+
+  const models = data.models || [];
+  const installedCnt = models.filter(m => m.installed).length;
+  const missingRec = Number(data.missing_recommended || 0);
+  if (diskEl) {
+    diskEl.innerHTML = `已安装 <b>${installedCnt}/${models.length}</b> 个模型 · 占用 <b>${data.total_disk_mb || 0} MB</b>`;
+  }
+  if (dlAllBtn) {
+    dlAllBtn.style.display = missingRec > 0 ? 'inline-flex' : 'none';
+  }
+  if (legacyBanner && legacyText) {
+    const leg = data.legacy || { items: [], total_mb: 0 };
+    if (leg.items && leg.items.length > 0) {
+      legacyBanner.style.display = 'flex';
+      legacyText.textContent = `检测到 ${leg.items.length} 个旧版遗留模型（共 ${leg.total_mb} MB），可一键清理释放空间`;
+    } else {
+      legacyBanner.style.display = 'none';
+    }
+  }
+
+  listEl.innerHTML = models.map(m => {
+    const dl = m.download || {};
+    const isBusy = dl.status === 'downloading' || dl.status === 'extracting';
+    const isErr = dl.status === 'error';
+    const pct = Math.max(0, Math.min(100, Number(dl.percent || 0)));
+    const badgeColor = m.recommended ? 'background:rgba(37,99,235,0.14);color:#3b82f6;' : 'background:rgba(128,128,128,0.14);color:var(--text-secondary);';
+    const statusHtml = m.installed
+      ? `<span style="font-size:11px;color:#22c55e;font-weight:600;">已安装 (${m.disk_mb || m.size_mb} MB)</span>`
+      : isBusy
+        ? `<span style="font-size:11px;color:#3b82f6;font-weight:600;">${dl.status === 'extracting' ? '解压校验中...' : `下载中 ${pct.toFixed(1)}% · ${dl.speed_mbps || 0} MB/s`}</span>`
+        : isErr
+          ? `<span style="font-size:11px;color:#ef4444;font-weight:600;">下载中断（支持断点续传）</span>`
+          : `<span style="font-size:11px;color:var(--text-secondary);">未安装 · 约 ${m.size_mb} MB</span>`;
+
+    const actionHtml = isBusy
+      ? `<button type="button" class="mini-tool-btn" onclick="handleCancelModelDownload('${m.id}')">取消</button>`
+      : m.installed
+        ? `<button type="button" class="mini-tool-btn" onclick="handleDeleteModel('${m.id}', '${escapeJsString(m.name)}')" title="删除此模型释放磁盘空间">删除</button>`
+        : `<button type="button" class="app-dialog-btn primary" style="padding:5px 12px;font-size:12px;" onclick="handleDownloadModel('${m.id}')">${isErr ? '继续下载' : '国内源下载'}</button>`;
+
+    const progressHtml = isBusy ? `
+      <div style="margin-top:8px;">
+        <div style="height:6px;border-radius:999px;background:rgba(128,128,128,0.18);overflow:hidden;">
+          <div style="height:100%;width:${pct}%;background:linear-gradient(90deg,#2563eb,#38bdf8);transition:width 0.3s ease;"></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-secondary);margin-top:4px;">
+          <span>${escapeHtml(dl.mirror_used || m.mirror_label)} · ${escapeHtml(dl.current_file || '')}</span>
+          <span>${dl.downloaded_mb || 0} / ${dl.total_mb || m.size_mb} MB</span>
+        </div>
+      </div>
+    ` : (isErr && dl.error ? `<div style="margin-top:6px;font-size:11px;color:#ef4444;">${escapeHtml(dl.error)}</div>` : '');
+
+    return `
+      <div style="padding:12px 14px;border-radius:11px;border:1px solid var(--border-color);background:var(--bg-card, var(--bg-primary));text-align:left;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span style="font-size:13.5px;font-weight:700;color:var(--text-primary);">${escapeHtml(m.name)}</span>
+            <span style="font-size:10.5px;padding:1px 7px;border-radius:999px;font-weight:600;${badgeColor}">${escapeHtml(m.badge)}</span>
+            <span style="font-size:10.5px;padding:1px 7px;border-radius:999px;background:rgba(16,185,129,0.12);color:#10b981;">${escapeHtml(m.mirror_label)}</span>
+          </div>
+          <div style="flex-shrink:0;">${actionHtml}</div>
+        </div>
+        <div style="font-size:12px;color:var(--text-secondary);margin-top:5px;line-height:1.45;">${escapeHtml(m.description)}</div>
+        <div style="margin-top:6px;">${statusHtml}</div>
+        ${progressHtml}
+      </div>
+    `;
+  }).join('');
+}
+
+async function refreshModelManagerStatus(showMissingToast = false) {
+  try {
+    const res = await fetch('/api/models/status');
+    if (!res.ok) return null;
+    const data = await res.json();
+    _renderSidebarModelBadge(data);
+    const modal = document.getElementById('updateModalOverlay');
+    const modelsTab = document.getElementById('updateTabPanelModels');
+    const isModelsVisible = modal && modal.style.display !== 'none' && modelsTab && modelsTab.style.display !== 'none';
+    if (isModelsVisible) {
+      _renderModelManagerModal(data);
+    }
+    const anyBusy = (data.models || []).some(m => m.download && (m.download.status === 'downloading' || m.download.status === 'extracting'));
+    if (!anyBusy && !isModelsVisible && _modelPollTimer) {
+      clearInterval(_modelPollTimer);
+      _modelPollTimer = null;
+    }
+    if (showMissingToast && Number(data.missing_recommended || 0) > 0) {
+      showToast(`当前为轻量版（缺少 ${data.missing_recommended} 个推荐模型），点击左下角版本号进入「AI 模型管理」可一键通过国内源下载`);
+    }
+    return data;
+  } catch (e) {
+    return null;
+  }
+}
+
+function _ensureModelPoll() {
+  if (_modelPollTimer) return;
+  _modelPollTimer = setInterval(() => { refreshModelManagerStatus(false); }, 1000);
+}
+
+function switchUpdateCenterTab(tab) {
+  const appPanel = document.getElementById('updateTabPanelApp');
+  const modelsPanel = document.getElementById('updateTabPanelModels');
+  const btnApp = document.getElementById('updateTabBtnApp');
+  const btnModels = document.getElementById('updateTabBtnModels');
+  const showModels = tab === 'models';
+  if (appPanel) appPanel.style.display = showModels ? 'none' : 'block';
+  if (modelsPanel) modelsPanel.style.display = showModels ? 'flex' : 'none';
+  if (btnApp) btnApp.classList.toggle('active', !showModels);
+  if (btnModels) btnModels.classList.toggle('active', showModels);
+  if (showModels) {
+    refreshModelManagerStatus(false);
+    _ensureModelPoll();
+  }
+}
+
+async function openModelManagerModal() {
+  if (typeof openUpdateModal === 'function') {
+    await openUpdateModal();
+  }
+  switchUpdateCenterTab('models');
+}
+
+function closeModelManagerModal() {
+  if (typeof closeUpdateModal === 'function') closeUpdateModal();
+}
+
+async function handleDownloadModel(modelId) {
+  try {
+    const res = await fetch('/api/models/download', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model_id: modelId }),
+    });
+    const d = await res.json();
+    if (!d.ok) throw new Error(d.error || '启动下载失败');
+    _ensureModelPoll();
+    await refreshModelManagerStatus(false);
+  } catch (e) {
+    showToast(`下载启动失败：${e.message}`);
+  }
+}
+
+async function handleDownloadAllModels() {
+  try {
+    const res = await fetch('/api/models/download-all', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ only_recommended: true }),
+    });
+    const d = await res.json();
+    showToast(d.message || '已启动国内源队列下载');
+    _ensureModelPoll();
+    await refreshModelManagerStatus(false);
+  } catch (e) {
+    showToast('批量下载启动失败');
+  }
+}
+
+async function handleCancelModelDownload(modelId) {
+  await fetch('/api/models/cancel', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model_id: modelId }),
+  });
+  await refreshModelManagerStatus(false);
+}
+
+async function handleDeleteModel(modelId, modelName) {
+  if (!confirm(`确定删除本地模型「${modelName}」以释放磁盘空间吗？之后随时可以重新下载。`)) return;
+  await fetch('/api/models/delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model_id: modelId }),
+  });
+  showToast(`已删除 ${modelName}`);
+  await refreshModelManagerStatus(false);
+}
+
+async function handleCleanLegacyModels() {
+  const res = await fetch('/api/models/clean-legacy', { method: 'POST' });
+  const d = await res.json();
+  showToast(`已清理旧版模型，释放 ${d.freed_mb || 0} MB 空间`);
+  await refreshModelManagerStatus(false);
+}
+
+async function handleOpenModelsDir() {
+  await fetch('/api/models/open-dir', { method: 'POST' });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  setTimeout(() => { refreshModelManagerStatus(true); }, 1400);
+});

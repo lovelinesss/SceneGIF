@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SceneGIF Lite</title>
   <link rel="icon" type="image/png" href="/frontend/icon.png">
-  <link rel="stylesheet" href="/frontend/style.css?v=20261206_v70">
+  <link rel="stylesheet" href="/frontend/style.css?v=20261206_v82">
 </head>
 <body>
   <div class="mac-window">
@@ -467,7 +467,19 @@
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/><path d="M7 7h.01"/></svg>
                 <span>标签词库</span>
               </button>
-              <button class="secondary-btn" id="wbAutoTagBtn" onclick="handleAutoTagCurrentWorkbench(this)" title="使用本地 Chinese-CLIP 视觉模型自动识别当前视频所有分镜画面标签">
+              <button class="secondary-btn" id="wbScriptAnalysisBtn" onclick="openScriptAnalysisModal()" style="display: none;" title="用免费视觉大模型一次看全片拼图与台词，生成结构化爆款脚本拆解报告">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                <span>📊 脚本分析</span>
+              </button>
+              <button class="secondary-btn wb-rewrite-trigger-btn" id="wbRewriteBtn" onclick="openRewriteModal()" style="display: none;" title="输入新产品名和卖点，按原片精确分镜秒数 1:1 改写新口播脚本">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                <span>✨ 1:1 仿写</span>
+              </button>
+              <button class="secondary-btn" id="wbVisualAnalysisBtn" onclick="handleVisualAnalysisCurrentWorkbench(this)" title="使用本地 Qwen3.5-0.8B 视觉模型逐镜分析画面主体、动作与构图细节，并自动同步至 Excel 画面描述列">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                <span>🎬 画面分析</span>
+              </button>
+              <button class="secondary-btn" id="wbAutoTagBtn" onclick="handleAutoTagCurrentWorkbench(this)" title="使用免费视觉大模型或本地 Qwen3.5-0.8B 自动识别当前视频所有分镜标签">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
                 <span>AI 视觉打标</span>
               </button>
@@ -511,6 +523,11 @@
             </div>
           </div>
 
+          <div id="wbFormulaBanner" class="wb-formula-banner" style="display: none;" onclick="openScriptAnalysisModal()" title="点击查看完整爆款脚本拆解报告">
+            <span class="wb-formula-badge">🔥 爆款公式</span>
+            <span class="wb-formula-text" id="wbFormulaText"></span>
+            <span class="wb-formula-link">完整拆解 ↗</span>
+          </div>
           <div id="wbTagFilterBar" class="wb-tag-filter-bar" style="display: none;"></div>
 
           <div class="workbench-content" id="wbContentList">
@@ -582,14 +599,14 @@
     </div>
   </div>
 
-  <!-- Hot-Update Modal (Online Gitee Patch & Offline Zip Import) -->
+  <!-- Unified Hot-Update & Local AI Model Center Modal -->
   <div id="updateModalOverlay" class="app-dialog-overlay" style="display: none;" onclick="if(event.target===this) closeUpdateModal()">
-    <div class="app-dialog-box update-modal-box">
-      <div class="update-modal-header">
+    <div class="app-dialog-box update-modal-box" style="max-width: 600px; width: 92vw; max-height: 86vh; display: flex; flex-direction: column;">
+      <div class="update-modal-header" style="margin-bottom: 10px;">
         <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
           <img src="/frontend/icon.png" alt="SceneGIF" style="width: 30px; height: 30px; border-radius: 7px; flex-shrink: 0;">
           <div style="text-align: left; min-width: 0;">
-            <div class="update-modal-title">SceneGIF 热更新中心</div>
+            <div class="update-modal-title">SceneGIF 更新与模型中心</div>
             <div class="update-modal-sub" id="updateCurrentVerText">当前版本：v1.0.0</div>
           </div>
         </div>
@@ -601,6 +618,17 @@
         </button>
       </div>
 
+      <!-- Segmented Tab Switcher: Software Update vs Local AI Models -->
+      <div class="param-seg-group" style="margin-bottom: 12px; width: 100%;" role="tablist">
+        <button type="button" class="param-seg-btn active" id="updateTabBtnApp" onclick="switchUpdateCenterTab('app')" style="flex: 1;">软件热更新</button>
+        <button type="button" class="param-seg-btn" id="updateTabBtnModels" onclick="switchUpdateCenterTab('models')" style="flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
+          <span>AI 模型管理</span>
+          <span id="sidebarModelBadge" style="font-size: 10.5px; padding: 1px 6px; border-radius: 999px; background: rgba(52,199,89,0.14); color: #22c55e; font-weight: 600;">检测中</span>
+        </button>
+      </div>
+
+      <!-- Tab 1: Software Hot-Update -->
+      <div id="updateTabPanelApp" style="overflow-y: auto;">
       <div class="update-source-picker" id="updateSourcePicker">
         <button type="button" class="update-source-card active" id="updateSourceBtnGitee" data-source="gitee" onclick="selectUpdateSource('gitee')">
           <span class="update-source-left">
@@ -634,15 +662,15 @@
 
       <div class="update-ext-guide" id="updateExtGuide">
         <div class="update-ext-guide-header">
-          <span class="update-ext-guide-title">🧩 浏览器插件同步更新</span>
+          <span class="update-ext-guide-title">浏览器插件同步更新</span>
           <span class="update-ext-ver-tag" id="updateExtVerTag">当前内置 v1.0.13</span>
         </div>
         <div class="update-ext-guide-steps">
-          热更新会自动同步最新插件；打开 <code>chrome://extensions</code> → 开启「开发者模式」→ 点下方按钮，直接把高亮选中的 <code>browser_extension</code> <b>整个文件夹</b>拖入浏览器（已安装过的点插件 <b>↻ 刷新</b> 即可）。
+          热更新会自动同步最新插件；打开 <code>chrome://extensions</code> → 开启「开发者模式」→ 点下方按钮，直接把高亮选中的 <code>browser_extension</code> <b>整个文件夹</b>拖入浏览器（已安装过的点插件 <b>刷新</b> 即可）。
         </div>
         <div class="update-ext-guide-actions">
-          <button type="button" class="update-ext-btn" onclick="openExtensionFolderFromUpdate()">📂 定位插件文件夹</button>
-          <button type="button" class="update-ext-btn" onclick="copyExtensionsUrlFromUpdate()">📋 复制扩展页地址</button>
+          <button type="button" class="update-ext-btn" onclick="openExtensionFolderFromUpdate()">定位插件文件夹</button>
+          <button type="button" class="update-ext-btn" onclick="copyExtensionsUrlFromUpdate()">复制扩展页地址</button>
         </div>
       </div>
 
@@ -653,13 +681,168 @@
         <button type="button" id="updateCheckNowBtn" class="app-dialog-btn secondary" onclick="runUpdateCheck(false)">重新检查</button>
         <button type="button" id="updateApplyBtn" class="app-dialog-btn primary" onclick="runOnlineHotUpdate()" style="display: none;">一键热更新并重启</button>
       </div>
+      </div>
+
+      <!-- Tab 2: Local AI Model Manager (Domestic Mirrors) -->
+      <div id="updateTabPanelModels" style="display: none; flex-direction: column; min-height: 0; flex: 1;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border-radius: 10px; background: var(--bg-secondary, rgba(128,128,128,0.08)); margin-bottom: 10px; font-size: 12px;">
+          <span id="modelManagerDiskSummary" style="color: var(--text-secondary);">正在检测本地模型...</span>
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <button type="button" class="mini-tool-btn" onclick="handleOpenModelsDir()" title="在文件管理器中打开本地 models 文件夹">打开模型目录</button>
+            <button type="button" class="app-dialog-btn primary" id="modelDownloadAllBtn" onclick="handleDownloadAllModels()" style="padding: 5px 12px; font-size: 12px;">一键下载全部推荐模型</button>
+          </div>
+        </div>
+
+        <div id="modelLegacyBanner" style="display: none; padding: 8px 12px; border-radius: 9px; background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.3); margin-bottom: 10px; font-size: 12px; align-items: center; justify-content: space-between; gap: 8px;">
+          <span id="modelLegacyText" style="color: var(--text-primary);">检测到旧版遗留模型，可一键清理释放空间</span>
+          <button type="button" class="mini-tool-btn" onclick="handleCleanLegacyModels()">一键清理旧模型</button>
+        </div>
+
+        <div id="modelManagerList" style="overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 2px;">
+          <div style="text-align: center; padding: 24px; color: var(--text-secondary); font-size: 13px;">正在读取本地模型状态...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Clean Two-Column Viral Script Rewrite Studio Modal -->
+  <div id="rewriteModalOverlay" class="app-dialog-overlay" style="display: none;" onclick="if(event.target===this) closeRewriteModal()">
+    <div class="app-dialog-box rewrite-modal-box">
+      <div class="update-modal-header" style="margin-bottom: 10px;">
+        <div style="display: flex; align-items: center; gap: 9px; min-width: 0;">
+          <span class="rewrite-modal-icon">✨</span>
+          <div style="text-align: left; min-width: 0;">
+            <div class="update-modal-title">爆款文案仿写</div>
+            <div class="update-modal-sub" id="rewriteModalSub">左原爆款文案 ↔ 右仿写新文案，自动套用产品档案与禁用词红线</div>
+          </div>
+        </div>
+        <button type="button" class="update-modal-close" onclick="closeRewriteModal()" title="关闭" aria-label="关闭">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Product Profile Library & Collapsible 5-Field Card -->
+      <div class="rewrite-products-bar" id="rewriteProductsBar">
+        <div class="rewrite-products-head">
+          <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;">
+            <span class="rewrite-products-label">📦 产品档案</span>
+            <div class="rewrite-products-chips" id="rewriteProductsChips"></div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+            <input type="text" id="rewriteProductSearch" class="rewrite-prod-search" placeholder="筛选产品..." style="display: none;" oninput="renderRewriteProductChips()">
+            <button type="button" class="rewrite-mini-btn" onclick="startNewProductProfile()">+ 新建产品</button>
+            <button type="button" class="rewrite-mini-btn" id="rewriteToggleProfileBtn" onclick="toggleProductProfileEditor()">编辑档案</button>
+          </div>
+        </div>
+
+        <div class="rewrite-profile-summary" id="rewriteProfileSummary" style="display: none;" onclick="toggleProductProfileEditor(true)"></div>
+
+        <div class="rewrite-profile-editor" id="rewriteProfileEditor">
+          <div class="rewrite-profile-grid">
+            <div class="rewrite-field">
+              <label for="rewriteProductInput">产品名称 *</label>
+              <input type="text" id="rewriteProductInput" class="rewrite-input" placeholder="如：绿色农场精华油" autocomplete="off">
+            </div>
+            <div class="rewrite-field">
+              <label for="rewritePriceInput">价格 / 活动机制</label>
+              <input type="text" id="rewritePriceInput" class="rewrite-input" placeholder="如：199元买一送一、送小样试用" autocomplete="off">
+            </div>
+            <div class="rewrite-field">
+              <label for="rewriteAudienceInput">目标人群 / 痛点</label>
+              <input type="text" id="rewriteAudienceInput" class="rewrite-input" placeholder="如：25-40岁熬夜带娃、松垮干纹、怕油腻" autocomplete="off">
+            </div>
+            <div class="rewrite-field">
+              <label for="rewriteForbiddenInput">禁用词 / 避坑红线（逗号分隔）</label>
+              <input type="text" id="rewriteForbiddenInput" class="rewrite-input" placeholder="如：谷雨, 人参皂苷CK, 第一, 根治" autocomplete="off">
+            </div>
+          </div>
+          <div class="rewrite-field" style="margin-top: 7px;">
+            <label for="rewritePointsInput">核心卖点 / 成分 / 差异化优势</label>
+            <textarea id="rewritePointsInput" class="rewrite-profile-textarea" rows="2" placeholder="写得越具体，仿写越自然：例如「纯净植物精粹、以油养肤3秒吸收不闷痘、紧致淡纹、温和敏肌可用」"></textarea>
+          </div>
+          <div class="rewrite-profile-actions">
+            <span class="rewrite-profile-hint">保存后永久沉淀在本地，下次点顶部胶囊即可一键切换</span>
+            <button type="button" class="rewrite-save-prod-btn" onclick="saveCurrentProductToLibrary(true)">💾 保存产品档案</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pure Left-Right Split Copywriting Workspace -->
+      <div class="rewrite-split-workspace">
+        <div class="rewrite-pane">
+          <div class="rewrite-pane-head">
+            <span class="rewrite-pane-title">原爆款文案</span>
+            <span class="rewrite-pane-stat" id="rewriteOrigStat">0 字 · 约 0 秒</span>
+          </div>
+          <textarea id="rewriteOrigTextarea" class="rewrite-pane-textarea" placeholder="此处自动载入当前视频的完整口播文案，也可直接编辑修正错别字后再仿写..." oninput="updateRewriteWordStats()"></textarea>
+        </div>
+
+        <div class="rewrite-pane">
+          <div class="rewrite-pane-head">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span class="rewrite-pane-title">仿写新文案</span>
+              <div class="rewrite-version-tabs" id="rewriteVersionTabs"></div>
+            </div>
+            <span class="rewrite-pane-stat" id="rewriteNewStat">等待生成</span>
+          </div>
+          <div class="rewrite-forbidden-warn" id="rewriteForbiddenWarn" style="display: none;"></div>
+          <textarea id="rewriteNewTextarea" class="rewrite-pane-textarea is-new" placeholder="填好上方产品档案，点击下方「✨ 开始仿写」，这里将直接生成完整顺口的新口播文案..." oninput="onRewriteNewTextEdit()"></textarea>
+        </div>
+      </div>
+
+      <!-- Clean Bottom Action Toolbar -->
+      <div class="rewrite-bottom-bar">
+        <div class="rewrite-style-pills" id="rewriteStylePills">
+          <button type="button" class="rewrite-pill active" data-style="light" onclick="selectRewriteStyle('light')">🎯 轻改（保留原句式）</button>
+          <button type="button" class="rewrite-pill" data-style="creative" onclick="selectRewriteStyle('creative')">🔥 深度仿写</button>
+          <button type="button" class="rewrite-pill" data-style="en_tiktok" onclick="selectRewriteStyle('en_tiktok')">🌍 TikTok 英文</button>
+        </div>
+        <div class="rewrite-bottom-actions">
+          <button type="button" class="app-dialog-btn secondary" onclick="copyRewrittenFullScript()">📋 复制新文案</button>
+          <button type="button" class="app-dialog-btn secondary" onclick="exportRewrittenExcel()">📊 导出对照 Excel</button>
+          <button type="button" class="app-dialog-btn primary" id="rewriteRunBtn" onclick="runAiScriptRewrite()">✨ 开始仿写</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Viral Script Breakdown Analysis Modal -->
+  <div id="scriptAnalysisModalOverlay" class="app-dialog-overlay" style="display: none;" onclick="if(event.target===this) closeScriptAnalysisModal()">
+    <div class="app-dialog-box analysis-modal-box">
+      <div class="update-modal-header" style="margin-bottom: 10px;">
+        <div style="display: flex; align-items: center; gap: 9px; min-width: 0;">
+          <span class="rewrite-modal-icon">📊</span>
+          <div style="text-align: left; min-width: 0;">
+            <div class="update-modal-title">爆款脚本深度拆解</div>
+            <div class="update-modal-sub" id="scriptAnalysisSub">结合全片画面与口播台词，提炼留人钩子、转化逻辑与可复用拍摄公式</div>
+          </div>
+        </div>
+        <button type="button" class="update-modal-close" onclick="closeScriptAnalysisModal()" title="关闭" aria-label="关闭">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div id="scriptAnalysisBody" class="analysis-body">
+        <div class="analysis-loading">正在分析全片爆款结构...</div>
+      </div>
+
+      <div class="update-modal-actions" style="margin-top: 12px;">
+        <button type="button" class="app-dialog-btn secondary" id="scriptAnalysisRerunBtn" onclick="runScriptAnalysis(true)">↻ 重新分析</button>
+        <button type="button" class="app-dialog-btn primary" onclick="copyScriptAnalysisReport()">📋 复制拆解报告</button>
+      </div>
     </div>
   </div>
 
   <!-- Global Toast -->
   <div id="toast" class="toast"></div>
 
-  <script src="/frontend/i18n.js?v=20261206_v71"></script>
-  <script src="/frontend/app.js?v=20261206_v71"></script>
+  <script src="/frontend/i18n.js?v=20261206_v84"></script>
+  <script src="/frontend/app.js?v=20261208_v89"></script>
 </body>
 </html>

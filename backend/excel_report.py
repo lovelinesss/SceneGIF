@@ -171,9 +171,10 @@ def generate_excel_report(video_filename: str, scene_results: List[Dict], output
         worksheet.write(row_num, 2, "", center_format)
 
         speech_text = scene.get("text") or scene.get("golden_quote") or ""
+        visual_desc = scene.get("visual_desc") or ""
         notes_text = scene.get("notes") or ""
         worksheet.write(row_num, 5, speech_text, text_wrap_format)
-        worksheet.write(row_num, 6, "", center_format)
+        worksheet.write(row_num, 6, visual_desc, text_wrap_format)
         worksheet.write(row_num, 7, "", center_format)
         worksheet.write(row_num, 8, notes_text, text_wrap_format)
         row_num += 1

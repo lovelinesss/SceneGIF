@@ -9,6 +9,7 @@ import uuid
 import json
 import shutil
 import logging
+logger = logging.getLogger("scenegif.server")
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 import urllib.parse
@@ -362,6 +363,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/extension/inbox":
+            from backend.url_downloader import get_download_progress
             with _EXT_PUSH_LOCK:
                 pending = [
                     dict(it) for it in _EXT_PUSH_ITEMS
@@ -369,11 +371,20 @@ class RequestHandler(BaseHTTPRequestHandler):
                     and not it.get("consumed")
                     and it.get("status") in ("ready", "failed")
                 ]
-                downloading = sum(
-                    1 for it in _EXT_PUSH_ITEMS
+                downloading_items = [
+                    dict(it) for it in _EXT_PUSH_ITEMS
                     if it.get("mode") != "download_only" and it.get("status") == "downloading"
-                )
-            self.send_json(200, {"ok": True, "items": pending, "downloading": downloading})
+                ]
+            for it in downloading_items:
+                prog = get_download_progress(it["push_id"])
+                it["percent"] = prog.get("percent", 12)
+                it["status_text"] = prog.get("status_text", "正在下载视频...")
+            self.send_json(200, {
+                "ok": True,
+                "items": pending,
+                "downloading": len(downloading_items),
+                "downloading_items": downloading_items,
+            })
             return
 
         if path == "/api/download-url/progress":
@@ -444,6 +455,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             qs = urllib.parse.parse_qs(parsed.query)
             source = (qs.get("source", ["auto"])[0] or "auto").strip()
             self.send_json(200, check_for_updates(source=source))
+            return
+
+        if path == "/api/models/status":
+            from backend.model_manager import get_models_status
+            self.send_json(200, get_models_status())
             return
 
         if path == "/api/jobs/history":
@@ -705,6 +721,99 @@ class RequestHandler(BaseHTTPRequestHandler):
                     return
                 reveal_in_file_manager(str(ext_dir))
                 self.send_json(200, {"ok": True, "extension_dir": str(ext_dir)})
+                return
+
+            if path == "/api/models/download":
+                from backend.model_manager import start_model_download
+                length = int(self.headers.get("Content-Length", 0))
+                req = json.loads(self.rfile.read(length)) if length > 0 else {}
+                res = start_model_download(str(req.get("model_id") or ""))
+                self.send_json(200 if res.get("ok") else 400, res)
+                return
+
+            if path == "/api/models/download-all":
+                from backend.model_manager import start_download_all_missing
+                length = int(self.headers.get("Content-Length", 0))
+                req = json.loads(self.rfile.read(length)) if length > 0 else {}
+                only_rec = bool(req.get("only_recommended", True))
+                res = start_download_all_missing(only_recommended=only_rec)
+                self.send_json(200, res)
+                return
+
+            if path == "/api/models/cancel":
+                from backend.model_manager import cancel_model_download
+                length = int(self.headers.get("Content-Length", 0))
+                req = json.loads(self.rfile.read(length)) if length > 0 else {}
+                res = cancel_model_download(str(req.get("model_id") or ""))
+                self.send_json(200, res)
+                return
+
+            if path == "/api/models/delete":
+                from backend.model_manager import delete_model
+                length = int(self.headers.get("Content-Length", 0))
+                req = json.loads(self.rfile.read(length)) if length > 0 else {}
+                res = delete_model(str(req.get("model_id") or ""))
+                self.send_json(200 if res.get("ok") else 400, res)
+                return
+
+            if path == "/api/models/clean-legacy":
+                from backend.model_manager import clean_legacy_models
+                self.send_json(200, clean_legacy_models())
+                return
+
+            if path == "/api/models/open-dir":
+                from backend.model_manager import get_models_root
+                from backend.utils import open_folder_in_file_manager
+                root = get_models_root()
+                open_folder_in_file_manager(str(root))
+                self.send_json(200, {"ok": True, "models_dir": str(root)})
+                return
+
+            if path == "/api/script/rewrite":
+                from backend.script_rewriter import rewrite_full_script
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                req = json.loads(body.decode("utf-8")) if body else {}
+                try:
+                    product = req.get("product") or {
+                        "name": str(req.get("product_name") or ""),
+                        "points": str(req.get("selling_points") or ""),
+                    }
+                    res = rewrite_full_script(
+                        original_text=str(req.get("original_text") or ""),
+                        product=product,
+                        style=str(req.get("style") or "light"),
+                        base_url=str(req.get("base_url") or ""),
+                        api_key=str(req.get("api_key") or ""),
+                        model=str(req.get("model") or ""),
+                    )
+                    self.send_json(200, res)
+                except Exception as rw_err:
+                    self.send_json(400, {"ok": False, "error": str(rw_err)})
+                return
+
+            if path == "/api/script/export-excel":
+                from backend.script_rewriter import export_rewrite_comparison_excel
+                from backend.url_downloader import get_standalone_downloads_dir
+                from backend.utils import reveal_in_file_manager
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                req = json.loads(body.decode("utf-8")) if body else {}
+                orig_t = str(req.get("original_text") or "").strip()
+                new_t = str(req.get("rewritten_text") or "").strip()
+                if not new_t:
+                    self.send_json(400, {"ok": False, "error": "没有可导出的仿写文案"})
+                    return
+                out_dir = get_standalone_downloads_dir(UPLOADS_DIR.parent / "downloads")
+                excel_path = export_rewrite_comparison_excel(
+                    video_name=str(req.get("video_name") or ""),
+                    product=req.get("product") or {"name": str(req.get("product_name") or "")},
+                    original_text=orig_t,
+                    rewritten_text=new_t,
+                    out_dir=out_dir,
+                )
+                reveal_in_file_manager(str(excel_path))
+                self.send_json(200, {"ok": True, "path": str(excel_path), "filename": excel_path.name})
                 return
 
             if path == "/api/preferences":
@@ -1040,8 +1149,62 @@ class RequestHandler(BaseHTTPRequestHandler):
                 golden_quote = req.get("golden_quote")
                 notes = req.get("notes")
                 tags = req.get("tags")
-                success = update_scene_text(job_id, scene_index, new_text=new_text, golden_quote=golden_quote, notes=notes, tags=tags)
+                visual_desc = req.get("visual_desc")
+                success = update_scene_text(
+                    job_id,
+                    scene_index,
+                    new_text=new_text,
+                    golden_quote=golden_quote,
+                    notes=notes,
+                    tags=tags,
+                    visual_desc=visual_desc,
+                )
                 self.send_json(200, {"success": success})
+                return
+
+            if path == "/api/jobs/visual-analysis":
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                req = json.loads(body)
+                job_id = str(req.get("job_id") or "").strip()
+                force = bool(req.get("force", True))
+                if not job_id:
+                    self.send_json(400, {"success": False, "detail": "缺少 job_id"})
+                    return
+                job = get_job(job_id)
+                if not job or not job.get("scenes"):
+                    self.send_json(404, {"success": False, "detail": "未找到对应任务或分镜数据"})
+                    return
+                try:
+                    from backend.local_qwen35 import is_qwen35_available
+                    if not is_qwen35_available():
+                        self.send_json(400, {"success": False, "detail": "本地 Qwen3.5-0.8B 视觉模型未就绪"})
+                        return
+                    from backend.visual_tagger import analyze_scenes_visual_batch
+                    from backend.job_manager import JOBS_DIR, _schedule_bg_report_sync
+                    scenes = job["scenes"]
+                    updated = analyze_scenes_visual_batch(scenes, force=force)
+                    # Persist directly so historical jobs not in _jobs memory also save permanently
+                    try:
+                        job_file = JOBS_DIR / f"{job_id}.json"
+                        if job_file.exists():
+                            with open(job_file, "w", encoding="utf-8") as jf:
+                                json.dump(job, jf, ensure_ascii=False, indent=2)
+                        _schedule_bg_report_sync(job_id)
+                    except Exception as save_err:
+                        logger.warning(f"Failed to persist visual analysis for {job_id}: {save_err}")
+                    self.send_json(200, {
+                        "success": True,
+                        "updated": updated,
+                        "engine": "qwen3.5-0.8b",
+                        "scenes": [
+                            {"index": s.get("index"), "visual_desc": s.get("visual_desc", "")}
+                            for s in scenes
+                        ],
+                    })
+                except Exception as va_err:
+                    logger.error(f"Visual analysis error for {job_id}: {va_err}")
+                    self.send_json(500, {"success": False, "detail": str(va_err)})
                 return
 
             if path == "/api/scenes/merge":
@@ -1107,11 +1270,65 @@ class RequestHandler(BaseHTTPRequestHandler):
                 body = self.rfile.read(length)
                 req = json.loads(body)
                 job_id = req.get("job_id")
+                # 100% local Qwen3.5-0.8B combined image + script tagging (offline, zero cloud dependency)
                 updated_job = auto_tag_job_scenes(job_id, force=True)
                 if updated_job:
-                    self.send_json(200, {"success": True, "job": updated_job})
+                    try:
+                        from backend.job_manager import JOBS_DIR
+                        jf = JOBS_DIR / f"{job_id}.json"
+                        if jf.is_file():
+                            jf.write_text(json.dumps(updated_job, ensure_ascii=False, indent=2), encoding="utf-8")
+                    except Exception:
+                        pass
+                    self.send_json(200, {"success": True, "engine": "qwen3.5-local", "job": updated_job})
                 else:
                     self.send_json(400, {"success": False, "detail": "自动打标失败"})
+                return
+
+            if path == "/api/jobs/script-analysis":
+                from backend.vlm_analyzer import vlm_analyze_viral_script, DEFAULT_FREE_RELAY_URL
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                req = json.loads(body.decode("utf-8")) if body else {}
+                job_id = req.get("job_id")
+                base_url = str(req.get("base_url") or DEFAULT_FREE_RELAY_URL).strip()
+                api_key = str(req.get("api_key") or "").strip()
+                text_model = str(req.get("model") or "").strip()
+                force = bool(req.get("force", False))
+
+                job_obj = get_job(job_id)
+                if not job_obj or not job_obj.get("scenes"):
+                    self.send_json(400, {"ok": False, "error": "未找到该视频的分镜数据"})
+                    return
+                if not force and isinstance(job_obj.get("script_analysis"), dict) and job_obj["script_analysis"].get("formula"):
+                    self.send_json(200, {"ok": True, "cached": True, "report": job_obj["script_analysis"]})
+                    return
+                is_no_key_ok = any(h in base_url.lower() for h in ("127.0.0.1", "localhost", "scenegif-ai.tcylike.workers.dev"))
+                if not base_url or (not api_key and not is_no_key_ok):
+                    self.send_json(400, {"ok": False, "error": "请先在「✨ 1:1 仿写 → ⚙️ 模型接口」中填入 API Key"})
+                    return
+                try:
+                    res = vlm_analyze_viral_script(
+                        job_id=job_id,
+                        scenes=job_obj["scenes"],
+                        video_name=str(job_obj.get("video_filename") or ""),
+                        outputs_root=OUTPUTS_DIR,
+                        base_url=base_url,
+                        api_key=api_key,
+                        text_model=text_model,
+                    )
+                    job_obj["script_analysis"] = res["report"]
+                    save_job_to_disk(job_id)
+                    try:
+                        from backend.job_manager import JOBS_DIR
+                        jf = JOBS_DIR / f"{job_id}.json"
+                        if jf.is_file():
+                            jf.write_text(json.dumps(job_obj, ensure_ascii=False, indent=2), encoding="utf-8")
+                    except Exception:
+                        pass
+                    self.send_json(200, res)
+                except Exception as sa_err:
+                    self.send_json(400, {"ok": False, "error": str(sa_err)})
                 return
 
             if path == "/api/jobs/batch-delete":

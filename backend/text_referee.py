@@ -43,6 +43,17 @@ try:
 except Exception:
     og = None  # type: ignore
 
+try:
+    from .local_qwen35 import (
+        get_qwen35_engine as _get_qwen35_engine,
+        is_qwen35_available as _is_qwen35_available,
+        unload_qwen35_model as _unload_qwen35_model,
+    )
+except Exception:
+    _get_qwen35_engine = None  # type: ignore
+    _is_qwen35_available = None  # type: ignore
+    _unload_qwen35_model = None  # type: ignore
+
 logger = logging.getLogger(__name__)
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
@@ -255,13 +266,91 @@ class _GenAIRefereeEngine:
             return total_lp / spoken_cnt
 
 
-_ENGINE: Optional[_GenAIRefereeEngine] = None
+class _Qwen35RefereeAdapter:
+    """Adapter backed by the shared local Qwen3.5-0.8B ONNX engine (single-pass scoring)."""
+
+    def __init__(self, engine):
+        self._engine = engine
+        self._pair_cache: Dict[Tuple[str, str, str, str, int], Tuple[float, float, float, float]] = {}
+        self._cache_lock = threading.Lock()
+
+    def _score_tail_sequence(self, full_ids: List[int], prefix_len: int) -> Tuple[float, int]:
+        total_lp = self._engine.score_tail_logprob(full_ids, prefix_len)
+        tail_txt = self._engine.tokenizer.decode(full_ids[prefix_len:])
+        spoken_cnt = max(1, _count_spoken_chars(tail_txt))
+        return total_lp, spoken_cnt
+
+    def score_span_pair(
+        self,
+        prefix: str,
+        orig_span: str,
+        alt_span: str,
+        suffix: str = "",
+        back_chars: int = 3,
+    ) -> Tuple[float, float, float, float]:
+        clipped_pre = _clip_left_context(prefix, 60)
+        clipped_suf = _clip_right_context(suffix, 14, stop_at_terminal=True)
+        cache_key = (clipped_pre, orig_span, alt_span, clipped_suf, back_chars)
+        with self._cache_lock:
+            cached = self._pair_cache.get(cache_key)
+            if cached is not None:
+                return cached
+
+        if len(clipped_pre) < 12 and not clipped_pre.startswith(("短视频口播：", "护肤品牌", "品牌「")):
+            scored_pre = "短视频口播：" + clipped_pre
+        else:
+            scored_pre = clipped_pre
+
+        split_idx = max(1, len(scored_pre) - back_chars)
+        base = scored_pre[:split_idx]
+        bridge = scored_pre[split_idx:]
+
+        tok = self._engine.tokenizer
+        base_ids = tok.encode(base)
+        a_ids = tok.encode(f"{base}{bridge}{orig_span}{clipped_suf}")
+        b_ids = tok.encode(f"{base}{bridge}{alt_span}{clipped_suf}")
+
+        k = 0
+        limit = min(len(base_ids), len(a_ids) - 1, len(b_ids) - 1)
+        while k < limit and base_ids[k] == a_ids[k] == b_ids[k]:
+            k += 1
+        k = max(1, k)
+
+        orig_sum, orig_cnt = self._score_tail_sequence(a_ids, k)
+        alt_sum, alt_cnt = self._score_tail_sequence(b_ids, k)
+        res = (orig_sum / orig_cnt, alt_sum / alt_cnt, orig_sum, alt_sum)
+        with self._cache_lock:
+            if len(self._pair_cache) > 1024:
+                self._pair_cache.clear()
+            self._pair_cache[cache_key] = res
+        return res
+
+    def score_span_pll(self, prefix: str, span: str, suffix: str = "") -> float:
+        if not span:
+            return -10.0
+        scored_pre = _clip_left_context(prefix, 60)
+        if len(scored_pre) < 12 and not scored_pre.startswith(("短视频口播：", "护肤品牌", "品牌「")):
+            scored_pre = "短视频口播：" + scored_pre
+        suf = _clip_right_context(suffix, 24, stop_at_terminal=True)
+        tok = self._engine.tokenizer
+        p_ids = tok.encode(scored_pre)
+        f_ids = tok.encode(f"{scored_pre}{span}{suf}")
+        k = 0
+        limit = min(len(p_ids), len(f_ids) - 1)
+        while k < limit and p_ids[k] == f_ids[k]:
+            k += 1
+        k = max(1, k)
+        total_lp, spoken_cnt = self._score_tail_sequence(f_ids, k)
+        return total_lp / spoken_cnt
+
+
+_ENGINE = None
 _ENGINE_LOCK = threading.Lock()
 _ENGINE_FAILED = False
 
 
-def _get_engine() -> Optional[_GenAIRefereeEngine]:
-    """Lazily initialize the local Qwen3-0.6B referee engine once per process."""
+def _get_engine():
+    """Lazily initialize the local LLM referee (prefers Qwen3.5-0.8B ONNX, falls back to legacy Qwen3-0.6B)."""
     global _ENGINE, _ENGINE_FAILED
     if _ENGINE is not None:
         return _ENGINE
@@ -272,13 +361,21 @@ def _get_engine() -> Optional[_GenAIRefereeEngine]:
             return _ENGINE
         if _ENGINE_FAILED:
             return None
+        # 1. Prefer unified Qwen3.5-0.8B native multimodal ONNX
+        if _get_qwen35_engine is not None and _is_qwen35_available and _is_qwen35_available():
+            q35 = _get_qwen35_engine()
+            if q35 is not None:
+                _ENGINE = _Qwen35RefereeAdapter(q35)
+                logger.info("Using shared local Qwen3.5-0.8B ONNX engine for text referee.")
+                return _ENGINE
+        # 2. Legacy fallback: Qwen3-0.6B INT4 via onnxruntime-genai
         model_dir = _find_referee_model_dir()
         if model_dir is None or og is None or np is None:
             _ENGINE_FAILED = True
             return None
         try:
             _ENGINE = _GenAIRefereeEngine(model_dir)
-            logger.info(f"Loaded local LLM text referee from {model_dir}")
+            logger.info(f"Loaded legacy local LLM text referee from {model_dir}")
         except Exception as e:
             logger.warning(f"Failed to load local LLM text referee: {e}")
             _ENGINE_FAILED = True
@@ -287,22 +384,32 @@ def _get_engine() -> Optional[_GenAIRefereeEngine]:
 
 
 def is_referee_available() -> bool:
+    if _is_qwen35_available is not None and _is_qwen35_available():
+        return True
     return _find_referee_model_dir() is not None and og is not None and np is not None
 
 
 def unload_referee_model() -> bool:
-    """Release the cached Qwen3-0.6B GenAI model from RAM when idle."""
-    global _ENGINE
+    """Release the cached local referee model from RAM when idle."""
+    global _ENGINE, _ENGINE_FAILED
+    unloaded = False
     with _ENGINE_LOCK:
-        if _ENGINE is None:
-            return False
+        if _ENGINE is not None:
+            try:
+                _ENGINE._pair_cache.clear()
+            except Exception:
+                pass
+            _ENGINE = None
+            _ENGINE_FAILED = False
+            unloaded = True
+    if _unload_qwen35_model is not None:
         try:
-            _ENGINE._pair_cache.clear()
+            unloaded = _unload_qwen35_model() or unloaded
         except Exception:
             pass
-        _ENGINE = None
-    logger.info("Unloaded local LLM text referee from memory.")
-    return True
+    if unloaded:
+        logger.info("Unloaded local LLM text referee from memory.")
+    return unloaded
 
 
 def should_veto_ocr_replacement(
@@ -1403,12 +1510,23 @@ def classify_script_tag_semantic(text: str, min_prob: float = 0.45) -> Optional[
         return _SCRIPT_CLASS_CACHE[cleaned]
 
     engine = _get_engine()
-    if engine is None or og is None or np is None:
+    if engine is None or np is None:
         return None
 
+    prompt = (
+        "你是短视频脚本标注员，请从【开场、痛点、效果、促销、搞笑、普通】中选一个词标注下面这句带货台词：\n"
+        "例1：台词“你知道吗？别再用传统面霜了” -> 标签：开场\n"
+        "例2：台词“脸干起皮还油腻糊一脸，之前太贵舍不得买” -> 标签：痛点\n"
+        "例3：台词“上脸清爽好吸收，皮肤紧致透亮回弹” -> 标签：效果\n"
+        "例4：台词“今天活动拍2单到手6瓶，库存不多赶紧冲” -> 标签：促销\n"
+        "例5：台词“闺蜜见了我哈哈直问我怎么回事” -> 标签：搞笑\n"
+        "例6：台词“洗完脸取两滴，它含有山参皂苷成分” -> 标签：普通\n"
+        f"台词“{cleaned[:60]}” -> 标签："
+    )
+
     try:
-        with engine._infer_lock:
-            tok = engine._tokenizer
+        if isinstance(engine, _Qwen35RefereeAdapter):
+            tok = engine._engine.tokenizer
             if _SCRIPT_CLASS_TOKEN_IDS is None:
                 ids: List[int] = []
                 for word, _ in _SCRIPT_SEMANTIC_CLASSES:
@@ -1417,34 +1535,39 @@ def classify_script_tag_semantic(text: str, min_prob: float = 0.45) -> Optional[
                         return None
                     ids.append(int(enc[0]))
                 _SCRIPT_CLASS_TOKEN_IDS = ids
-
-            prompt = (
-                "你是短视频脚本标注员，请从【开场、痛点、效果、促销、搞笑、普通】中选一个词标注下面这句带货台词：\n"
-                "例1：台词“你知道吗？别再用传统面霜了” -> 标签：开场\n"
-                "例2：台词“脸干起皮还油腻糊一脸，之前太贵舍不得买” -> 标签：痛点\n"
-                "例3：台词“上脸清爽好吸收，皮肤紧致透亮回弹” -> 标签：效果\n"
-                "例4：台词“今天活动拍2单到手6瓶，库存不多赶紧冲” -> 标签：促销\n"
-                "例5：台词“闺蜜见了我哈哈直问我怎么回事” -> 标签：搞笑\n"
-                "例6：台词“洗完脸取两滴，它含有山参皂苷成分” -> 标签：普通\n"
-                f"台词“{cleaned[:60]}” -> 标签："
-            )
             pids = list(tok.encode(prompt))
-            params = og.GeneratorParams(engine._model)
-            params.set_search_options(max_length=len(pids) + 2, do_sample=False)
-            gen = og.Generator(engine._model, params)
-            gen.append_tokens(pids)
-            logits = gen.get_logits()[0, -1, :]
-            scores = np.array([float(logits[tid]) for tid in _SCRIPT_CLASS_TOKEN_IDS], dtype=np.float64)
-            scores -= np.max(scores)
-            probs = np.exp(scores)
-            probs /= np.sum(probs)
-            best_idx = int(np.argmax(probs))
-            best_prob = float(probs[best_idx])
-            best_tag = _SCRIPT_SEMANTIC_CLASSES[best_idx][1]
-            result = best_tag if (best_tag is not None and best_prob >= min_prob) else None
-            if len(_SCRIPT_CLASS_CACHE) < 512:
-                _SCRIPT_CLASS_CACHE[cleaned] = result
-            return result
+            logits = engine._engine.get_next_token_logits(pids)
+        else:
+            if og is None:
+                return None
+            with engine._infer_lock:
+                tok = engine._tokenizer
+                if _SCRIPT_CLASS_TOKEN_IDS is None:
+                    ids = []
+                    for word, _ in _SCRIPT_SEMANTIC_CLASSES:
+                        enc = list(tok.encode(word))
+                        if not enc:
+                            return None
+                        ids.append(int(enc[0]))
+                    _SCRIPT_CLASS_TOKEN_IDS = ids
+                pids = list(tok.encode(prompt))
+                params = og.GeneratorParams(engine._model)
+                params.set_search_options(max_length=len(pids) + 2, do_sample=False)
+                gen = og.Generator(engine._model, params)
+                gen.append_tokens(pids)
+                logits = gen.get_logits()[0, -1, :]
+
+        scores = np.array([float(logits[tid]) for tid in _SCRIPT_CLASS_TOKEN_IDS], dtype=np.float64)
+        scores -= np.max(scores)
+        probs = np.exp(scores)
+        probs /= np.sum(probs)
+        best_idx = int(np.argmax(probs))
+        best_prob = float(probs[best_idx])
+        best_tag = _SCRIPT_SEMANTIC_CLASSES[best_idx][1]
+        result = best_tag if (best_tag is not None and best_prob >= min_prob) else None
+        if len(_SCRIPT_CLASS_CACHE) < 512:
+            _SCRIPT_CLASS_CACHE[cleaned] = result
+        return result
     except Exception as e:
         logger.debug(f"Semantic script classification skipped: {e}")
         return None

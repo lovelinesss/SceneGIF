@@ -110,7 +110,7 @@ DEFAULT_PRESET_TAGS: List[Dict[str, Any]] = [
         "builtin": True,
     },
     {
-        "tag": "💧 滴管/质地",
+        "tag": "💧 效果质地",
         "category": "visual",
         "prompt": "拔出来的玻璃滴管悬空往外滴出油滴特写 | 瓶口倾斜倒出透明流动液体精华水到掌心",
         "prompts": [
@@ -238,6 +238,9 @@ def _sync_legacy_builtin_tags(saved: List[Dict[str, Any]]) -> Tuple[List[Dict[st
     defaults_by_tag = {item["tag"]: item for item in DEFAULT_PRESET_TAGS}
     changed = False
     for item in saved:
+        if item.get("tag") == "💧 滴管/质地":
+            item["tag"] = "💧 效果质地"
+            changed = True
         if not item.get("builtin", True):
             continue
         default_item = defaults_by_tag.get(item.get("tag"))
@@ -713,7 +716,7 @@ def _resolve_visual_tag_with_text(
     """
     Use spoken text cues as a cautious visual-context calibrator:
     - Prevent bundle/offer showcase lines (e.g. '双十一大促', '到手2瓶', '送你4瓶') from slipping into
-      '💧 滴管/质地' or '⚖️ 前后对比' when '🤲 手持展示' or '🧴 产品特写' has solid visual support.
+      '💧 效果质地' or '⚖️ 前后对比' when '🤲 手持展示' or '🧴 产品特写' has solid visual support.
     - Break close action-vs-portrait ties when spoken text explicitly describes applying/massaging.
     """
     visual_tag = preds[0][0] if preds else None
@@ -724,8 +727,8 @@ def _resolve_visual_tag_with_text(
     prob_map = {tag: prob for tag, prob in preds}
     sanitized_text = combined_text.replace("不加一滴水", "").replace("一滴水都", "")
 
-    # Offer/bundle guard: hands holding closed bottles/boxes/masks should prefer 手持/产品 over 滴管/对比
-    if visual_tag in ("💧 滴管/质地", "⚖️ 前后对比") and _OFFER_HOLD_RE.search(sanitized_text):
+    # Offer/bundle guard: hands holding closed bottles/boxes/masks should prefer 手持/产品 over 质地/对比
+    if visual_tag in ("💧 效果质地", "⚖️ 前后对比") and _OFFER_HOLD_RE.search(sanitized_text):
         alt_hold = prob_map.get("🤲 手持展示", 0.0)
         alt_prod = prob_map.get("🧴 产品特写", 0.0)
         if max(alt_hold, alt_prod) >= 0.12:
@@ -735,7 +738,7 @@ def _resolve_visual_tag_with_text(
     strong_visual_cues = (
         ("⚖️ 前后对比", ("左右对比", "分屏对比", "使用前后"), 0.0),
         ("🔬 科研/背书", ("检测报告", "专利证书", "显微镜"), 0.0),
-        ("💧 滴管/质地", ("玻璃滴管", "滴管"), 0.08),
+        ("💧 效果质地", ("玻璃滴管", "滴管"), 0.08),
         ("✨ 涂抹试用", ("涂抹", "按压上脸", "搓热", "刮痧", "按摩板", "推开"), 0.15),
     )
     for target_tag, cues, min_clip_support in strong_visual_cues:
@@ -749,6 +752,270 @@ def _resolve_visual_tag_with_text(
     return visual_tag
 
 
+def _strip_leading_emoji(tag: str) -> str:
+    """Strip leading emoji/symbol prefix so Qwen3.5 matches clean Chinese tag names."""
+    return re.sub(r"^[^\u4e00-\u9fffA-Za-z0-9]+", "", (tag or "").strip()).strip()
+
+
+_QWEN35_BUILTIN_VISUAL_DESCRIPTIONS: Dict[str, str] = {
+    "🤲 手持展示": "手拿着完整产品瓶子或包装盒对镜头展示（画面里没有人物正脸）",
+    "🧴 产品特写": "桌面摆放产品瓶子或礼盒静物特写（没有手也没有人脸）",
+    "💧 效果质地": "滴管滴出液体、膏体流动性或手背质地微距展示（无完整瓶身）",
+    "✨ 涂抹试用": "真人出镜并用手指、滴管或按摩板在脸上涂抹按压护肤",
+    "👤 真人出镜": "真人面对镜头纯口播或自拍展示脸部（未拿瓶子也未涂抹）",
+    "⚖️ 前后对比": "左右或上下分屏展示使用前后效果对比图",
+    "🔬 科研/背书": "实验室、显微镜、科研人员、专利证书或检测报告数据图",
+}
+
+
+def _predict_visual_tag_qwen35(image_path: str, top_k: int = 3) -> Optional[List[Tuple[str, float]]]:
+    """
+    Use the shared local Qwen3.5-0.8B native multimodal ONNX engine with 1-step
+    letter-coded logit scoring (`classify_vision_choices`) for fast (~0.65s/frame),
+    unbiased offline visual scene tagging. Returns `None` if Qwen3.5 is unavailable
+    so caller can cleanly fall back to legacy Chinese-CLIP.
+    """
+    try:
+        from .local_qwen35 import get_qwen35_engine, is_qwen35_available
+    except Exception:
+        return None
+    if not is_qwen35_available():
+        return None
+    engine = get_qwen35_engine()
+    if engine is None or not engine.has_vision():
+        return None
+
+    all_tags = get_tag_dictionary()
+    visual_items = [t for t in all_tags if t.get("category") == "visual" and (t.get("tag") or "").strip()]
+    if not visual_items:
+        return []
+
+    # Build ordered letter-coded choices (A, B, C...) with clear non-overlapping criteria
+    letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    letter_to_tag: Dict[str, str] = {}
+    prompt_lines: List[str] = ["判断这张短视频分镜截图的画面类型，选一个最符合的字母："]
+    # Put builtin visual tags in a balanced order (hands/product/texture/apply/portrait/compare/lab)
+    ordered_items: List[Dict[str, Any]] = []
+    by_name = {t["tag"].strip(): t for t in visual_items}
+    for key in _QWEN35_BUILTIN_VISUAL_DESCRIPTIONS:
+        if key in by_name:
+            ordered_items.append(by_name.pop(key))
+    ordered_items.extend(by_name.values())
+
+    idx = 0
+    for item in ordered_items:
+        if idx >= len(letters) - 1:
+            break
+        full_tag = item["tag"].strip()
+        ch = letters[idx]
+        idx += 1
+        letter_to_tag[ch] = full_tag
+        desc = _QWEN35_BUILTIN_VISUAL_DESCRIPTIONS.get(full_tag) or (
+            (item.get("prompt") or _strip_leading_emoji(full_tag)).split("|")[0].strip()[:36]
+        )
+        prompt_lines.append(f"{ch}. {desc}")
+
+    # Hidden background/empty B-roll distractor
+    bg_ch = letters[idx]
+    letter_to_tag[bg_ch] = "_bg_生活空镜"
+    prompt_lines.append(f"{bg_ch}. 室外街景、杂乱空镜或模糊背景（无人脸无产品）")
+
+    prompt = "\n".join(prompt_lines)
+    try:
+        with Image.open(image_path) as im:
+            ranked = engine.classify_vision_choices(
+                im, prompt, list(letter_to_tag.keys()), assistant_prefix="答案：", max_side=256
+            )
+    except Exception as e:
+        logger.warning(f"Qwen3.5 vision classification failed on {image_path}: {e}")
+        return None
+
+    if not ranked:
+        return []
+    # Suppress empty B-roll when distractor wins cleanly
+    if letter_to_tag.get(ranked[0][0]) == "_bg_生活空镜" and ranked[0][1] >= 0.55:
+        return []
+
+    out: List[Tuple[str, float]] = []
+    for ch, prob in ranked:
+        tag_name = letter_to_tag.get(ch, "")
+        if not tag_name or tag_name.startswith("_bg_"):
+            continue
+        out.append((tag_name, prob))
+        if len(out) >= max(1, top_k):
+            break
+    if not out or out[0][1] < 0.22:
+        return []
+    return out
+
+
+def _clean_visual_desc_text(raw: str) -> str:
+    """Strip boilerplate openings, subtitle mentions, and repetitive AI atmosphere filler."""
+    desc = re.sub(r"\s+", " ", (raw or "")).strip().strip("\"'“”‘’")
+    desc = re.sub(
+        r"^(?:画面描述[：:\s]*|这张(?:图|图片|照片|截图|视频画面)?(?:展示了|显示了|呈现了|描绘了|里|中)?|画面(?:中|里)?(?:可以看到|展示了|呈现了)?|图中(?:展示了|显示了|可以看到)?)[：:，,\s]*",
+        "",
+        desc,
+    ).strip()
+    desc = re.sub(r"[，,]?\s*(?:画面中)?(?:文字|字幕)(?:显示)?[“\"][^”\"]+[”\"](?:清晰可见)?", "", desc)
+    desc = re.sub(
+        r"[，,]?\s*(?:背景虚化|背景模糊|背景为[^，。！？]*|光线柔和|整体色调偏暖|营造出[^，。！？]*氛围|画面氛围[^，。！？]*|画面呈现[^，。！？]*场景|突出产品细节|画面中可见)",
+        "",
+        desc,
+    )
+    desc = re.sub(r"[，,]{2,}", "，", desc).strip(" ，,")
+    if len(desc) > 16 and desc[-1] not in "。！？.!?":
+        last_punc = max(desc.rfind("。"), desc.rfind("！"), desc.rfind("？"), desc.rfind("，"))
+        if last_punc >= 10:
+            desc = desc[:last_punc].rstrip("，,") + "。"
+    return desc
+
+
+def describe_scene_visual_qwen35(image_path: str, spoken_text: str = "") -> str:
+    """
+    Generate a faithful raw visual observation for a single scene keyframe using
+    local Qwen3.5-0.8B (native neutral prompt avoids 0.8B negative-prompt hallucinations).
+    """
+    if not image_path or not os.path.exists(image_path):
+        return ""
+    try:
+        from .local_qwen35 import get_qwen35_engine, is_qwen35_available
+    except Exception:
+        return ""
+    if not is_qwen35_available():
+        return ""
+    engine = get_qwen35_engine()
+    if engine is None or not engine.has_vision():
+        return ""
+
+    prompt = "用简短的一句话描述这张图里的画面内容。"
+    try:
+        with Image.open(image_path) as im:
+            raw = engine.generate_vision(im, prompt, max_new_tokens=44, max_side=320)
+    except Exception as e:
+        logger.warning(f"Qwen3.5 visual description failed on {image_path}: {e}")
+        return ""
+    return _clean_visual_desc_text(raw)
+
+
+def _polish_visual_descs_with_relay(scenes: List[Dict[str, Any]]) -> bool:
+    """
+    Stage 2 calibration: 1 fast text-only call to free `glm-4-flash` that takes
+    local Qwen3.5-0.8B visual observations + full video script, identifies the true
+    main product, fixes small-model misnamings (e.g., 透明管状物->玻璃滴管,
+    garbled bottle brand->actual product), and produces crisp storyboard phrasing.
+    Fails silently so offline local descriptions remain intact.
+    """
+    items = [
+        (int(s.get("index") or (i + 1)), (s.get("visual_desc") or "").strip(), (s.get("text") or s.get("golden_quote") or "").strip())
+        for i, s in enumerate(scenes)
+        if (s.get("visual_desc") or "").strip()
+    ]
+    if not items:
+        return False
+    try:
+        import ssl
+        import urllib.request
+        from .vlm_analyzer import DEFAULT_FREE_RELAY_URL
+
+        full_script = " ".join(t for _, _, t in items if t)[:600]
+        rows = "\n".join(f"#{idx} | 视觉初稿：{obs}" for idx, obs, _ in items)
+        prompt = (
+            "你是资深短视频分镜编导。下方是整条视频的完整口播台词，以及本地视觉模型逐帧看图得到的「视觉初稿」。\n"
+            "请先从完整台词中准确识别本片真正主推的产品（注意区分开头拿来做反面对比的品类，例如“面膜不能天天敷，但油敷要常做”主推的是精华油而不是面膜）。\n"
+            "然后严格以「视觉初稿」里真实拍到的主体与动作为准，将每一镜润色为 1 句精炼、自然、可直接写入分镜表的「画面描述」（12~26字）：\n"
+            "硬性规则：\n"
+            "1. 绝不违背视觉初稿凭空编造没拍到的动作或物品；\n"
+            "2. 修正小模型误称：如把“透明管状物/玻璃管”结合上下文校准为“玻璃滴管”，把瓶身看错的品牌字校准为本片真实主推产品名（没出现瓶子时不要硬塞产品名）；\n"
+            "3. 删掉所有硬字幕提及、品牌错字以及“光线柔和/背景虚化/营造氛围/画面呈现”等套话。\n"
+            '严格只输出纯 JSON 数组，不要 Markdown 代码块，每项格式：{"index": 1, "visual_desc": "画面描述"}\n\n'
+            f"【全片完整口播】\n{full_script or '（无口播）'}\n\n"
+            f"【各镜视觉初稿】\n{rows}"
+        )
+        payload = {
+            "model": "glm-4-flash",
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.2,
+        }
+        req = urllib.request.Request(
+            f"{DEFAULT_FREE_RELAY_URL}/chat/completions",
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json", "User-Agent": "SceneGIF/1.0"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=25, context=ssl.create_default_context()) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        except Exception as ssl_e:
+            if "CERTIFICATE_VERIFY_FAILED" in str(ssl_e):
+                with urllib.request.urlopen(req, timeout=25, context=ssl._create_unverified_context()) as resp:
+                    data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            else:
+                raise
+        content = str(((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
+        s_i, e_i = content.find("["), content.rfind("]")
+        if s_i < 0 or e_i <= s_i:
+            return False
+        arr = json.loads(content[s_i : e_i + 1])
+        polished_map: Dict[int, str] = {}
+        for obj in arr:
+            if not isinstance(obj, dict):
+                continue
+            try:
+                k = int(obj.get("index"))
+            except Exception:
+                continue
+            v = _clean_visual_desc_text(str(obj.get("visual_desc") or ""))
+            if v:
+                polished_map[k] = v
+        if not polished_map:
+            return False
+        for i, s in enumerate(scenes):
+            k = int(s.get("index") or (i + 1))
+            if k in polished_map:
+                s["visual_desc"] = polished_map[k]
+        return True
+    except Exception as e:
+        logger.debug(f"Cloud visual_desc polish skipped (using local Qwen3.5 output): {e}")
+        return False
+
+
+def analyze_scenes_visual_batch(
+    scenes: List[Dict[str, Any]],
+    force: bool = False,
+    progress_callback=None,
+) -> int:
+    """
+    Populate `scene['visual_desc']` across a list of scene dicts in-place:
+    Stage 1: Local Qwen3.5-0.8B inspects each full-res keyframe individually.
+    Stage 2: Free cloud `glm-4-flash` calibrates product/prop terminology & removes
+             small-model phrasing quirks (automatically skipped when offline).
+    """
+    if not scenes:
+        return 0
+    total = len(scenes)
+    updated = 0
+    for idx, sc in enumerate(scenes):
+        if progress_callback:
+            try:
+                progress_callback(idx + 1, total)
+            except Exception:
+                pass
+        existing = (sc.get("visual_desc") or "").strip()
+        if existing and not force:
+            continue
+        media_candidate = sc.get("frame_path")
+        if not media_candidate or not os.path.exists(media_candidate):
+            media_candidate = sc.get("gif_path") or sc.get("webp_path")
+        if not media_candidate or not os.path.exists(media_candidate):
+            continue
+        desc = describe_scene_visual_qwen35(media_candidate, spoken_text=sc.get("text", ""))
+        if desc:
+            sc["visual_desc"] = desc
+            updated += 1
+    return updated
+
+
 def predict_tags_for_scene(
     frame_path: Optional[str] = None,
     gif_path: Optional[str] = None,
@@ -759,19 +1026,21 @@ def predict_tags_for_scene(
     fav_type: str = "all"
 ) -> str:
     """
-    Predict combined tags (e.g., '🪝 黄金钩子, 🤲 手持展示' or '💧 滴管/质地') for a scene.
+    Predict combined tags (e.g., '🪝 黄金钩子, 🤲 手持展示' or '💧 效果质地') for a scene.
     - Pure 'quote' favorites only get script tags.
-    - Pure 'visual' favorites prioritize the CLIP visual tag.
-    - 'all' / workbench scenes get matched script tag and/or CLIP visual tag.
+    - Pure 'visual' favorites prioritize the visual tag (Qwen3.5-0.8B -> Chinese-CLIP fallback).
+    - 'all' / workbench scenes get matched script tag and/or visual tag.
     """
     selected: List[str] = []
 
-    # 1. Visual prediction via calibrated Chinese-CLIP multi-prompt & aspect-preserving 2-crop
+    # 1. Visual prediction: prefer unified local Qwen3.5-0.8B VLM, fallback to legacy Chinese-CLIP
     media_candidate = frame_path if (frame_path and os.path.exists(frame_path)) else gif_path
     visual_tag = None
     combined_text = f"{golden_quote or ''} {text or ''}".strip()
     if fav_type != "quote" and media_candidate and os.path.exists(media_candidate):
-        preds = _ClipEngine.predict_visual_tag(media_candidate, top_k=3)
+        preds = _predict_visual_tag_qwen35(media_candidate, top_k=2)
+        if preds is None:
+            preds = _ClipEngine.predict_visual_tag(media_candidate, top_k=3)
         visual_tag = _resolve_visual_tag_with_text(preds, combined_text)
 
     # 2. Script prediction via refined keywords (no blanket '效果展示' spam)

@@ -737,8 +737,9 @@ def update_scene_text(
     golden_quote: Optional[str] = None,
     notes: Optional[str] = None,
     tags: Optional[str] = None,
+    visual_desc: Optional[str] = None,
 ) -> bool:
-    """Update text, golden quote, notes, or tags for a scene and immediately sync TXT, Excel, and HTML reports."""
+    """Update text, golden quote, notes, tags, or visual_desc for a scene and immediately sync reports."""
     job = get_job(job_id)
     if not job or "scenes" not in job:
         return False
@@ -756,6 +757,8 @@ def update_scene_text(
                     s["notes"] = notes
                 if tags is not None:
                     s["tags"] = tags
+                if visual_desc is not None:
+                    s["visual_desc"] = visual_desc
                 found = True
                 break
         if not found:
@@ -1330,18 +1333,34 @@ def run_job(job_id: str):
             else:
                 log(f"[{safe_name}] ℹ️ 未启用语音文案提取（如需提取，请在左侧开启 🎤 开关）。")
 
-            # 3.8 AI Visual & Script Auto-Tagging (86% -> 92%)
+            # 3.8 Local AI Visual + Script Auto-Tagging (86% -> 92%, 100% local Qwen3.5-0.8B)
             try:
+                set_video_pct(86, "🏷️ 本地 Qwen3.5 正在结合画面与文案打标...", quiet_log=False)
                 from .visual_tagger import tag_scenes_batch
-                set_video_pct(86, "🏷️ AI 鉴片官上岗，给分镜贴氛围标签...", quiet_log=False)
 
                 def tag_progress(done, total):
-                    local_pct = 86.0 + (done / max(total, 1)) * 6.0
-                    set_video_pct(local_pct, f"🏷️ AI 鉴片官正在贴标签 ({done}/{max(total, 1)})...", quiet_log=True)
+                    local_pct = 86.0 + (done / max(total, 1)) * 4.0
+                    set_video_pct(local_pct, f"🏷️ 本地 Qwen3.5 正在打标 ({done}/{max(total, 1)})...", quiet_log=True)
 
                 tagged_cnt = tag_scenes_batch(scene_results, force=True, progress_callback=tag_progress)
                 if tagged_cnt > 0:
-                    log(f"[{safe_name}] 🏷️ AI 视觉与文案自动打标完成（已为 {tagged_cnt} 个分镜匹配预设标签）")
+                    log(f"[{safe_name}] 🏷️ 本地 Qwen3.5 自动打标完成（已为 {tagged_cnt} 个分镜结合画面与文案贴上标签）")
+
+                # Local Qwen3.5-0.8B per-scene visual description (offline, ~1s/frame)
+                try:
+                    from .local_qwen35 import is_qwen35_available
+                    if is_qwen35_available():
+                        from .visual_tagger import analyze_scenes_visual_batch
+
+                        def desc_progress(done, total):
+                            local_pct = 90.0 + (done / max(total, 1)) * 2.5
+                            set_video_pct(local_pct, f"🎬 本地 Qwen3.5 正在做分镜画面分析 ({done}/{max(total, 1)})...", quiet_log=True)
+
+                        desc_cnt = analyze_scenes_visual_batch(scene_results, force=False, progress_callback=desc_progress)
+                        if desc_cnt > 0:
+                            log(f"[{safe_name}] 🎬 本地 Qwen3.5 画面分析完成（已生成 {desc_cnt} 个分镜的画面描述）")
+                except Exception as desc_err:
+                    logger.warning(f"Local visual description skipped: {desc_err}")
             except Exception as tag_err:
                 logger.warning(f"Visual auto-tagging skipped: {tag_err}")
 

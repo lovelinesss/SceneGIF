@@ -163,10 +163,12 @@ function _domScanPageInMainWorld() {
         }
       } else if (typeof pa === 'object') {
         const list = pa.urlList || pa.url_list;
-        if (Array.isArray(list)) {
-          for (const u of list) {
-            if (normUrl(u)) return normUrl(u);
-          }
+        if (Array.isArray(list) && list.length > 0) {
+          const valid = list.map(normUrl).filter(Boolean);
+          const preferred = valid.find(u => /douyinvod\.com/i.test(u) && !/-ov\./i.test(u))
+            || valid.find(u => !/-ov\.zjcdn\.com/i.test(u))
+            || valid[0];
+          if (preferred) return preferred;
         }
         if (pa.src && normUrl(pa.src)) return normUrl(pa.src);
       }
@@ -992,6 +994,141 @@ function _mainWorldToggleCardButtons(enable) {
   return { active: true, count };
 }
 
+function _domUpdateProgressCard(pushId, title, percent, statusText, phase) {
+  let host = document.getElementById('__scenegif_ext_progress_stack__');
+  if (!host) {
+    host = document.createElement('div');
+    host.id = '__scenegif_ext_progress_stack__';
+    Object.assign(host.style, {
+      position: 'fixed',
+      top: '18px',
+      right: '18px',
+      zIndex: '2147483647',
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '8px',
+      width: '300px',
+      maxWidth: 'calc(100vw - 32px)',
+      pointerEvents: 'none',
+      fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif',
+    });
+    document.documentElement.appendChild(host);
+  }
+
+  const cardId = `__sg_prog_${String(pushId || 'default').replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  let card = document.getElementById(cardId);
+  if (!card) {
+    card = document.createElement('div');
+    card.id = cardId;
+    Object.assign(card.style, {
+      padding: '10px 13px',
+      borderRadius: '11px',
+      color: '#ffffff',
+      background: 'rgba(15, 23, 42, 0.92)',
+      backdropFilter: 'blur(12px)',
+      WebkitBackdropFilter: 'blur(12px)',
+      boxShadow: '0 8px 28px rgba(0, 0, 0, 0.30)',
+      border: '1px solid rgba(255, 255, 255, 0.16)',
+      opacity: '0',
+      transform: 'translateY(-6px)',
+      transition: 'opacity 0.2s ease, transform 0.2s ease',
+    });
+    card.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:12.5px;font-weight:600;">
+        <span class="__sg_p_title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+        <span class="__sg_p_pct" style="font-variant-numeric:tabular-nums;flex-shrink:0;color:#93c5fd;"></span>
+      </div>
+      <div style="width:100%;height:5px;border-radius:99px;background:rgba(255,255,255,0.16);overflow:hidden;margin-bottom:5px;">
+        <div class="__sg_p_bar" style="height:100%;width:10%;border-radius:99px;background:#3b82f6;transition:width 0.25s ease,background 0.2s ease;"></div>
+      </div>
+      <div class="__sg_p_status" style="font-size:11px;color:rgba(226,232,240,0.88);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>
+    `;
+    host.appendChild(card);
+    requestAnimationFrame(() => {
+      card.style.opacity = '1';
+      card.style.transform = 'translateY(0)';
+    });
+  }
+
+  const pct = Math.max(0, Math.min(100, Number(percent || 0)));
+  const titleEl = card.querySelector('.__sg_p_title');
+  const pctEl = card.querySelector('.__sg_p_pct');
+  const barEl = card.querySelector('.__sg_p_bar');
+  const statusEl = card.querySelector('.__sg_p_status');
+  if (titleEl) titleEl.textContent = title || 'SceneGIF 推送';
+  if (pctEl) pctEl.textContent = phase === 'failed' ? '失败' : `${pct}%`;
+  if (barEl) {
+    barEl.style.width = `${phase === 'ready' ? 100 : (phase === 'failed' ? 100 : Math.max(6, pct))}%`;
+    barEl.style.background = phase === 'ready' ? '#22c55e' : (phase === 'failed' ? '#ef4444' : '#3b82f6');
+  }
+  if (pctEl) {
+    pctEl.style.color = phase === 'ready' ? '#4ade80' : (phase === 'failed' ? '#f87171' : '#93c5fd');
+  }
+  if (statusEl) statusEl.textContent = statusText || '';
+
+  if (phase === 'ready' || phase === 'failed') {
+    setTimeout(() => {
+      card.style.opacity = '0';
+      card.style.transform = 'translateY(-6px)';
+      setTimeout(() => {
+        card.remove();
+        if (host && host.children.length === 0) host.remove();
+      }, 240);
+    }, phase === 'failed' ? 3800 : 2600);
+  }
+}
+
+async function updatePageProgressCard(tabId, pushId, title, percent, statusText, phase) {
+  if (!tabId) return;
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      func: _domUpdateProgressCard,
+      args: [pushId, title, percent, statusText, phase],
+    });
+  } catch (_) {}
+}
+
+function trackPushProgressOnTab(tabId, baseUrl, pushId, title, isDownloadOnly = false) {
+  if (!tabId || !baseUrl || !pushId) return;
+  const shortTitle = `${isDownloadOnly ? '⬇' : '⚡'} ${String(title || '视频').slice(0, 16)}`;
+  updatePageProgressCard(tabId, pushId, shortTitle, 10, '正在解析无水印视频源...', 'downloading');
+  (async () => {
+    const deadline = Date.now() + 90000;
+    while (Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 420));
+      try {
+        const r = await fetchWithTimeout(`${baseUrl}/api/extension/status`, {}, 2000);
+        if (!r.ok) continue;
+        const d = await r.json();
+        const item = Array.isArray(d.items) ? d.items.find(x => x.push_id === pushId) : null;
+        if (!item) break;
+        if (item.status === 'downloading') {
+          await updatePageProgressCard(
+            tabId,
+            pushId,
+            shortTitle,
+            item.percent || 20,
+            item.status_text || '正在高速下载视频...',
+            'downloading'
+          );
+        } else if (item.status === 'ready') {
+          const doneMsg = isDownloadOnly
+            ? (item.media_kind === 'images'
+                ? `✅ 已保存 ${item.item_count || 1} 张无水印原图`
+                : '✅ 无水印视频已保存至下载目录')
+            : '✅ 已下载完成并进入 SceneGIF 拆解队列！';
+          await updatePageProgressCard(tabId, pushId, shortTitle, 100, doneMsg, 'ready');
+          return;
+        } else if (item.status === 'failed') {
+          await updatePageProgressCard(tabId, pushId, shortTitle, 100, `❌ ${item.error || '下载失败'}`, 'failed');
+          return;
+        }
+      } catch (_) {}
+    }
+  })();
+}
+
 function _domShowToast(message, isError) {
   const existing = document.getElementById('__scenegif_ext_toast__');
   if (existing) existing.remove();
@@ -1163,10 +1300,14 @@ async function pushVideoToSceneGif({ tab, overrideUrl = '', overrideMediaUrl = '
       autoProcess: useAutoProcess,
     });
     if (notifyPage && tab && tab.id) {
-      const hint = mediaUrl
-        ? `⚡ 已捕获视频流并推送：《${title.slice(0, 18)}》`
-        : `⚡ 已推送视频链接：《${title.slice(0, 18)}》`;
-      await showPageToast(tab.id, hint, false);
+      if (data.push_id) {
+        trackPushProgressOnTab(tab.id, baseUrl, data.push_id, title, false);
+      } else {
+        const hint = mediaUrl
+          ? `⚡ 已捕获视频流并推送：《${title.slice(0, 18)}》`
+          : `⚡ 已推送视频链接：《${title.slice(0, 18)}》`;
+        await showPageToast(tab.id, hint, false);
+      }
     }
     return { ok: true, push_id: data.push_id, usedDirectStream: Boolean(mediaUrl), title, pageUrl };
   } catch (err) {
@@ -1440,7 +1581,9 @@ async function downloadOnlyToLocal({ tab, overrideUrl = '', overrideMediaUrl = '
       title,
       referer: (tab && tab.url) || pageUrl,
     });
-    if (notifyPage && tab && tab.id) {
+    if (notifyPage && tab && tab.id && data.push_id) {
+      trackPushProgressOnTab(tab.id, baseUrl, data.push_id, title, true);
+    } else if (notifyPage && tab && tab.id) {
       const hint = imageUrls.length > 0 && !mediaUrl
         ? `⬇ 正在下载 ${imageUrls.length} 张无水印原图：《${title.slice(0, 16)}》`
         : `⬇ 正在下载无水印原片/原图：《${title.slice(0, 16)}》`;
@@ -1597,7 +1740,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           autoProcess: useAuto,
         });
         if (tab && tab.id) {
-          await showPageToast(tab.id, `⚡ 已推送：《${String(it.title || '视频').slice(0, 18)}》`, false);
+          trackPushProgressOnTab(tab.id, baseUrl, data.push_id, it.title || '网页视频', false);
         }
         sendResponse({ ok: true, push_id: data.push_id });
       } catch (e) {

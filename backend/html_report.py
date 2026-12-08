@@ -61,6 +61,7 @@ def generate_html_report(video_filename: str, scene_results: List[Dict], output_
         duration = round(scene.get("duration", 0), 2)
         
         text = scene.get("text") or scene.get("golden_quote") or ""
+        visual_desc = scene.get("visual_desc") or ""
         notes = scene.get("notes") or ""
         
         row = f"""
@@ -74,7 +75,7 @@ def generate_html_report(video_filename: str, scene_results: List[Dict], output_
             </td>
             <td style="border: 1px solid #e5e5ea; padding: 12px; text-align: center; color: #86868b;">{start}s</td>
             <td style="border: 1px solid #e5e5ea; padding: 12px; text-align: center; color: #86868b;">{duration}s</td>
-            <td style="border: 1px solid #e5e5ea; padding: 12px; min-width: 150px;"></td>
+            <td style="border: 1px solid #e5e5ea; padding: 12px; min-width: 150px;">{visual_desc}</td>
             <td style="border: 1px solid #e5e5ea; padding: 12px; min-width: 150px; text-align: center;">{text}</td>
             <td style="border: 1px solid #e5e5ea; padding: 12px; min-width: 100px;"></td>
             <td style="border: 1px solid #e5e5ea; padding: 12px; min-width: 100px; text-align: center;">{notes}</td>

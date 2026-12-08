@@ -697,23 +697,97 @@ def _extract_via_hidden_webview(target_url: str, platform_type: str, timeout_sec
 
 
 def _download_stream_to_file(stream_url: str, dest_path: Path, referer: str = "", task_id: Optional[str] = None) -> int:
-    """Download an HTTP video stream to dest_path and return file size in bytes."""
+    """Download an HTTP video stream to dest_path using fast native curl (IPv4 + HTTP/2) with urllib Range-resume fallback."""
     headers = {
         "User-Agent": _DESKTOP_UA,
         "Accept": "*/*",
+        "Accept-Encoding": "identity",
+        "Sec-Fetch-Dest": "video",
+        "Sec-Fetch-Mode": "no-cors",
+        "Sec-Fetch-Site": "cross-site",
     }
+    origin = ""
     if referer:
         headers["Referer"] = referer
+        try:
+            rp = urllib.parse.urlparse(referer)
+            if rp.scheme and rp.netloc:
+                origin = f"{rp.scheme}://{rp.netloc}"
+                headers["Origin"] = origin
+        except Exception:
+            pass
 
-    set_download_progress(task_id, 40, "已获取无水印源，正在连接下载...")
+    set_download_progress(task_id, 42, "已获取无水印源，正在 HTTP/2 高速下载...")
+
+    # 1. Primary fast path: OS-native curl with IPv4 (-4) + HTTP/2 + browser video headers
+    #    Avoids Python urllib IPv6 stalls under TUN VPNs and Douyin HTTP/1.1 1MB throttling.
+    curl_bin = shutil.which("curl.exe" if sys.platform == "win32" else "curl") or shutil.which("curl")
+    if curl_bin:
+        cmd = [
+            curl_bin,
+            "-4",
+            "-fsSL",
+            "-k",
+            "--retry", "2",
+            "--retry-delay", "1",
+            "--connect-timeout", "8",
+            "--speed-time", "10",
+            "--speed-limit", "8192",
+            "--max-time", "45",
+            "-A", _DESKTOP_UA,
+            "-H", "Accept: */*",
+            "-H", "Accept-Encoding: identity",
+            "-H", "Sec-Fetch-Dest: video",
+            "-H", "Sec-Fetch-Mode: no-cors",
+        ]
+        if referer:
+            cmd.extend(["-e", referer])
+        if origin:
+            cmd.extend(["-H", f"Origin: {origin}"])
+        cmd.extend(["-o", str(dest_path), stream_url])
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **get_subprocess_kwargs())
+            t_start = time.time()
+            while proc.poll() is None:
+                if time.time() - t_start > 50:
+                    proc.kill()
+                    raise TimeoutError("curl download timeout")
+                if dest_path.exists():
+                    try:
+                        dl_b = dest_path.stat().st_size
+                        dl_mb = dl_b / (1024 * 1024)
+                        pct = min(94, 42 + int(dl_mb * 9))
+                        set_download_progress(
+                            task_id,
+                            pct,
+                            f"正在高速下载视频... {dl_mb:.1f} MB",
+                            dl_b,
+                            0,
+                        )
+                    except Exception:
+                        pass
+                time.sleep(0.25)
+            if proc.returncode == 0 and dest_path.exists():
+                total_bytes = dest_path.stat().st_size
+                if total_bytes >= 10000 and not _looks_like_html_file(dest_path):
+                    set_download_progress(task_id, 98, "正在校验并保存视频文件...", total_bytes, total_bytes)
+                    return total_bytes
+                dest_path.unlink(missing_ok=True)
+        except Exception as curl_err:
+            logger.warning(f"Fast curl HTTP/2 download failed ({curl_err}), falling back to urllib...")
+            dest_path.unlink(missing_ok=True)
+
+    # 2. Fallback: urllib with Content-Length verification + Range auto-resume
+    set_download_progress(task_id, 50, "正在切换备用通道下载视频...")
     req = urllib.request.Request(stream_url, headers=headers)
     total_bytes = 0
+    content_len = 0
     try:
         with urllib.request.urlopen(req, timeout=30, context=_SSL_CTX) as resp:
             content_len = int(resp.headers.get("Content-Length") or 0)
             with open(dest_path, "wb") as f:
                 while True:
-                    chunk = resp.read(65536)
+                    chunk = resp.read(262144)
                     if not chunk:
                         break
                     f.write(chunk)
@@ -721,7 +795,7 @@ def _download_stream_to_file(stream_url: str, dest_path: Path, referer: str = ""
                     dl_mb = total_bytes / (1024 * 1024)
                     if content_len > 0:
                         tot_mb = content_len / (1024 * 1024)
-                        pct = 40 + int((total_bytes / content_len) * 56)
+                        pct = 50 + int((total_bytes / content_len) * 46)
                         set_download_progress(
                             task_id,
                             min(96, pct),
@@ -730,7 +804,7 @@ def _download_stream_to_file(stream_url: str, dest_path: Path, referer: str = ""
                             content_len
                         )
                     else:
-                        pct = min(94, 42 + int(dl_mb * 3))
+                        pct = min(94, 52 + int(dl_mb * 3))
                         set_download_progress(
                             task_id,
                             pct,
@@ -738,15 +812,28 @@ def _download_stream_to_file(stream_url: str, dest_path: Path, referer: str = ""
                             total_bytes,
                             0
                         )
+
+        resume_attempts = 0
+        while content_len > 0 and total_bytes < content_len and resume_attempts < 6:
+            resume_attempts += 1
+            r_headers = dict(headers)
+            r_headers["Range"] = f"bytes={total_bytes}-{content_len - 1}"
+            r_req = urllib.request.Request(stream_url, headers=r_headers)
+            before_bytes = total_bytes
+            with urllib.request.urlopen(r_req, timeout=30, context=_SSL_CTX) as r_resp:
+                if getattr(r_resp, "status", 200) != 206:
+                    break
+                with open(dest_path, "ab") as f:
+                    while True:
+                        chunk = r_resp.read(262144)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        total_bytes += len(chunk)
+            if total_bytes <= before_bytes:
+                break
     except Exception as dl_err:
-        logger.warning(f"urllib stream download failed ({dl_err}), falling back to curl...")
-        set_download_progress(task_id, 55, "正在通过备用通道高速下载视频...")
-        curl_bin = shutil.which("curl") or "curl"
-        cmd = [curl_bin, "-sL", "-k", "--max-time", "60", "-A", _DESKTOP_UA]
-        if referer:
-            cmd.extend(["-e", referer])
-        cmd.extend(["-o", str(dest_path), stream_url])
-        subprocess.run(cmd, timeout=65, **get_subprocess_kwargs())
+        logger.warning(f"urllib fallback download failed ({dl_err})")
         total_bytes = dest_path.stat().st_size if dest_path.exists() else 0
 
     set_download_progress(task_id, 98, "正在校验并保存视频文件...", total_bytes, total_bytes)

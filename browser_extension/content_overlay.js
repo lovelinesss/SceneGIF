@@ -277,7 +277,13 @@
       }
       if (typeof pa === 'object') {
         const list = pa.urlList || pa.url_list;
-        if (Array.isArray(list) && list[0] && normUrl(list[0])) return normUrl(list[0]);
+        if (Array.isArray(list) && list.length > 0) {
+          const valid = list.map(normUrl).filter(Boolean);
+          const preferred = valid.find(u => /douyinvod\.com/i.test(u) && !/-ov\./i.test(u))
+            || valid.find(u => !/-ov\.zjcdn\.com/i.test(u))
+            || valid[0];
+          if (preferred) return preferred;
+        }
       }
     }
     for (const k of ['masterUrl', 'videoUrl', 'video_url', 'playUrl', 'play_url', 'materialUrl', 'src']) {
@@ -620,43 +626,51 @@
     ensureStyle();
     if (!syncOverlayVisibility()) return 0;
     const host = (window.location.hostname || '').toLowerCase();
+    const vh = window.innerHeight || 900;
     const maxCardW = window.innerWidth * 0.68;
-    const maxCardH = window.innerHeight * 0.85;
+    const maxCardH = vh * 0.85;
+    // Only scan cards near the active viewport so infinite-scroll feeds never hit a top-90 cap
+    const nearViewport = (r) => r.bottom >= -450 && r.top <= vh + 900;
 
     const xhsSections = host.includes('xiaohongshu.com')
       ? Array.from(document.querySelectorAll('section.note-item')).filter(sec => {
           const r = sec.getBoundingClientRect();
-          return r.width >= 100 && r.height >= 100 && r.width <= maxCardW;
+          return nearViewport(r) && r.width >= 100 && r.height >= 100 && r.width <= maxCardW;
         })
       : [];
 
     const tkCards = host.includes('tiktok.com')
       ? Array.from(document.querySelectorAll('[data-e2e="explore-item"], [data-e2e="user-post-item"], [data-e2e="search_video-item"], [data-e2e="search_top-item"], [data-e2e="challenge-item"], [data-e2e="music-item"]')).filter(card => {
           const r = card.getBoundingClientRect();
-          return r.width >= 100 && r.height >= 100 && r.width <= maxCardW;
+          return nearViewport(r) && r.width >= 100 && r.height >= 100 && r.width <= maxCardW;
         })
       : [];
 
     const allVideos = Array.from(document.querySelectorAll('video')).filter(v => {
       const r = v.getBoundingClientRect();
-      return r.width >= 90 && r.height >= 90 && r.width <= maxCardW && r.height <= maxCardH;
+      return nearViewport(r) && r.width >= 90 && r.height >= 90 && r.width <= maxCardW && r.height <= maxCardH;
     });
     const largeImgs = Array.from(document.querySelectorAll('img')).filter(img => {
       const r = img.getBoundingClientRect();
-      return r.width >= 100 && r.height >= 100 && r.width <= maxCardW && r.height <= maxCardH;
+      return nearViewport(r) && r.width >= 100 && r.height >= 100 && r.width <= maxCardW && r.height <= maxCardH;
     });
 
     let count = 0;
     const boundKeys = new Set();
 
-    for (const el of [...tkCards.slice(0, 90), ...xhsSections.slice(0, 90), ...allVideos, ...largeImgs.slice(0, 90)]) {
+    for (const el of [...tkCards, ...xhsSections, ...allVideos, ...largeImgs]) {
       if (isAvatarElement(el, null)) continue;
       const cardHost = pickCardHost(el);
       if (!cardHost) continue;
       if (isAvatarElement(el, cardHost)) continue;
-      if (cardHost.getAttribute('data-scenegif-bound') === '1' || cardHost.querySelector('.__scenegif_card_bar__, .__scenegif_card_push_btn__')) {
+      const existingBar = cardHost.querySelector('.__scenegif_card_bar__, .__scenegif_card_push_btn__');
+      if (existingBar) {
         count++;
         continue;
+      }
+      // Clear stale attribute if framework re-render removed our injected bar
+      if (cardHost.getAttribute('data-scenegif-bound') === '1') {
+        cardHost.removeAttribute('data-scenegif-bound');
       }
       if (isLiveCard(el, cardHost, null)) continue;
       const isVid = el.tagName === 'VIDEO';
@@ -833,13 +847,19 @@
     }
     window.addEventListener('popstate', onRouteChange);
     window.addEventListener('hashchange', onRouteChange);
-    window.addEventListener('scroll', () => {
+    // Capture-phase scroll listener catches inner overflow-y scroll containers (Douyin/XHS/TikTok feeds)
+    const onAnyScroll = () => {
       if (!window.__SCENEGIF_OVERLAY_ACTIVE__) return;
       clearTimeout(scrollTimer);
-      scrollTimer = setTimeout(attachButtons, 280);
-    }, { passive: true });
+      scrollTimer = setTimeout(attachButtons, 180);
+    };
+    window.addEventListener('scroll', onAnyScroll, { passive: true });
+    document.addEventListener('scroll', onAnyScroll, { passive: true, capture: true });
+
+    let tickCount = 0;
     setInterval(() => {
       if (!window.__SCENEGIF_OVERLAY_ACTIVE__) return;
+      tickCount++;
       if (window.location.href !== lastHref) {
         lastHref = window.location.href;
         onRouteChange();
@@ -850,6 +870,9 @@
         }
       } else if (document.documentElement.classList.contains(HIDE_CLS)) {
         document.documentElement.classList.remove(HIDE_CLS);
+        attachButtons();
+      } else if (tickCount % 3 === 0) {
+        // Periodic ~1.35s viewport sweep guarantees buttons attach after lazy image load / virtual scroll
         attachButtons();
       }
     }, 450);
