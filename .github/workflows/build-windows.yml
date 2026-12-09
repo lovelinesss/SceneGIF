@@ -31,14 +31,9 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path bin | Out-Null
-          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile "ffmpeg.zip"
-          Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg_tmp" -Force
-          $ffBin = Get-ChildItem -Path "ffmpeg_tmp" -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
-          $fpBin = Get-ChildItem -Path "ffmpeg_tmp" -Recurse -Filter "ffprobe.exe" | Select-Object -First 1
-          Copy-Item $ffBin.FullName -Destination "bin/ffmpeg.exe" -Force
-          Copy-Item $fpBin.FullName -Destination "bin/ffprobe.exe" -Force
-          Remove-Item "ffmpeg.zip" -Force
-          Remove-Item "ffmpeg_tmp" -Recurse -Force
+          curl.exe -fL --retry 3 -o bin/ffmpeg.exe "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-win32-x64"
+          curl.exe -fL --retry 3 -o bin/ffprobe.exe "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffprobe-win32-x64"
+          Get-ChildItem bin
 
       - name: Build SceneGIF Windows Lite EXE
         shell: cmd
