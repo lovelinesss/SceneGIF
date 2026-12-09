@@ -6,7 +6,6 @@ rapidocr-onnxruntime>=1.2.0
 pypinyin>=0.50.0
 opencv-python>=4.5.0
 onnxruntime>=1.15.0
-onnxruntime-genai>=0.12.0
 shapely>=1.7.1
 pyclipper>=1.2.1
 Pillow>=9.0.0
