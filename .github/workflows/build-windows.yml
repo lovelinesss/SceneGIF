@@ -1,15 +1,18 @@
-name: Build Windows Lite Release (No Models)
+name: Build & Release SceneGIF Lite (Windows + macOS)
 
 on:
   workflow_dispatch:
   push:
     tags:
+      - 'v*'
       - 'win-lite-*'
+
+permissions:
+  contents: write
 
 jobs:
   build-windows-lite:
     runs-on: windows-latest
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -36,9 +39,8 @@ jobs:
           Copy-Item $fpBin.FullName -Destination "bin/ffprobe.exe" -Force
           Remove-Item "ffmpeg.zip" -Force
           Remove-Item "ffmpeg_tmp" -Recurse -Force
-          Get-ChildItem bin
 
-      - name: Build SceneGIF Lite (No-Model) EXE with PyInstaller
+      - name: Build SceneGIF Windows Lite EXE
         shell: cmd
         run: |
           python -m PyInstaller ^
@@ -95,15 +97,138 @@ jobs:
             --collect-all "onnxruntime" ^
             app.py
 
-      - name: Package Portable Windows Lite ZIP
+      - name: Package Windows Lite ZIP
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "dist/SceneGIF/models" | Out-Null
-          Compress-Archive -Path "dist/SceneGIF/*" -DestinationPath "dist/SceneGIF-Windows-x64-Lite-NoModels.zip" -Force
-          Get-Item "dist/SceneGIF-Windows-x64-Lite-NoModels.zip" | Select-Object Name, @{N='SizeMB';E={[math]::Round($_.Length/1MB,1)}}
+          Compress-Archive -Path "dist/SceneGIF/*" -DestinationPath "dist/SceneGIF-Windows-x64-Lite.zip" -Force
+          Get-Item "dist/SceneGIF-Windows-x64-Lite.zip" | Select-Object Name, @{N='SizeMB';E={[math]::Round($_.Length/1MB,1)}}
 
       - name: Upload Windows Lite Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SceneGIF-Windows-x64-Lite-NoModels
-          path: dist/SceneGIF-Windows-x64-Lite-NoModels.zip
+          name: SceneGIF-Windows-x64-Lite
+          path: dist/SceneGIF-Windows-x64-Lite.zip
+
+  build-macos-lite:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Download Static FFmpeg & FFprobe for macOS arm64
+        run: |
+          mkdir -p bin
+          curl -fL -o bin/ffmpeg "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-darwin-arm64"
+          curl -fL -o bin/ffprobe "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffprobe-darwin-arm64"
+          chmod +x bin/ffmpeg bin/ffprobe
+          ./bin/ffmpeg -version | head -n 2
+
+      - name: Build SceneGIF macOS Lite App
+        run: |
+          python -m PyInstaller \
+            --name "SceneGIF" \
+            --icon "SceneGIF.icns" \
+            --windowed \
+            --onedir \
+            --noconfirm \
+            --add-data "SceneGIF.icns:." \
+            --add-data "version.json:." \
+            --add-data "frontend:frontend" \
+            --add-data "browser_extension:browser_extension" \
+            --add-data "bin:bin" \
+            --hidden-import "webview" \
+            --hidden-import "bottle" \
+            --hidden-import "proxy_tools" \
+            --hidden-import "xlsxwriter" \
+            --hidden-import "numpy" \
+            --hidden-import "cv2" \
+            --hidden-import "PIL" \
+            --hidden-import "shapely" \
+            --hidden-import "pyclipper" \
+            --hidden-import "yaml" \
+            --hidden-import "server" \
+            --hidden-import "backend" \
+            --hidden-import "backend.job_manager" \
+            --hidden-import "backend.favorites_db" \
+            --hidden-import "backend.speech_recognition" \
+            --hidden-import "backend.subtitle_ocr" \
+            --hidden-import "backend.local_qwen35" \
+            --hidden-import "backend.text_referee" \
+            --hidden-import "backend.scene_detector" \
+            --hidden-import "backend.gif_exporter" \
+            --hidden-import "backend.excel_report" \
+            --hidden-import "backend.html_report" \
+            --hidden-import "backend.html_grid" \
+            --hidden-import "backend.video_info" \
+            --hidden-import "backend.visual_tagger" \
+            --hidden-import "backend.model_manager" \
+            --hidden-import "backend.url_downloader" \
+            --hidden-import "backend.updater" \
+            --hidden-import "backend.utils" \
+            --collect-all "webview" \
+            --collect-all "sherpa_onnx" \
+            --collect-all "soundfile" \
+            --collect-all "rapidocr_onnxruntime" \
+            --collect-all "pypinyin" \
+            --collect-all "onnxruntime" \
+            app.py
+
+      - name: Package macOS Lite ZIP
+        run: |
+          mkdir -p dist/SceneGIF_macOS_Lite
+          cp -R dist/SceneGIF.app dist/SceneGIF_macOS_Lite/SceneGIF.app
+          cp -R browser_extension dist/SceneGIF_macOS_Lite/browser_extension
+          ditto -c -k --sequesterRsrc --keepParent dist/SceneGIF_macOS_Lite dist/SceneGIF-macOS-arm64-Lite.zip
+          ls -lh dist/SceneGIF-macOS-arm64-Lite.zip
+
+      - name: Upload macOS Lite Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SceneGIF-macOS-arm64-Lite
+          path: dist/SceneGIF-macOS-arm64-Lite.zip
+
+  publish-release:
+    needs: [build-windows-lite, build-macos-lite]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all built ZIPs
+        uses: actions/download-artifact@v4
+        with:
+          path: release_assets
+          merge-multiple: true
+
+      - name: List Release Assets
+        run: ls -lh release_assets
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "SceneGIF ${{ github.ref_name }} (Windows + macOS 轻量无模型版)"
+          body: |
+            ## SceneGIF ${{ github.ref_name }} 轻量无模型版（Windows + macOS）
+
+            ### 本次核心更新
+            - **本地模型升级为 Qwen3.5-0.8B 原生多模态**：单模型平替原 Qwen3-0.6B + Chinese-CLIP，支持字幕纠错裁判与纯本地双维度打标
+            - **14 要素带货脚本标签体系**：严格按 01~14 要素（需求/人群/类型/特征/痛点/场景/品类PK/USP/权威背书/同框/超级效果/符号动作/实验/情绪）纯本地打标
+            - **内置国内源 AI 模型管理中心**：点击左下角版本号 →「AI 模型管理」，通过 `ModelScope / hf-mirror / gh-proxy` 国内高速源一键下载、升级或清理旧模型（支持断点续传）
+            - **浏览器插件 v1.0.16**：新增网页右上角实时推送进度条、修复抖音/小红书无限下滑按钮消失与上下文重载报错
+            - **无水印下载提速与断点续传**：优化抖音下载卡顿与 1MB 截断问题
+
+            ### 使用说明
+            - **Windows**：下载 `SceneGIF-Windows-x64-Lite.zip` 解压后运行 `SceneGIF.exe`
+            - **macOS (Apple Silicon)**：下载 `SceneGIF-macOS-arm64-Lite.zip` 解压后拖入「应用程序」（若提示安全拦截，右键打开或在终端执行 `xattr -cr /Applications/SceneGIF.app`）
+            - 首次打开后，点击左下角版本号 →「AI 模型管理」即可按需从国内源一键下载本地模型。
+          files: |
+            release_assets/*.zip

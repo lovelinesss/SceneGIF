@@ -48,165 +48,106 @@ _LEGACY_BUILTIN_PROMPTS = {
     "穿白大褂科研人员实验室显微镜烧杯或权威检测报告专利证书数据图表文字卡",
 }
 
-# Default Preset Tag Dictionary (combines Script/Marketing tags + Visual Shot tags)
+# Default Preset Tag Dictionary: Exact 01~14 Elements from ecommerce-14-elements SKILL.md
 DEFAULT_PRESET_TAGS: List[Dict[str, Any]] = [
-    # --- 视觉画面标签 (AI 视觉模型自动识别，支持正向多提示词 + 易混负向对比去偏) ---
+    # --- 外壳与脚本要素 (8个 · 文案维度) ---
     {
-        "tag": "👤 真人出镜",
+        "tag": "需求",
+        "category": "script",
+        "prompt": "01 需求：用户大白话需求（不用粉底也能白净出门/熬夜脸不黄不垮/以油养肤）",
+        "keywords": "以油养肤,以油养眼,养好状态,素颜出门,不用粉底,不黄不垮,年轻好几岁,稳超同龄人,比同龄人,变白,变嫩,好皮肤",
+        "builtin": True,
+    },
+    {
+        "tag": "人群",
+        "category": "script",
+        "prompt": "02 人群：精准圈定人群标签（年龄/肤质/生活方式/排比收网）",
+        "keywords": "25岁,30岁,30+,35岁,40岁,40+,50岁,干皮,油皮,混油,敏皮,敏感肌,熬夜党,宝妈,黄黑皮,懒得护肤,没时间护肤,没时间遮瑕,姐妹们,同龄人,小姑娘,这个年纪",
+        "builtin": True,
+    },
+    {
+        "tag": "痛点",
+        "category": "script",
+        "prompt": "05 痛点：扎心痛点金句或肌肤焦虑问题（暗沉蜡黄/衰老起皮/卡粉/凹陷下垂/踩坑）",
+        "keywords": "细纹,干纹,眼袋,黑眼圈,法令纹,松弛,垮脸,暗沉,蜡黄,卡粉,泛红,显老,衰老,断崖式,皱纹,凹陷,泪沟,干巴,裂口,生疼,紧绷,油腻,糊一脸,吃不进去,吸收不了,油膜感,踩坑,踩了太多坑,假油,拔干,起皮,纹纹路路,下垂,疙疙瘩瘩,瞎折腾,不会保养,疲惫",
+        "builtin": True,
+    },
+    {
+        "tag": "场景",
+        "category": "script",
+        "prompt": "06 场景：具体生活使用切片（冰箱冰敷/梳妆台/早八出门/暖气房/化妆间后台）",
+        "keywords": "冰箱,冰敷,梳妆台,早八,上班,出门前,睡前,躺在床上,午觉,晚上,早上,洗完脸,暖气房,空调房,秋冬,换季,化妆间,后台,旅行,出差",
+        "builtin": True,
+    },
+    {
+        "tag": "品类PK",
+        "category": "script",
+        "prompt": "07 品类PK：跨代淘汰/跨品类替代/同品类划清界限/越级对标奢牌",
+        "keywords": "不要再买,别再买,不要用眼霜,不用眼霜,眼霜留给,不能天天敷,但油敷,不是普通,可不是普通,不一样,不如一滴油,不用粉底,不用遮瑕,代替,替代,淘汰,换掉,比面霜,比水乳,奢牌,大牌平替,不流行,还在用",
+        "builtin": True,
+    },
+    {
+        "tag": "USP",
+        "category": "script",
+        "prompt": "08 USP：硬核成分科技 + 傻瓜化极简用法 + 算账式价格机制",
+        "keywords": "成分,添加了,含有,内含,內含,植物油,雪松,山参,皂苷,PDRN,玻色因,胶原,胜肽,烟酰胺,角鲨烷,亲油不亲水,水感,好吸收,吸收快,不闷痘,不粘腻,一抹清爽,温润,柔和,冰感,冰冰凉凉,滚珠,360度,不用调,不用配,不用复杂手法,操作简单,简单顺手,直接涂,早上一泵,晚上两泵,一泵,两滴,三效合一,多效合一,新升级,买一送,送正装,拍1发,拍一发,到手,两位数,只要,一片才,半价,周年庆,双十一,618,宠粉,福利,立减,优惠,机制,赶紧冲,够用好久",
+        "builtin": True,
+    },
+    {
+        "tag": "权威背书",
+        "category": "script",
+        "prompt": "09 权威背书：大品牌信赖、明星同款/代言人、特证专利与权威检测报告",
+        "keywords": "大品牌,值得信赖,官方旗舰店,明星,演员,推荐的,代言人,娱乐圈,同款,专利,特证,检测报告,实验室,临床,科研,博士,皮肤科,医生,国货大牌,回购率",
+        "builtin": True,
+    },
+    {
+        "tag": "情绪",
+        "category": "script",
+        "prompt": "14 情绪：反向凡尔赛、假缺点真反转、马后炮骂醒、年龄反差等强情绪钩子",
+        "keywords": "除了贵,挑不出缺点,太白了,没人能拒绝,我就说,偏不听,后悔,真香,爱惨了,离谱,绝了,听我的,别怪我,居然,没想到,竟然,终于,千万别",
+        "builtin": True,
+    },
+    # --- 视觉与包装要素 (6个 · 画面维度) ---
+    {
+        "tag": "同框",
         "category": "visual",
-        "prompt": "女性面部近景对着镜头说话自拍 | 美妆博主看着镜头讲解口播半身人像",
-        "prompts": [
-            "女性面部近景对着镜头说话自拍",
-            "美妆博主看着镜头讲解口播半身人像",
-            "女人张嘴说话表情自然面对镜头特写",
-            "女人微笑看镜头没有拿产品的自拍",
-            "三维卡通人物正面人像面对镜头",
-        ],
-        "neg_prompts": [
-            "双手贴脸涂抹面霜按压护肤",
-            "手持刮痧板按摩眼周",
-            "手里拿着护肤品瓶子",
-        ],
-        "neg_weight": 0.16,
+        "prompt": "10 同框：贵妇梳妆台大牌同框、明星切片/人形立牌同框、专业化妆师后台造型或名媛道具同框",
+        "keywords": "梳妆台,大牌同框,化妆师,立牌,代言人",
+        "builtin": True,
+    },
+    {
+        "tag": "超级效果",
+        "category": "visual",
+        "prompt": "11 超级效果：素颜水光紧致脸蛋近景展示（反光苹果肌/眼周饱满）或左右上下前后对比图",
+        "keywords": "左右对比,分屏对比,使用前后,水光肌,剥壳鸡蛋,紧致,提亮,透亮,淡纹,抗皱,饱满,弹嫩,回弹,看我现在的脸",
+        "builtin": True,
+    },
+    {
+        "tag": "符号动作",
+        "category": "visual",
+        "prompt": "12 符号动作：滴管上脸涂抹、刮痧板提拉按摩、滚珠打圈、冰箱拿面膜、扇形铺开晒量或砸桌开箱",
+        "keywords": "涂抹,推开,搓热,按压上脸,刮痧,按摩板,滚珠,冰敷,铺开,开箱,撕开",
+        "builtin": True,
+    },
+    {
+        "tag": "实验",
+        "category": "visual",
+        "prompt": "13 实验：一好vs一坏同台对比实测（碎纸屑测粘腻/吸油纸/橘子皮/清水乳化/碘伏/水分仪检测）",
+        "keywords": "实验,实测,测试,乳化,碎纸屑,橘子皮,吸油纸,碘伏,试纸,水分仪",
+        "builtin": True,
+    },
+    {
+        "tag": "特征",
+        "category": "visual",
+        "prompt": "04 特征：高价红圈截图、满屏金币/礼花特效、梗图打断、大字报花字或产品礼盒堆头展示",
+        "keywords": "礼盒,套装,堆头,截图,金币,礼花,花字",
+        "builtin": True,
+    },
+    {
+        "tag": "类型",
+        "category": "visual",
+        "prompt": "03 类型：真人口播讲解、达人居家实测、多人剧情或手持产品展示镜头",
         "keywords": "",
-        "builtin": True,
-    },
-    {
-        "tag": "🧴 产品特写",
-        "category": "visual",
-        "prompt": "桌面上摆放着护肤品瓶子和礼盒套装 | 护肤品纸盒套装和精华瓶整齐摆放在桌面",
-        "prompts": [
-            "桌面上摆放着护肤品瓶子和礼盒套装",
-            "打开的护肤品礼盒里面装满瓶罐静物",
-            "桌面上多瓶护肤品和包装盒陈列特写",
-            "护肤品纸盒套装和精华瓶整齐摆放在桌面",
-        ],
-        "neg_prompts": [
-            "女生自拍人像",
-            "手拿着瓶子对着镜头",
-        ],
-        "neg_weight": 0.15,
-        "keywords": "",
-        "builtin": True,
-    },
-    {
-        "tag": "🤲 手持展示",
-        "category": "visual",
-        "prompt": "一只手拿着未开封的护肤品玻璃瓶对着镜头展示 | 双手举着两瓶或多瓶透明精华油瓶子展示",
-        "prompts": [
-            "一只手拿着未开封的护肤品玻璃瓶对着镜头展示",
-            "双手举着两瓶或多瓶透明精华油瓶子展示",
-            "手里拿着护肤品包装盒或成排面膜袋展示给镜头",
-            "女生手里拿着化妆品小瓶放在脸旁边展示",
-            "手指捏着瓶盖或握着护肤品瓶身近景展示",
-        ],
-        "neg_prompts": [
-            "拔出玻璃滴管滴落油滴",
-            "瓶口倾倒流动透明液体",
-            "手指在手臂皮肤上涂抹擦拭",
-        ],
-        "neg_weight": 0.22,
-        "keywords": "开箱,拆箱,拿在手里",
-        "builtin": True,
-    },
-    {
-        "tag": "💧 效果质地",
-        "category": "visual",
-        "prompt": "拔出来的玻璃滴管悬空往外滴出油滴特写 | 瓶口倾斜倒出透明流动液体精华水到掌心",
-        "prompts": [
-            "拔出来的玻璃滴管悬空往外滴出油滴特写",
-            "瓶口倾斜倒出透明流动液体精华水到掌心",
-            "手背或瓶口滴落流动的金黄色精油水珠微距",
-            "玻璃烧杯水里漂浮着金黄色油珠质地实验",
-            "瓶身表面布满流动透明水珠水花微距特写",
-        ],
-        "neg_prompts": [
-            "双手举着未开封的整瓶化妆品展示",
-            "蓝色三维护盾分子科普动画",
-        ],
-        "neg_weight": 0.20,
-        "keywords": "滴管,流动性,油包水,乳化,水润质地,滴两滴",
-        "builtin": True,
-    },
-    {
-        "tag": "✨ 涂抹试用",
-        "category": "visual",
-        "prompt": "往脸颊皮肤上涂抹乳液面霜或用刷子刷精华 | 女生双手手掌紧贴双颊按压按摩水光脸部",
-        "prompts": [
-            "往脸颊皮肤上涂抹乳液面霜或用刷子刷精华",
-            "女生双手手掌紧贴双颊按压按摩水光脸部",
-            "拿着刮痧板或美容仪贴脸眼周提拉按摩",
-            "手指在手臂或手背皮肤上抹开涂匀护肤品",
-            "滴管紧贴脸颊正在往脸上滴油涂抹护肤",
-        ],
-        "neg_prompts": [
-            "女人张嘴说话对着镜头口播自拍",
-            "手里拿着护肤品瓶子展示给镜头",
-            "手里拿着成排面膜包装袋展示",
-        ],
-        "neg_weight": 0.30,
-        "keywords": "涂抹,推开,搓热,按压上脸,刮痧,涂擦,涂在",
-        "builtin": True,
-    },
-    {
-        "tag": "⚖️ 前后对比",
-        "category": "visual",
-        "prompt": "画面左右分屏两张人脸照片拼接对比效果 | 上下分屏两张脸部皮肤变化对比拼图",
-        "prompts": [
-            "画面左右分屏两张人脸照片拼接对比效果",
-            "上下分屏两张脸部皮肤变化对比拼图",
-            "使用前和使用后左右对比框照片",
-        ],
-        "keywords": "左右对比,分屏对比,使用前后",
-        "builtin": True,
-    },
-    {
-        "tag": "🔬 科研/背书",
-        "category": "visual",
-        "prompt": "皮肤表皮细胞结构三维科普动画图 | 实验室科研人员与检测报告数据图表",
-        "prompts": [
-            "皮肤表皮细胞结构三维科普动画图",
-            "蓝色分子球防护盾牌科技感原理动画",
-            "穿白大褂的医生或科研人员在实验室",
-            "纸质检测报告单或专利证书数据图表",
-        ],
-        "keywords": "专利证书,检测报告,实验室,显微镜,临床数据",
-        "builtin": True,
-    },
-    # --- 爆款文案/脚本结构标签 (规则词典 + 正则模式 + 本地 Qwen3-0.6B 语义兜底) ---
-    {
-        "tag": "🪝 黄金钩子",
-        "category": "script",
-        "prompt": "视频开头极具视觉冲击力引人好奇的动作或展示一堆空瓶包装袋",
-        "keywords": "不要,别再,千万别,终于,没想到,揭秘,告诉你,为什么,竟然,用空,空瓶,第几次,停一下,听我说,你知道吗,原来,太懂,踩了太多坑,不流行,还在用",
-        "builtin": True,
-    },
-    {
-        "tag": "💥 痛点共鸣",
-        "category": "script",
-        "prompt": "焦急困扰表情展示脸部眼周干纹细纹黑眼圈眼袋松弛暗沉肌肤问题",
-        "keywords": "细纹,干纹,眼袋,黑眼圈,法令纹,松弛,垮脸,暗沉,卡粉,敏感,泛红,显老,衰老,断崖式,熬夜,皱纹,凹陷,泪沟,疲惫,干巴,裂口,生疼,紧绷,油腻,油油腻腻,糊一脸,吃不进去,吸收不了,油膜感,踩坑,假油,拔干,起皮,舍不得买,没时间护肤,懒得护肤",
-        "builtin": True,
-    },
-    {
-        "tag": "🌟 效果展示",
-        "category": "script",
-        "prompt": "自信微笑展示水光紧致白皙细腻好皮肤状态",
-        "keywords": "紧致,嘭弹,水光,细腻,提亮,淡纹,抗皱,淡化,改善,平滑,饱满,弹嫩,透亮,回春,回弹,下颌线,一抹清爽,好吸收,吸收进去,稳超同龄人,养好状态,润和嫩,多效合一,一瓶代替,皮肤好,不粘腻",
-        "builtin": True,
-    },
-    {
-        "tag": "🛒 促单转化",
-        "category": "script",
-        "prompt": "双手展示多个产品组合套装买赠福利促销贴纸送字标签",
-        "keywords": "划算,福利,买一送,正装,送正装,到手,大促,双十一,618,送你,试用装,拍2单,拍两单,立减,优惠,链接,同款链接,拍同款,下单,囤货,赠送,活动,半价,便宜,羊毛,机制,库存不多,赶紧,快去冲,试试这个,去试试",
-        "builtin": True,
-    },
-    {
-        "tag": "🎭 趣味情节",
-        "category": "script",
-        "prompt": "生活化场景多人互动搞笑情景剧夸张演绎",
-        "keywords": "闺蜜,老公,同事,朋友,居然,哈哈,演我",
         "builtin": True,
     },
 ]
@@ -230,47 +171,21 @@ def _find_clip_model_dir() -> Optional[Path]:
     return None
 
 
-_BUILTIN_TAG_SCHEMA_VERSION = 4
+_BUILTIN_TAG_SCHEMA_VERSION = 8
 
 
 def _sync_legacy_builtin_tags(saved: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], bool]:
-    """Upgrade untouched legacy builtin tag prompts/keywords once while preserving user edits."""
-    defaults_by_tag = {item["tag"]: item for item in DEFAULT_PRESET_TAGS}
-    changed = False
+    """Migrate legacy preset tags cleanly to the exact 14-element dictionary while preserving non-builtin custom tags."""
+    has_v5 = any(int(item.get("schema_v") or 1) >= _BUILTIN_TAG_SCHEMA_VERSION for item in saved)
+    if has_v5:
+        return saved, False
+    # Replace all legacy builtin tags with the clean 14-element set
+    migrated = [dict(item, schema_v=_BUILTIN_TAG_SCHEMA_VERSION) for item in DEFAULT_PRESET_TAGS]
+    existing_names = {item["tag"] for item in migrated}
     for item in saved:
-        if item.get("tag") == "💧 滴管/质地":
-            item["tag"] = "💧 效果质地"
-            changed = True
-        if not item.get("builtin", True):
-            continue
-        default_item = defaults_by_tag.get(item.get("tag"))
-        if not default_item:
-            continue
-        if int(item.get("schema_v") or 1) >= _BUILTIN_TAG_SCHEMA_VERSION:
-            continue
-        saved_prompt = (item.get("prompt") or "").strip()
-        is_legacy_or_default = (
-            not saved_prompt
-            or saved_prompt in _LEGACY_BUILTIN_PROMPTS
-            or saved_prompt == (default_item.get("prompt") or "").strip()
-            or " | " in saved_prompt
-        )
-        if is_legacy_or_default:
-            item["prompt"] = default_item["prompt"]
-            item["keywords"] = default_item.get("keywords", "")
-            if "prompts" in default_item:
-                item["prompts"] = list(default_item["prompts"])
-            if "neg_prompts" in default_item:
-                item["neg_prompts"] = list(default_item["neg_prompts"])
-                item["neg_weight"] = float(default_item.get("neg_weight", 0.0))
-            else:
-                item.pop("neg_prompts", None)
-                item.pop("neg_weight", None)
-        elif default_item.get("category") == "visual" and not item.get("prompts"):
-            item["prompts"] = list(default_item.get("prompts", []))
-        item["schema_v"] = _BUILTIN_TAG_SCHEMA_VERSION
-        changed = True
-    return saved, changed
+        if not item.get("builtin", True) and item.get("tag") not in existing_names:
+            migrated.append(item)
+    return migrated, True
 
 
 def get_tag_dictionary() -> List[Dict[str, Any]]:
@@ -647,9 +562,13 @@ class _ClipEngine:
 
 
 _SCRIPT_REGEX_RULES: Tuple[Tuple[str, re.Pattern], ...] = (
-    ("🛒 促单转化", re.compile(r"拍[0-9一二两三四五]+单|到手[0-9一二两三四五]+|送你?[0-9一二两三四五]+|买.{0,3}送|免费试用装|库存不多|赶紧.{0,2}冲")),
-    ("💥 痛点共鸣", re.compile(r"怕.{0,4}老|断崖式.{0,2}老|贵到.{0,4}舍不得|没时间护肤|懒得护肤|分泌.{0,4}变少|踩.{0,2}太多坑")),
-    ("🌟 效果展示", re.compile(r"多效合一|一瓶.{0,3}代替|一抹清爽|特别好吸收|稳超同龄人|润和嫩|饱满弹嫩")),
+    ("品类PK", re.compile(r"不要再买|别再买|不要用眼霜|不用眼霜|眼霜留给|不能天天敷|但油敷|不是普通|不如一滴油|不用粉底|不用遮瑕|和普通.{0,6}不一样")),
+    ("USP", re.compile(r"拍[0-9一二两三四五]+单|拍[0-9一]发[0-9一二三四五六七八九十]+|到手[0-9一二两三四五]+|只要\s*[0-9]+|送你?[0-9一二两三四五]+|买.{0,3}送|两位数|一片才|折下来|赶紧.{0,2}冲|添加了|含有|[内內]含|进口植物油|360度|冰感滚珠|冰冰凉凉|不用复杂手法|操作简单|简单顺手|亲油不亲水|早上一泵|晚上两泵|不用调|不用配|三效合一|多效合一|一抹清爽|吸收快")),
+    ("权威背书", re.compile(r"大品牌|值得信赖|明星|演员.{0,6}推荐|代言人|娱乐圈|检测报告|专利|特证")),
+    ("痛点", re.compile(r"怕.{0,4}老|断崖式.{0,2}老|很显老|分泌.{0,4}变少|踩.{0,2}太多坑|瞎折腾|不会保养|起皮|暗沉|垮脸|松弛|凹陷|下垂")),
+    ("情绪", re.compile(r"今年[3456]\d|除了贵|挑不出.{0,3}缺点|我就说.{0,6}偏不听|没人能拒绝|爱惨了|最勾魂")),
+    ("人群", re.compile(r"[2345][05]岁|40\+|30\+|这个年纪|懒得护肤|没时间.{0,3}的用它|干皮|油皮|敏皮|熬夜党|宝妈")),
+    ("需求", re.compile(r"同龄人|年轻好几岁|想要素颜|以油养肤|以油养眼|养好状态")),
 )
 
 
@@ -660,10 +579,9 @@ def predict_script_tag_from_text(
     total_scenes: int = 10
 ) -> Optional[str]:
     """
-    Hybrid 3-tier script tagger (zero extra models):
-      1. High-precision regex + keyword dictionary match.
-      2. Local Qwen3-0.6B single-step semantic fallback for implicit phrasing.
-      3. Conservative opening-hook positional fallback only on S01 / question S02.
+    Hybrid 14-element script tagger (100% local Qwen3.5-0.8B):
+      1. High-precision regex + 14-element keyword dictionary match.
+      2. Local Qwen3.5-0.8B single-step semantic classification across all 8 script elements.
     """
     combined = f"{golden_quote or ''} {text or ''}".strip()
     if not combined:
@@ -673,7 +591,7 @@ def predict_script_tag_from_text(
     script_tags = [t for t in all_tags if t.get("category") == "script"]
     available_script_names = {t.get("tag") for t in script_tags}
 
-    # Tier 1: Weighted keyword + regex scoring
+    # Tier 1: Weighted keyword + regex scoring (最小内核 & 品类PK get slight priority on ties)
     best_tag = None
     best_score = 0
     for item in script_tags:
@@ -690,63 +608,83 @@ def predict_script_tag_from_text(
     if best_tag:
         return best_tag
 
-    # Tier 2: Local Qwen3-0.6B single-step semantic fallback for implicit ad copy
-    if len(combined) >= 6:
+    # Tier 2: Local Qwen3.5-0.8B single-step semantic classification
+    if len(combined) >= 5:
         try:
             from .text_referee import classify_script_tag_semantic
-            sem_tag = classify_script_tag_semantic(combined, min_prob=0.45)
+            sem_tag = classify_script_tag_semantic(combined, min_prob=0.38)
             if sem_tag and (not available_script_names or sem_tag in available_script_names):
                 return sem_tag
         except Exception:
             pass
 
-    # Tier 3: Conservative positional hook only on opening lines when no specific rule/semantic hit
-    if scene_index == 1 or (scene_index == 2 and any(p in combined for p in ("？", "?", "！", "!"))):
-        return "🪝 黄金钩子"
     return None
 
 
-_OFFER_HOLD_RE = re.compile(r"双十一|大促|618|到手[0-9一二两三四五]+|送你?[0-9一二两三四五]+|买正装|试用装|油敷面膜|礼盒|拍[0-9一二两三四五]+单")
+_OFFER_HOLD_RE = re.compile(r"双十一|大促|618|周年庆|到手[0-9一二两三四五]+|送你?[0-9一二两三四五]+|买正装|试用装|礼盒|拍[0-9一二两三四五]+单")
+
+
+_SUPER_EFFECT_TEXT_RE = re.compile(
+    r"水光|紧致|透亮|提亮|细腻|饱满|弹嫩|回弹|淡纹|抗皱|素颜|对比|看我现在的脸|鸡蛋|白净|平滑|变嫩|年轻好几岁"
+)
+_EXPERIMENT_TEXT_RE = re.compile(
+    r"实验|实测|测试|乳化|碎纸屑|橘子皮|吸油纸|碘伏|试纸|水分仪|粘腻度|抗氧化"
+)
 
 
 def _resolve_visual_tag_with_text(
     preds: List[Tuple[str, float]],
     combined_text: str,
 ) -> Optional[str]:
-    """
-    Use spoken text cues as a cautious visual-context calibrator:
-    - Prevent bundle/offer showcase lines (e.g. '双十一大促', '到手2瓶', '送你4瓶') from slipping into
-      '💧 效果质地' or '⚖️ 前后对比' when '🤲 手持展示' or '🧴 产品特写' has solid visual support.
-    - Break close action-vs-portrait ties when spoken text explicitly describes applying/massaging.
-    """
-    visual_tag = preds[0][0] if preds else None
-    visual_prob = preds[0][1] if preds else 0.0
-    if not combined_text or not preds:
+    """Calibrate visual element tag with explicit spoken visual cues and high-bar gating for rare visual elements."""
+    if not preds:
+        return None
+    visual_tag = preds[0][0]
+    visual_prob = preds[0][1]
+    prob_map = {tag: prob for tag, prob in preds}
+    sanitized_text = (combined_text or "").replace("不加一滴水", "").replace("一滴水都", "")
+
+    # High-bar gate for 超级效果
+    if visual_tag == "超级效果":
+        has_effect_cue = bool(_SUPER_EFFECT_TEXT_RE.search(sanitized_text))
+        is_pain_line = bool(re.search(r"显老|细纹|干纹|暗沉|起皮|不会保养|垮脸|凹陷|眼霜", sanitized_text))
+        if is_pain_line or (not has_effect_cue and visual_prob < 0.72):
+            for alt_tag, alt_prob in preds[1:]:
+                if alt_tag not in ("超级效果", "实验") and alt_prob >= 0.08:
+                    visual_tag = alt_tag
+                    visual_prob = alt_prob
+                    break
+
+    # High-bar gate for 实验: only true A-vs-B comparison tests (not ordinary oil-pouring/ingredient visuals)
+    if visual_tag == "实验":
+        has_exp_cue = bool(_EXPERIMENT_TEXT_RE.search(sanitized_text))
+        if not has_exp_cue and visual_prob < 0.72:
+            for alt_tag, alt_prob in preds[1:]:
+                if alt_tag not in ("实验", "超级效果") and alt_prob >= 0.08:
+                    visual_tag = alt_tag
+                    visual_prob = alt_prob
+                    break
+
+    if not sanitized_text:
         return visual_tag
 
-    prob_map = {tag: prob for tag, prob in preds}
-    sanitized_text = combined_text.replace("不加一滴水", "").replace("一滴水都", "")
+    # Offer/bundle guard: hands holding closed bottles/boxes should prefer 特征 over 实验
+    if visual_tag == "实验" and _OFFER_HOLD_RE.search(sanitized_text):
+        if prob_map.get("特征", 0.0) >= 0.12:
+            return "特征"
 
-    # Offer/bundle guard: hands holding closed bottles/boxes/masks should prefer 手持/产品 over 质地/对比
-    if visual_tag in ("💧 效果质地", "⚖️ 前后对比") and _OFFER_HOLD_RE.search(sanitized_text):
-        alt_hold = prob_map.get("🤲 手持展示", 0.0)
-        alt_prod = prob_map.get("🧴 产品特写", 0.0)
-        if max(alt_hold, alt_prod) >= 0.12:
-            return "🤲 手持展示" if alt_hold >= alt_prod else "🧴 产品特写"
-
-    # Unambiguous visual-artifact / explicit demonstration words
     strong_visual_cues = (
-        ("⚖️ 前后对比", ("左右对比", "分屏对比", "使用前后"), 0.0),
-        ("🔬 科研/背书", ("检测报告", "专利证书", "显微镜"), 0.0),
-        ("💧 效果质地", ("玻璃滴管", "滴管"), 0.08),
-        ("✨ 涂抹试用", ("涂抹", "按压上脸", "搓热", "刮痧", "按摩板", "推开"), 0.15),
+        ("同框", ("@明星", "明星", "演员", "梳妆台", "代言人", "大牌同框"), 0.0),
+        ("实验", ("实验", "实测", "测试", "乳化", "碎纸屑", "橘子皮", "吸油纸", "碘伏", "水分仪"), 0.05),
+        ("符号动作", ("涂抹", "按压上脸", "搓热", "刮痧", "按摩板", "滚珠", "推开", "冰冰凉凉", "不用复杂手法", "上眼感受", "按摩", "spa"), 0.04),
+        ("超级效果", ("左右对比", "分屏对比", "使用前后", "看我现在的脸", "透亮了不少", "细腻肌肤", "提亮紧致"), 0.05),
     )
-    for target_tag, cues, min_clip_support in strong_visual_cues:
+    for target_tag, cues, min_support in strong_visual_cues:
         if any(c in sanitized_text for c in cues):
             target_prob = prob_map.get(target_tag, 0.0)
             if visual_tag == target_tag:
                 return visual_tag
-            if visual_prob < 0.78 and target_prob >= min_clip_support:
+            if visual_prob < 0.78 and target_prob >= min_support:
                 return target_tag
 
     return visual_tag
@@ -758,13 +696,12 @@ def _strip_leading_emoji(tag: str) -> str:
 
 
 _QWEN35_BUILTIN_VISUAL_DESCRIPTIONS: Dict[str, str] = {
-    "🤲 手持展示": "手拿着完整产品瓶子或包装盒对镜头展示（画面里没有人物正脸）",
-    "🧴 产品特写": "桌面摆放产品瓶子或礼盒静物特写（没有手也没有人脸）",
-    "💧 效果质地": "滴管滴出液体、膏体流动性或手背质地微距展示（无完整瓶身）",
-    "✨ 涂抹试用": "真人出镜并用手指、滴管或按摩板在脸上涂抹按压护肤",
-    "👤 真人出镜": "真人面对镜头纯口播或自拍展示脸部（未拿瓶子也未涂抹）",
-    "⚖️ 前后对比": "左右或上下分屏展示使用前后效果对比图",
-    "🔬 科研/背书": "实验室、显微镜、科研人员、专利证书或检测报告数据图",
+    "符号动作": "人拿着眼油滚珠/滴管/刮痧板正在往眼周或脸上滚动涂抹按摩，或手在指尖滚动滚珠头、拉开冰箱拿产品",
+    "实验": "一好一坏同台对比实测实验（如碎纸屑测粘腻度、吸油纸测油腻、烧杯清水乳化对比、PH试纸或水分仪数值检测）",
+    "同框": "背景梳妆台/货架摆满多瓶金色大牌化妆品，或画面左上角有明星圆形画中画/@推荐标签/多人同框",
+    "特征": "特写手持产品瓶子/礼盒开箱、满屏产品堆头、倾倒油液质感特写、或商城价格红圈截图与证书花字特效",
+    "超级效果": "左右或上下分屏前后效果对比图，或纯局部水光反光皮肤微距（无手持瓶子、无皱眉）",
+    "类型": "人物面对镜头正常口播讲解或居家自拍（手里没拿产品涂抹，也不是前后对比图）",
 }
 
 
@@ -1093,10 +1030,13 @@ def tag_scenes_batch(
         if existing and not force:
             continue
         s_idx = int(sc.get("index") or (idx + 1))
+        raw_txt = (sc.get("text") or "").strip()
+        ocr_txt = (sc.get("ocr_subtitle") or "").strip()
+        merged_txt = raw_txt if (not ocr_txt or ocr_txt in raw_txt) else f"{raw_txt} {ocr_txt}".strip()
         pred_tags = predict_tags_for_scene(
             frame_path=sc.get("frame_path"),
             gif_path=sc.get("gif_path") or sc.get("webp_path"),
-            text=sc.get("text", ""),
+            text=merged_txt,
             golden_quote=sc.get("golden_quote", ""),
             scene_index=s_idx,
             total_scenes=total,

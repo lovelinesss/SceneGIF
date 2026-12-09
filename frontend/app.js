@@ -1889,18 +1889,20 @@ function renderMultipleTagChips(tagsStr) {
 }
 
 let currentPresetTags = [
-  { tag: '👤 真人出镜', category: 'visual', prompt: '女性面部近景对着镜头说话自拍 | 美妆博主看着镜头讲解口播半身人像', builtin: true },
-  { tag: '🧴 产品特写', category: 'visual', prompt: '桌面上摆放着护肤品瓶子和礼盒套装 | 化妆品瓶子和玻璃罐特写陈列', builtin: true },
-  { tag: '🤲 手持展示', category: 'visual', prompt: '手里举着一个护肤品瓶子对着镜头展示 | 女生手里拿着化妆品小瓶放在脸旁边展示', builtin: true },
-  { tag: '💧 效果质地', category: 'visual', prompt: '玻璃滴管吸取或滴出金黄色精华液 | 透明玻璃杯里装满黄色液体和悬浮油珠', builtin: true },
-  { tag: '✨ 涂抹试用', category: 'visual', prompt: '往皮肤上涂抹白色面霜乳液推开 | 拿着刮痧板或美容仪按摩眼周和脸部', builtin: true },
-  { tag: '⚖️ 前后对比', category: 'visual', prompt: '画面左右分屏两张照片拼接对比效果 | 上下分屏两张脸部对比图片', builtin: true },
-  { tag: '🔬 科研/背书', category: 'visual', prompt: '皮肤表皮细胞结构三维科普动画图 | 实验室科研人员与检测报告数据图表', builtin: true },
-  { tag: '🪝 黄金钩子', category: 'script', prompt: '视频开头极具视觉冲击力引人好奇的动作', builtin: true },
-  { tag: '💥 痛点共鸣', category: 'script', prompt: '焦急困扰表情展示脸部眼周干纹细纹黑眼圈眼袋问题', builtin: true },
-  { tag: '🌟 效果展示', category: 'script', prompt: '自信微笑展示水光紧致白皙细腻好皮肤状态', builtin: true },
-  { tag: '🛒 促单转化', category: 'script', prompt: '双手展示多个产品组合套装买赠福利促销', builtin: true },
-  { tag: '🎭 趣味情节', category: 'script', prompt: '生活化场景多人互动搞笑情景剧', builtin: true }
+  { tag: '需求', category: 'script', prompt: '01 需求：用户大白话需求', builtin: true },
+  { tag: '人群', category: 'script', prompt: '02 人群：精准圈定人群标签', builtin: true },
+  { tag: '痛点', category: 'script', prompt: '05 痛点：扎心痛点金句或肌肤焦虑', builtin: true },
+  { tag: '场景', category: 'script', prompt: '06 场景：具体生活使用切片', builtin: true },
+  { tag: '品类PK', category: 'script', prompt: '07 品类PK：跨代淘汰/跨品类替代/划清界限', builtin: true },
+  { tag: 'USP', category: 'script', prompt: '08 USP：硬核成分科技 + 傻瓜化用法 + 价格机制', builtin: true },
+  { tag: '权威背书', category: 'script', prompt: '09 权威背书：大品牌信赖、明星同款/代言人、特证报告', builtin: true },
+  { tag: '情绪', category: 'script', prompt: '14 情绪：反向凡尔赛、假缺点反转、马后炮骂醒', builtin: true },
+  { tag: '同框', category: 'visual', prompt: '10 同框：梳妆台大牌同框、明星同框或后台造型', builtin: true },
+  { tag: '超级效果', category: 'visual', prompt: '11 超级效果：素颜水光紧致脸蛋特写或前后对比', builtin: true },
+  { tag: '符号动作', category: 'visual', prompt: '12 符号动作：滴管上脸、刮痧板提拉、滚珠打圈、扇形铺开', builtin: true },
+  { tag: '实验', category: 'visual', prompt: '13 实验：滴管滴油珠、流动质地微距或乳化对比实验', builtin: true },
+  { tag: '特征', category: 'visual', prompt: '04 特征：高价红圈截图、金币特效、梗图或礼盒堆头', builtin: true },
+  { tag: '类型', category: 'visual', prompt: '03 类型：真人口播讲解、达人居家实测或多人剧情', builtin: true }
 ];
 
 async function fetchPresetTags() {
@@ -1970,10 +1972,9 @@ function copyWorkbenchHook3sText() {
 
 function _getTagStageClass(tag) {
   const s = String(tag || '');
-  if (/钩子|痛点|焦虑|误区|悬念|反转|冲突|问题|提问|年龄|对比/.test(s)) return 'is-stage-hook';
-  if (/卖点|成分|配方|背书|品牌|产品|功效|解决|权威|原理|介绍/.test(s)) return 'is-stage-sell';
-  if (/效果|成效|质感|质地|示范|试用|教学|演示|体验|感受|步骤|场景|滴管|涂抹|展示/.test(s)) return 'is-stage-proof';
-  if (/行动|呼吁|转化|下单|引导|收尾|金句|价值|情感|共鸣|推荐|总结|人群/.test(s)) return 'is-stage-cta';
+  if (/情绪|痛点|品类PK|需求|人群/.test(s)) return 'is-stage-hook';
+  if (/USP|权威背书|同框|特征/.test(s)) return 'is-stage-sell';
+  if (/超级效果|符号动作|实验|场景|类型/.test(s)) return 'is-stage-proof';
   return 'is-stage-sell';
 }
 
@@ -2420,17 +2421,6 @@ function renderWorkbench(data) {
                 ${isAllFav ? `${UI_ICONS.check}<span>整体已收藏</span>` : `${UI_ICONS.sparkles}<span>画面+金句整体收藏</span>`}
               </button>
             </div>
-          </div>
-
-          <!-- Visual Analysis Row (auto-filled by local Qwen3.5-0.8B, synced to Excel '画面描述' col) -->
-          <div style="display: flex; gap: 6px; align-items: center;">
-            <span style="font-size: 11px; color: var(--accent-color, #2563eb); white-space: nowrap; font-weight: 600;">🎬 画面分析:</span>
-            <input type="text"
-                   class="scene-note-input"
-                   id="scene-visual-desc-${scene.index}"
-                   placeholder="点击顶部「🎬 画面分析」由本地 Qwen3.5 自动看图生成画面描述（自动同步至表格画面描述列）..."
-                   value="${escapeHtml(scene.visual_desc || '')}"
-                   oninput="handleSceneVisualDescChange(${scene.index}, this.value)">
           </div>
 
           <!-- Note Input -->

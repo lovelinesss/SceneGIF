@@ -1485,22 +1485,24 @@ def refine_scenes_with_bert(
 
 
 _SCRIPT_SEMANTIC_CLASSES: Tuple[Tuple[str, Optional[str]], ...] = (
-    ("开场", "🪝 黄金钩子"),
-    ("痛点", "💥 痛点共鸣"),
-    ("效果", "🌟 效果展示"),
-    ("促销", "🛒 促单转化"),
-    ("搞笑", "🎭 趣味情节"),
-    ("普通", None),
+    ("A", "需求"),
+    ("B", "人群"),
+    ("C", "痛点"),
+    ("D", "场景"),
+    ("E", "品类PK"),
+    ("F", "USP"),
+    ("G", "权威背书"),
+    ("H", "情绪"),
+    ("I", None),
 )
 _SCRIPT_CLASS_TOKEN_IDS: Optional[List[int]] = None
 _SCRIPT_CLASS_CACHE: Dict[str, Optional[str]] = {}
 
 
-def classify_script_tag_semantic(text: str, min_prob: float = 0.45) -> Optional[str]:
+def classify_script_tag_semantic(text: str, min_prob: float = 0.38) -> Optional[str]:
     """
-    Use the already-bundled Qwen3-0.6B local LLM (single-step next-token logit scoring,
-    zero extra models) as a high-precision semantic fallback for script tagging when
-    explicit keyword/regex patterns do not fire.
+    Use the local Qwen3.5-0.8B LLM (1-step next-token logit scoring over A-I)
+    as a high-precision semantic classifier for the 8 text-based elements of the 14-element matrix.
     """
     global _SCRIPT_CLASS_TOKEN_IDS
     cleaned = re.sub(r"\s+", " ", (text or "")).strip()
@@ -1514,14 +1516,18 @@ def classify_script_tag_semantic(text: str, min_prob: float = 0.45) -> Optional[
         return None
 
     prompt = (
-        "你是短视频脚本标注员，请从【开场、痛点、效果、促销、搞笑、普通】中选一个词标注下面这句带货台词：\n"
-        "例1：台词“你知道吗？别再用传统面霜了” -> 标签：开场\n"
-        "例2：台词“脸干起皮还油腻糊一脸，之前太贵舍不得买” -> 标签：痛点\n"
-        "例3：台词“上脸清爽好吸收，皮肤紧致透亮回弹” -> 标签：效果\n"
-        "例4：台词“今天活动拍2单到手6瓶，库存不多赶紧冲” -> 标签：促销\n"
-        "例5：台词“闺蜜见了我哈哈直问我怎么回事” -> 标签：搞笑\n"
-        "例6：台词“洗完脸取两滴，它含有山参皂苷成分” -> 标签：普通\n"
-        f"台词“{cleaned[:60]}” -> 标签："
+        "你是短视频带货14要素标注员，请为下方台词选1个最符合的分类字母（A到I）：\n"
+        "A. 需求（用户白话需求，如不用粉底也能白净出门、以油养肤年轻好几岁）\n"
+        "B. 人群（精准圈人群，如25岁往上、懒得护肤的用它、熬夜党/干皮）\n"
+        "C. 痛点（肌肤焦虑或踩坑痛点，如暗沉蜡黄、断崖式衰老、起皮卡粉、糊一脸）\n"
+        "D. 场景（具体生活使用场景，如拉开冰箱、早八赶时间、暖气房、睡前梳妆台）\n"
+        "E. 品类PK（淘汰旧品类/跨品类替代/划清界限，如别再买眼霜、面膜不能天天敷、不是普通护肤油）\n"
+        "F. USP（核心成分科技、傻瓜化用法或价格买赠机制，如含雪松/PDRN、早上一泵晚上两泵、买1送1）\n"
+        "G. 权威背书（大品牌信赖、明星同款/代言人、特证专利检测报告）\n"
+        "H. 情绪（反向凡尔赛、假缺点真反转“除了贵没缺点”、马后炮骂醒）\n"
+        "I. 普通过渡句（无明显上述要素）\n"
+        f"台词：“{cleaned[:60]}”\n"
+        "最符合的字母是："
     )
 
     try:
