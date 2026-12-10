@@ -1,8 +1,8 @@
 {
-  "version": "1.0.33",
-  "build": 2026120901,
-  "released_at": "2026-12-09 22:08",
-  "notes": "升级本地 Qwen3.5-0.8B 与 14 要素纯本地打标；新增国内源 AI 模型管理中心（合并入更新中心）；插件升级 v1.0.16（实时推送进度条、修复无限下滑按钮消失）；优化抖音下载速度与断点续传",
+  "version": "1.0.34",
+  "build": 2026121014,
+  "released_at": "2026-12-10 14:17",
+  "notes": "新增本地 15MB YAMNet 音轨场景分类模型（自动区分纯唱歌/纯音乐与口播视频，全片防误判）；纯音乐与无字幕视频新增 3 帧快速字幕探针（自动识别全片静态贴字并提速 5.8 倍）；修复 Windows 端 RapidOCR 线程补丁失效与大小核自旋争抢问题，24GB+ 大内存自动开启 CPU 内存池，并支持自动探测 DirectML GPU 加速",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
   "patch_urls": [
     "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
@@ -10,7 +10,7 @@
     "https://raw.githubusercontent.com/lovelinesss/SceneGIF/updates/scenegif_patch.zip",
     "https://api.github.com/repos/lovelinesss/SceneGIF/contents/scenegif_patch.zip?ref=updates"
   ],
-  "patch_size": 365585,
-  "sha256": "f0135a502417296d9770ed168e63ac5f390306f269d8e5957901cb9a9e1ee365",
-  "files_count": 36
+  "patch_size": 372243,
+  "sha256": "646ec37786ba1192767d7c45aea6b0d71f240205590c73935dfca59e657b0c56",
+  "files_count": 37
 }
