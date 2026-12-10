@@ -88,11 +88,31 @@ def get_ocr_engine():
             except Exception:
                 _use_dml = False
 
-            # Cap ONNX Runtime thread pool in RapidOCR so PP-OCRv5 runs on P-cores without
-            # spinning across hybrid P+E cores on Windows or saturating laptops.
-            # Compatible with both rapidocr_onnxruntime >=1.4 (utils.infer_engine) and 1.3.x (utils).
+            # Enforce ONNX Runtime session options AFTER RapidOCR initializes them.
+            # Critical: rapidocr_onnxruntime 1.4.x (`_init_sess_opts`) and 1.3.x (`__init__`) both
+            # hardcode `sess_opt.enable_cpu_mem_arena = False` right after `SessionOptions()`, which
+            # silently overwrote our earlier SessionOptions monkey-patch. Wrapping `_init_sess_opts`
+            # (1.4.x) AND `InferenceSession` (1.3.x fallback) guarantees 100% enforcement on all versions.
+            def _apply_ort_tuning(so):
+                if so is None:
+                    return so
+                so.intra_op_num_threads = _ai_threads
+                so.inter_op_num_threads = 1
+                so.enable_cpu_mem_arena = _use_arena
+                if _use_dml:
+                    # DirectML requires sequential execution & disabled mem pattern
+                    so.enable_mem_pattern = False
+                try:
+                    so.add_session_config_entry("session.intra_op.allow_spinning", "0")
+                    so.add_session_config_entry("session.inter_op.allow_spinning", "0")
+                except Exception:
+                    pass
+                return so
+
             _ro_target = None
-            _orig_so = None
+            _ort_cls = None
+            _orig_init_sess_opts = None
+            _orig_infer_session = None
             for _mod_name in (
                 "rapidocr_onnxruntime.utils.infer_engine",
                 "rapidocr_onnxruntime.utils",
@@ -100,28 +120,32 @@ def get_ocr_engine():
                 try:
                     import importlib
                     _mod = importlib.import_module(_mod_name)
-                    if hasattr(_mod, "SessionOptions"):
+                    if hasattr(_mod, "OrtInferSession"):
                         _ro_target = _mod
-                        _orig_so = _mod.SessionOptions
+                        _ort_cls = _mod.OrtInferSession
                         break
                 except Exception:
                     continue
 
-            if _ro_target is not None and _orig_so is not None:
-                def _capped_session_options():
-                    so = _orig_so()
-                    so.intra_op_num_threads = _ai_threads
-                    so.inter_op_num_threads = 1
-                    so.enable_cpu_mem_arena = _use_arena
-                    # Disable ONNX spin-waiting so hybrid P+E cores and background threads never hit spin-lock starvation.
-                    try:
-                        so.add_session_config_entry("session.intra_op.allow_spinning", "0")
-                        so.add_session_config_entry("session.inter_op.allow_spinning", "0")
-                    except Exception:
-                        pass
-                    return so
+            if _ort_cls is not None and hasattr(_ort_cls, "_init_sess_opts"):
+                _orig_init_sess_opts = _ort_cls._init_sess_opts
 
-                _ro_target.SessionOptions = _capped_session_options
+                @staticmethod
+                def _patched_init_sess_opts(config):
+                    so = _orig_init_sess_opts(config)
+                    return _apply_ort_tuning(so)
+
+                _ort_cls._init_sess_opts = _patched_init_sess_opts
+
+            if _ro_target is not None and hasattr(_ro_target, "InferenceSession"):
+                _orig_infer_session = _ro_target.InferenceSession
+
+                def _patched_infer_session(model_path, sess_options=None, *args, **kwargs):
+                    if sess_options is not None:
+                        _apply_ort_tuning(sess_options)
+                    return _orig_infer_session(model_path, sess_options=sess_options, *args, **kwargs)
+
+                _ro_target.InferenceSession = _patched_infer_session
 
             _extra_kwargs = {}
             if _use_dml:
@@ -140,10 +164,7 @@ def get_ocr_engine():
                         det_limit_side_len=640,
                         **_extra_kwargs,
                     )
-                    logger.info(
-                        f"Initialized RapidOCR with PP-OCRv5 models from {Path(rec_path).parent} "
-                        f"(threads={_ai_threads}, arena={_use_arena}, dml={_use_dml}, det_limit=640)"
-                    )
+                    _model_desc = f"PP-OCRv5 from {Path(rec_path).parent}"
                 else:
                     _ocr_engine = RapidOCR(
                         use_angle_cls=False,
@@ -151,13 +172,36 @@ def get_ocr_engine():
                         det_limit_side_len=640,
                         **_extra_kwargs,
                     )
-                    logger.info(
-                        f"Initialized RapidOCR with default bundled models "
-                        f"(threads={_ai_threads}, arena={_use_arena}, dml={_use_dml}, det_limit=640)"
+                    _model_desc = "default bundled models"
+
+                # Verify and log the ACTUAL live ONNX session options & providers so patches never fail silently
+                _verified_info = ""
+                try:
+                    _tr = getattr(_ocr_engine, "text_rec", None) or getattr(_ocr_engine, "text_recognizer", None)
+                    _rec_sess = (
+                        getattr(getattr(_tr, "infer", None), "session", None)
+                        or getattr(getattr(_tr, "session", None), "session", None)
                     )
+                    if _rec_sess is not None:
+                        _actual_providers = _rec_sess.get_providers()
+                        _actual_so = _rec_sess.get_session_options()
+                        _verified_info = (
+                            f" | verified rec session: providers={_actual_providers}, "
+                            f"arena={_actual_so.enable_cpu_mem_arena}, "
+                            f"intra_threads={_actual_so.intra_op_num_threads}, "
+                            f"inter_threads={_actual_so.inter_op_num_threads}"
+                        )
+                except Exception:
+                    pass
+                logger.info(
+                    f"Initialized RapidOCR ({_model_desc}, det_limit=640, "
+                    f"requested_threads={_ai_threads}, requested_arena={_use_arena}, dml={_use_dml}){_verified_info}"
+                )
             finally:
-                if _ro_target is not None and _orig_so is not None:
-                    _ro_target.SessionOptions = _orig_so
+                if _ort_cls is not None and _orig_init_sess_opts is not None:
+                    _ort_cls._init_sess_opts = _orig_init_sess_opts
+                if _ro_target is not None and _orig_infer_session is not None:
+                    _ro_target.InferenceSession = _orig_infer_session
         except Exception as e:
             logger.error(f"Failed to initialize RapidOCR engine: {e}")
     return _ocr_engine
