@@ -1,8 +1,8 @@
 {
-  "version": "1.0.34",
+  "version": "1.0.35",
   "build": 2026121014,
-  "released_at": "2026-12-10 14:17",
-  "notes": "新增本地 15MB YAMNet 音轨场景分类模型（自动区分纯唱歌/纯音乐与口播视频，全片防误判）；纯音乐与无字幕视频新增 3 帧快速字幕探针（自动识别全片静态贴字并提速 5.8 倍）；修复 Windows 端 RapidOCR 线程补丁失效与大小核自旋争抢问题，24GB+ 大内存自动开启 CPU 内存池，并支持自动探测 DirectML GPU 加速",
+  "released_at": "2026-12-10 14:46",
+  "notes": "彻底修复 Windows 端 OCR 中后段暴慢问题：改为包裹 OrtInferSession._init_sess_opts 与 InferenceSession 防止 enable_cpu_mem_arena 被覆盖回 False，并在日志打印真实生效的 providers 与线程参数；Windows Lite 安装包内置 onnxruntime-directml，自动启用 N 卡/A 卡/Intel 核显 GPU 加速",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
   "patch_urls": [
     "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
@@ -10,7 +10,7 @@
     "https://raw.githubusercontent.com/lovelinesss/SceneGIF/updates/scenegif_patch.zip",
     "https://api.github.com/repos/lovelinesss/SceneGIF/contents/scenegif_patch.zip?ref=updates"
   ],
-  "patch_size": 372243,
-  "sha256": "646ec37786ba1192767d7c45aea6b0d71f240205590c73935dfca59e657b0c56",
+  "patch_size": 372763,
+  "sha256": "279c1b0912131aa8a34a2118d580677b1c154773cba0e3203774f5c523fadab3",
   "files_count": 37
 }
