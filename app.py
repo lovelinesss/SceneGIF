@@ -116,17 +116,22 @@ if os.path.exists(bin_dir) and bin_dir not in os.environ.get("PATH", ""):
 
 # 3. Configure console encoding & Windows WebView2 runtime flags
 if sys.platform == 'win32':
-    # Guard windowed PyInstaller builds where stdout/stderr can be None
-    if sys.stdout is None:
+    # Guard windowed PyInstaller builds where stdout/stderr can be None (log to data/startup.log for diagnosis)
+    _win_log_fh = None
+    if sys.stdout is None or sys.stderr is None:
         try:
-            sys.stdout = open(os.devnull, 'w', encoding='utf-8')
+            _log_dir = os.path.join(APP_ROOT, "data")
+            os.makedirs(_log_dir, exist_ok=True)
+            _win_log_fh = open(os.path.join(_log_dir, "startup.log"), "a", encoding="utf-8", errors="replace")
         except Exception:
-            pass
-    if sys.stderr is None:
-        try:
-            sys.stderr = open(os.devnull, 'w', encoding='utf-8')
-        except Exception:
-            pass
+            try:
+                _win_log_fh = open(os.devnull, "w", encoding="utf-8")
+            except Exception:
+                _win_log_fh = None
+    if sys.stdout is None and _win_log_fh is not None:
+        sys.stdout = _win_log_fh
+    if sys.stderr is None and _win_log_fh is not None:
+        sys.stderr = _win_log_fh
     try:
         sys.stdout.reconfigure(encoding='utf-8', errors='replace')
         sys.stderr.reconfigure(encoding='utf-8', errors='replace')
@@ -413,8 +418,15 @@ def start_app():
     server_thread = threading.Thread(target=run_server, args=(port,), daemon=True)
     server_thread.start()
     
-    # Wait a tiny bit to ensure server is bound
-    time.sleep(0.5)
+    # Wait until local HTTP server is actually accepting connections (prevents cold-start white screen on Windows)
+    import socket as _sock
+    _deadline = time.time() + 12.0
+    while time.time() < _deadline:
+        try:
+            with _sock.create_connection(("127.0.0.1", port), timeout=0.2):
+                break
+        except OSError:
+            time.sleep(0.08)
     _mark_hot_update_verified()
     
     import platform
@@ -491,11 +503,38 @@ def start_app():
                     pass
             threading.Thread(target=bring_to_front, daemon=True).start()
 
+        # On Windows: self-healing reload guard in case WebView2 finishes initializing before page paint
+        if not is_mac:
+            def _win_blank_guard():
+                time.sleep(2.2)
+                try:
+                    body_len = window.evaluate_js("(document.body && document.body.innerHTML) ? document.body.innerHTML.length : 0")
+                    if not body_len or int(body_len) < 100:
+                        window.load_url(f'http://127.0.0.1:{port}')
+                except Exception:
+                    try:
+                        window.load_url(f'http://127.0.0.1:{port}')
+                    except Exception:
+                        pass
+            threading.Thread(target=_win_blank_guard, daemon=True).start()
+
         # Start the webview loop (this blocks the main thread)
+        _wv_storage = os.path.join(APP_ROOT, "data", "webview_cache")
         try:
-            webview.start(debug=False, private_mode=False, icon=win_icon)
+            os.makedirs(_wv_storage, exist_ok=True)
         except Exception:
-            webview.start(debug=False, private_mode=False)
+            _wv_storage = None
+        if not is_mac:
+            # Force Edge WebView2 on Windows (never silently fall back to legacy IE11 mshtml which renders white screen)
+            try:
+                webview.start(gui='edgechromium', debug=False, private_mode=False, storage_path=_wv_storage, icon=win_icon)
+            except TypeError:
+                webview.start(gui='edgechromium', debug=False, private_mode=False)
+        else:
+            try:
+                webview.start(debug=False, private_mode=False, icon=win_icon)
+            except Exception:
+                webview.start(debug=False, private_mode=False)
     except Exception as e:
         print(f"\n[提示] 原生桌面窗口组件启动遇到问题: {e}")
         print(f"[*] 正在自动为您在默认浏览器中打开界面: http://127.0.0.1:{port}")
