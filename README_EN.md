@@ -50,6 +50,43 @@
 
 ---
 
+## Highlights
+
+<table>
+  <tr>
+    <td width="50%">
+      <b>100% Local & Offline · Zero API Cost</b><br>
+      Scene splitting, speech recognition, subtitle calibration, and 14-element tagging all run locally — no API keys, no cloud uploads.
+    </td>
+    <td width="50%">
+      <b>136–185 MB Lite Builds · Built-In Model Manager</b><br>
+      No 2 GB installer bloat; download, resume, upgrade, or clean AI models on demand inside the app via fast multi-mirror routing.
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <b>Unified Qwen3.5-0.8B · 14-Element Auto-Tagging</b><br>
+      One compact native multimodal ONNX model powers both the ASR/OCR subtitle referee and 14-element image+script tagging.
+    </td>
+    <td>
+      <b>Golden First-3s Focus · Hover Audio Workbench</b><br>
+      Highlights the critical first 3 seconds, plays inline audio on hover, and live-syncs edits, merges, and deletions to Excel & HTML.
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <b>Companion Extension · Infinite Scroll & Watermark-Free</b><br>
+      One-click push or download-only across Douyin, TikTok, Xiaohongshu, Bilibili, OceanEngine, and Chanmama with live progress cards.
+    </td>
+    <td>
+      <b>350 KB Dual-Channel Hot Updates</b><br>
+      Instant Gitee + GitHub code-only patches with SHA-256 verification, AST checks, and automatic boot rollback.
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Key Features
 
 - **Fast Scene Splitting & Multi-Format Export**
