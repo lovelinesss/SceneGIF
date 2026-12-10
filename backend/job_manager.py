@@ -1171,167 +1171,233 @@ def run_job(job_id: str):
                 cancel_check=lambda: is_job_cancelled(job_id),
             )
 
-            # 3. OCR Hotword Extraction + ASR + Fusion (50% -> 86%)
+            # 3. Audio Event Classification + OCR Hotword Extraction + ASR + Fusion (50% -> 86%)
+            audio_type = "unknown"
+            audio_cls_info = None
             if enable_asr and sherpa_onnx is not None:
                 ocr_map = {}
                 aux_ocr_texts = []
                 effective_hotwords = asr_prompt
-                try:
-                    from .subtitle_ocr import extract_subtitles_for_scenes, extract_hotwords_from_ocr
-                    set_video_pct(51, "👀 放大镜上线，开始偷看画面字幕顺手捞热词...", quiet_log=False)
-
-                    def ocr_progress(done, total):
-                        local_pct = 51.0 + (done / max(total, 1)) * 15.0
-                        is_milestone = (done == 1) or (done == total) or (done % 5 == 0)
-                        set_video_pct(local_pct, f"👀 逐帧捉字幕 & 提取热词 ({done}/{max(total, 1)})...", quiet_log=not is_milestone)
-
-                    ocr_map = extract_subtitles_for_scenes(
-                        video_path,
-                        scene_results,
-                        log_callback=log,
-                        progress_callback=ocr_progress,
-                        aux_out=aux_ocr_texts,
-                        cancel_check=lambda: is_job_cancelled(job_id),
-                    ) or {}
-                    effective_hotwords = extract_hotwords_from_ocr(
-                        ocr_map,
-                        user_hotwords=asr_prompt,
-                        aux_texts=aux_ocr_texts,
-                    )
-                    if effective_hotwords and effective_hotwords != (asr_prompt or "").strip():
-                        log(f"[{safe_name}] 🏷️ 已提取画面高频词喂给语音识别热词: {effective_hotwords}")
-                except Exception as ocr_pre_err:
-                    logger.warning(f"Pre-ASR OCR extraction skipped: {ocr_pre_err}")
-
-                set_video_pct(67, "🎧 正在把人声音轨剥出来准备精听...", quiet_log=False)
                 audio_path = os.path.join(output_dir, f"audio_{safe_name}.wav")
                 from .utils import get_ffmpeg_path as get_ffmpeg, get_system_hardware_profile
-                if extract_audio(video_path, audio_path, get_ffmpeg()):
-                    set_video_pct(68, "👂 先顺一遍呼吸节奏，找准停顿切点...", quiet_log=False)
+
+                set_video_pct(51, "正在提取音轨并检测是否包含口播人声...", quiet_log=False)
+                has_audio = extract_audio(video_path, audio_path, get_ffmpeg())
+                skip_asr_and_fast_ocr = False
+                if has_audio:
                     try:
-                        hw_profile = get_system_hardware_profile()
-                        if asr_model == "qwen3_asr":
-                            _stagger_release_before_heavy_asr(hw_profile["stagger_mode"])
-                        model_path = get_model_path(model_type=asr_model)
-
-                        def asr_progress(step, total_steps, hint=""):
-                            if step <= 0:
-                                set_video_pct(69, "👂 顺着语速找呼吸停顿切点...", quiet_log=True)
+                        from .audio_classifier import classify_audio_wav, is_audio_classifier_available
+                        if is_audio_classifier_available():
+                            cls_res = classify_audio_wav(audio_path)
+                            audio_type = cls_res.get("audio_type", "unknown")
+                            audio_cls_info = {
+                                "audio_type": audio_type,
+                                "is_music_only": bool(cls_res.get("is_music_only", False)),
+                                "speech_score": cls_res.get("speech_score", 0.0),
+                                "music_score": cls_res.get("music_score", 0.0),
+                                "singing_score": cls_res.get("singing_score", 0.0),
+                                "speech_frame_ratio": cls_res.get("speech_frame_ratio", 0.0),
+                                "top_events": cls_res.get("top_events", [])[:3],
+                            }
+                            if cls_res.get("is_music_only"):
+                                skip_asr_and_fast_ocr = True
+                                log(
+                                    f"[{safe_name}] 检测到纯音乐/唱歌音轨（音乐分 {cls_res.get('music_score', 0):.2f} / "
+                                    f"口播分 {cls_res.get('speech_score', 0):.2f}），跳过语音口播识别并启用快速字幕探针"
+                                )
+                            elif audio_type == "silence":
+                                skip_asr_and_fast_ocr = True
+                                log(f"[{safe_name}] 检测到静音/环境音音轨（无明显口播），跳过语音识别并启用快速字幕探针")
                             else:
-                                local_pct = 70.0 + (step / max(total_steps, 1)) * 13.0
-                                detail = f" ({hint})" if hint else ""
-                                set_video_pct(local_pct, f"🎙️ 戴上降噪耳机逐句抠台词{detail}...", quiet_log=True)
+                                log(
+                                    f"[{safe_name}] 音轨检测: {audio_type} "
+                                    f"(口播 {cls_res.get('speech_score', 0):.2f} / 音乐 {cls_res.get('music_score', 0):.2f})"
+                                )
+                    except Exception as cls_err:
+                        logger.warning(f"Audio event classification skipped: {cls_err}")
 
-                        asr_result = transcribe_audio(
-                            audio_path,
-                            model_path,
-                            asr_model,
-                            initial_prompt=effective_hotwords,
-                            progress_callback=asr_progress,
-                        )
-                        
-                        # Unpack the result dict (new format) or fall back to list (legacy)
-                        if isinstance(asr_result, dict):
-                            segments = asr_result.get("segments", [])
+                try:
+                    try:
+                        from .subtitle_ocr import extract_subtitles_for_scenes, extract_hotwords_from_ocr
+                        if skip_asr_and_fast_ocr:
+                            set_video_pct(53, "纯音乐/无口播音轨，正在快速抽检画面是否存在内嵌字幕...", quiet_log=False)
                         else:
-                            segments = asr_result
-                        
-                        # Detailed diagnostic: log every segment the ASR returned
-                        log(f"[{safe_name}] 📋 AI 共识别出 {len(segments)} 段文字：")
-                        for si, seg in enumerate(segments):
-                            log(f"  📝 第{si+1}段 [{seg['start']:.1f}s-{seg['end']:.1f}s]: {seg['text']}")
-                        
-                        set_video_pct(84, "🧩 正在把听到的和看到的拼一块互相纠错...", quiet_log=False)
-                        align_text_to_scenes(asr_result, scene_results)
+                            set_video_pct(52, "放大镜上线，开始检测画面字幕并提取热词...", quiet_log=False)
 
-                        # === 3.5 Baidu PP-OCRv5 字幕对齐与纠错融合（无字幕时亦走双ASR+LLM校验） ===
-                        try:
-                            from .subtitle_ocr import fuse_asr_and_ocr_for_scenes
-                            improved_cnt = fuse_asr_and_ocr_for_scenes(
-                                scene_results,
-                                ocr_map or {},
-                                log_callback=log,
-                                hotwords=effective_hotwords,
-                                ocr_mode=ocr_mode,
+                        def ocr_progress(done, total):
+                            local_pct = 52.0 + (done / max(total, 1)) * 15.0
+                            is_milestone = (done == 1) or (done == total) or (done % 5 == 0)
+                            set_video_pct(local_pct, f"逐帧提取字幕 & 热词 ({done}/{max(total, 1)})...", quiet_log=not is_milestone)
+
+                        ocr_map = extract_subtitles_for_scenes(
+                            video_path,
+                            scene_results,
+                            log_callback=log,
+                            progress_callback=ocr_progress,
+                            aux_out=aux_ocr_texts,
+                            cancel_check=lambda: is_job_cancelled(job_id),
+                            fast_probe_only=skip_asr_and_fast_ocr,
+                        ) or {}
+                        if not skip_asr_and_fast_ocr:
+                            effective_hotwords = extract_hotwords_from_ocr(
+                                ocr_map,
+                                user_hotwords=asr_prompt,
                                 aux_texts=aux_ocr_texts,
                             )
-                            if ocr_map:
-                                log(f"[{safe_name}] ✨ 百度 PP-OCRv5 字幕校准完成（提取 {len(ocr_map)} 处有效字幕，优化/纠错 {improved_cnt} 个分镜）")
-                            elif improved_cnt > 0:
-                                log(f"[{safe_name}] 🧠 无屏幕字幕，已启用双语音模型与本地文本模型协同校验（优化 {improved_cnt} 个分镜）")
-                        except Exception as ocr_err:
-                            logger.warning(f"Subtitle OCR fusion skipped or failed: {ocr_err}")
+                            if effective_hotwords and effective_hotwords != (asr_prompt or "").strip():
+                                log(f"[{safe_name}] 已提取画面高频词喂给语音识别热词: {effective_hotwords}")
+                    except Exception as ocr_pre_err:
+                        logger.warning(f"Pre-ASR OCR extraction skipped: {ocr_pre_err}")
+
+                    if has_audio and skip_asr_and_fast_ocr:
+                        # Pure singing / BGM / silence: do not run ASR (prevents garbled lyrics),
+                        # but if the fast OCR probe found baked-in on-screen captions, apply them cleanly.
+                        if ocr_map:
                             try:
-                                from .subtitle_ocr import dedup_cross_scene_text
-                                dedup_cross_scene_text(scene_results, log_callback=log)
+                                from .subtitle_ocr import fuse_asr_and_ocr_for_scenes
+                                improved_cnt = fuse_asr_and_ocr_for_scenes(
+                                    scene_results,
+                                    ocr_map,
+                                    log_callback=log,
+                                    hotwords=effective_hotwords,
+                                    ocr_mode=ocr_mode,
+                                    aux_texts=aux_ocr_texts,
+                                )
+                                log(f"[{safe_name}] 纯音乐视频检测到 {len(ocr_map)} 处画面字幕，已写入 {improved_cnt} 个分镜")
+                            except Exception as ocr_music_err:
+                                logger.warning(f"Music-only OCR apply failed: {ocr_music_err}")
+                        else:
+                            log(f"[{safe_name}] 纯音乐/唱歌视频且无内嵌字幕，已自动跳过口播识别与冗余 OCR（耗时极短）")
+                        set_video_pct(85, "纯音乐/无口播视频处理完成，进入下一步...", quiet_log=True)
+                    elif has_audio:
+                        set_video_pct(68, "正在检测语音停顿切点并准备识别口播...", quiet_log=False)
+                        try:
+                            hw_profile = get_system_hardware_profile()
+                            if asr_model == "qwen3_asr":
+                                _stagger_release_before_heavy_asr(hw_profile["stagger_mode"])
+                            model_path = get_model_path(model_type=asr_model)
+
+                            def asr_progress(step, total_steps, hint=""):
+                                if step <= 0:
+                                    set_video_pct(69, "正在检测语音停顿切点...", quiet_log=True)
+                                else:
+                                    local_pct = 70.0 + (step / max(total_steps, 1)) * 13.0
+                                    detail = f" ({hint})" if hint else ""
+                                    set_video_pct(local_pct, f"正在逐句识别口播台词{detail}...", quiet_log=True)
+
+                            asr_result = transcribe_audio(
+                                audio_path,
+                                model_path,
+                                asr_model,
+                                initial_prompt=effective_hotwords,
+                                progress_callback=asr_progress,
+                            )
+
+                            # Unpack the result dict (new format) or fall back to list (legacy)
+                            if isinstance(asr_result, dict):
+                                segments = asr_result.get("segments", [])
+                            else:
+                                segments = asr_result
+
+                            # Detailed diagnostic: log every segment the ASR returned
+                            log(f"[{safe_name}] AI 共识别出 {len(segments)} 段文字：")
+                            for si, seg in enumerate(segments):
+                                log(f"  第{si+1}段 [{seg['start']:.1f}s-{seg['end']:.1f}s]: {seg['text']}")
+
+                            set_video_pct(84, "正在对齐语音与画面字幕并互相纠错...", quiet_log=False)
+                            align_text_to_scenes(asr_result, scene_results)
+
+                            # === 3.5 Baidu PP-OCRv5 字幕对齐与纠错融合（无字幕时亦走双ASR+LLM校验） ===
+                            try:
+                                from .subtitle_ocr import fuse_asr_and_ocr_for_scenes
+                                improved_cnt = fuse_asr_and_ocr_for_scenes(
+                                    scene_results,
+                                    ocr_map or {},
+                                    log_callback=log,
+                                    hotwords=effective_hotwords,
+                                    ocr_mode=ocr_mode,
+                                    aux_texts=aux_ocr_texts,
+                                )
+                                if ocr_map:
+                                    log(f"[{safe_name}] 百度 PP-OCRv5 字幕校准完成（提取 {len(ocr_map)} 处有效字幕，优化/纠错 {improved_cnt} 个分镜）")
+                                elif improved_cnt > 0:
+                                    log(f"[{safe_name}] 无屏幕字幕，已启用双语音模型与本地文本模型协同校验（优化 {improved_cnt} 个分镜）")
+                            except Exception as ocr_err:
+                                logger.warning(f"Subtitle OCR fusion skipped or failed: {ocr_err}")
+                                try:
+                                    from .subtitle_ocr import dedup_cross_scene_text
+                                    dedup_cross_scene_text(scene_results, log_callback=log)
+                                except Exception:
+                                    pass
+
+                            # === 生成独立文案文本文件 ===
+                            try:
+                                txt_path = os.path.join(output_dir, f"文案_{safe_name}.txt")
+                                with open(txt_path, "w", encoding="utf-8") as f:
+                                    f.write(f"视频名称: {video_filename}\n")
+                                    f.write(f"识别时间: {datetime.now().strftime('%Y-%m-%d %H:%M')}\n")
+                                    f.write(f"识别模型: {asr_model} + 百度 PP-OCRv5 字幕校准\n")
+                                    f.write("=" * 50 + "\n\n")
+
+                                    f.write("【带时间轴版本】\n\n")
+                                    for s_item in scene_results:
+                                        start = s_item.get("start", 0)
+                                        end = s_item.get("end", 0)
+                                        text = clean_asr_text(s_item.get("text", ""))
+                                        if text:
+                                            mins_s = int(start) // 60
+                                            secs_s = int(start) % 60
+                                            mins_e = int(end) // 60
+                                            secs_e = int(end) % 60
+                                            f.write(f"[{mins_s:02d}:{secs_s:02d} - {mins_e:02d}:{secs_e:02d}] {text}\n")
+
+                                    f.write("\n" + "=" * 50 + "\n\n")
+                                    f.write("【完整文案（去时间轴）】\n\n")
+                                    full_text = " ".join(
+                                        clean_asr_text(s_item.get("text", ""))
+                                        for s_item in scene_results
+                                        if clean_asr_text(s_item.get("text", ""))
+                                    )
+                                    f.write(full_text + "\n")
+                                log(f"[{safe_name}] 文案文件已生成: 文案_{safe_name}.txt")
+                            except Exception as txt_err:
+                                log(f"[{safe_name}] 文案文件生成失败: {str(txt_err)}")
+                            # === END 文案文件 ===
+
+                            # Log how text was distributed to scenes
+                            scenes_with_text = sum(1 for s in scene_results if s.get('text', '').strip())
+                            log(f"[{safe_name}] {len(segments)} 段台词已分配到 {scenes_with_text}/{len(scene_results)} 个分镜中。")
+
+                            if not segments:
+                                log(f"[{safe_name}] 语音识别完成，但未能提取到任何有效台词（可能视频太短、无清晰人声或全为背景音）。")
+                        except Exception as e:
+                            err_details = traceback.format_exc()
+                            log(f"[{safe_name}] 语音识别失败: {str(e)}")
+                            try:
+                                LOGS_DIR.mkdir(parents=True, exist_ok=True)
+                                with open(LOGS_DIR / f"scenegif_asr_error_{safe_name}.log", "w", encoding="utf-8") as f:
+                                    f.write(err_details)
                             except Exception:
                                 pass
-                        
-                        # === 生成独立文案文本文件 ===
+                    else:
+                        audio_type = "no_audio"
+                        log(f"[{safe_name}] 视频未检测到音轨，直接使用画面字幕提取结果...")
+                        if ocr_map:
+                            try:
+                                from .subtitle_ocr import fuse_asr_and_ocr_for_scenes
+                                fuse_asr_and_ocr_for_scenes(scene_results, ocr_map, log_callback=log)
+                            except Exception as ocr_err:
+                                logger.warning(f"No-audio OCR fusion failed: {ocr_err}")
+                finally:
+                    if os.path.exists(audio_path):
                         try:
-                            txt_path = os.path.join(output_dir, f"文案_{safe_name}.txt")
-                            with open(txt_path, "w", encoding="utf-8") as f:
-                                f.write(f"视频名称: {video_filename}\n")
-                                f.write(f"识别时间: {datetime.now().strftime('%Y-%m-%d %H:%M')}\n")
-                                f.write(f"识别模型: {asr_model} + 百度 PP-OCRv5 字幕校准\n")
-                                f.write("=" * 50 + "\n\n")
-                                
-                                f.write("【带时间轴版本】\n\n")
-                                for s_item in scene_results:
-                                    start = s_item.get("start", 0)
-                                    end = s_item.get("end", 0)
-                                    text = clean_asr_text(s_item.get("text", ""))
-                                    if text:
-                                        mins_s = int(start) // 60
-                                        secs_s = int(start) % 60
-                                        mins_e = int(end) // 60
-                                        secs_e = int(end) % 60
-                                        f.write(f"[{mins_s:02d}:{secs_s:02d} - {mins_e:02d}:{secs_e:02d}] {text}\n")
-                                
-                                f.write("\n" + "=" * 50 + "\n\n")
-                                f.write("【完整文案（去时间轴）】\n\n")
-                                full_text = " ".join(
-                                    clean_asr_text(s_item.get("text", ""))
-                                    for s_item in scene_results
-                                    if clean_asr_text(s_item.get("text", ""))
-                                )
-                                f.write(full_text + "\n")
-                            log(f"[{safe_name}] 📄 文案文件已生成: 文案_{safe_name}.txt")
-                        except Exception as txt_err:
-                            log(f"[{safe_name}] ⚠️ 文案文件生成失败: {str(txt_err)}")
-                        # === END 文案文件 ===
-                        
-                        # Log how text was distributed to scenes
-                        scenes_with_text = sum(1 for s in scene_results if s.get('text', '').strip())
-                        log(f"[{safe_name}] ✅ {len(segments)} 段台词已分配到 {scenes_with_text}/{len(scene_results)} 个分镜中。")
-                        
-                        if not segments:
-                            log(f"[{safe_name}] ⚠️ 语音识别完成，但未能提取到任何有效台词（可能视频太短、无清晰人声或全为背景音）。")
-                    except Exception as e:
-                        err_details = traceback.format_exc()
-                        log(f"[{safe_name}] ❌ 语音识别失败: {str(e)}")
-                        try:
-                            LOGS_DIR.mkdir(parents=True, exist_ok=True)
-                            with open(LOGS_DIR / f"scenegif_asr_error_{safe_name}.log", "w", encoding="utf-8") as f:
-                                f.write(err_details)
+                            os.remove(audio_path)
                         except Exception:
                             pass
-                    finally:
-                        if os.path.exists(audio_path):
-                            os.remove(audio_path)
-                else:
-                    log(f"[{safe_name}] ℹ️ 视频未检测到音轨，正在使用百度 PP-OCRv5 提取画面下方字幕...")
-                    try:
-                        from .subtitle_ocr import extract_subtitles_for_scenes, fuse_asr_and_ocr_for_scenes
-                        ocr_map = extract_subtitles_for_scenes(video_path, scene_results, log_callback=log)
-                        if ocr_map:
-                            fuse_asr_and_ocr_for_scenes(scene_results, ocr_map, log_callback=log)
-                    except Exception as ocr_err:
-                        logger.warning(f"Fallback OCR failed: {ocr_err}")
             elif enable_asr and sherpa_onnx is None:
-                log(f"[{safe_name}] ❌ 严重错误: AI 语音引擎未安装或加载失败！请检查运行库。")
+                log(f"[{safe_name}] 严重错误: AI 语音引擎未安装或加载失败！请检查运行库。")
             else:
-                log(f"[{safe_name}] ℹ️ 未启用语音文案提取（如需提取，请在左侧开启 🎤 开关）。")
+                log(f"[{safe_name}] 未启用语音文案提取。")
 
             # 3.8 Local AI Visual + Script Auto-Tagging (86% -> 92%, 100% local Qwen3.5-0.8B)
             try:
@@ -1403,6 +1469,8 @@ def run_job(job_id: str):
                     "output_dir": output_dir,
                     "scenes": scene_results,
                     "scene_count": len(scene_results),
+                    "audio_type": audio_type,
+                    "audio_info": audio_cls_info,
                     "status": JobStatus.COMPLETED,
                     "progress": 100,
                     "progress_message": "完成",
@@ -1421,6 +1489,8 @@ def run_job(job_id: str):
                        progress_message="🎉 全部分镜拆解完毕，可以开冲工作台啦！",
                        video_jobs=video_jobs_map,
                        scenes=scene_results if len(videos) == 1 else all_scenes_master,
+                       audio_type=audio_type if len(videos) == 1 else None,
+                       audio_info=audio_cls_info if len(videos) == 1 else None,
                        output_dir=output_dir if len(videos) == 1 else (batch_output_dir or output_dir),
                        video_filename=video_filename if len(videos) == 1 else "全部视频合并报告"
             )

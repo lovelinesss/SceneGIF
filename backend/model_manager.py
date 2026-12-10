@@ -57,7 +57,7 @@ MODEL_CATALOG: List[Dict[str, Any]] = [
         "recommended": True,
         "size_mb": 725,
         "mirror_label": "国内源 (hf-mirror)",
-        "description": "一模三用：ASR/OCR 字幕纠错裁判 + 纯本地「画面+文案」双维度 AI 打标 + 逐镜高清画面分析。",
+        "description": "一模双用：ASR/OCR 字幕纠错裁判 + 纯本地「画面+文案」双维度 AI 打标。",
         "required_files": [
             "tokenizer.json",
             "onnx/embed_tokens_q4.onnx",
@@ -167,6 +167,30 @@ MODEL_CATALOG: List[Dict[str, Any]] = [
                     ("国内源 (hf-mirror)", "https://hf-mirror.com/RapidAI/RapidOCR/resolve/main/onnx/PP-OCRv5/rec/ch_PP-OCRv5_rec_server.onnx"),
                 ],
             ),
+        ],
+    },
+    {
+        "id": "yamnet-audio-cls",
+        "dir_name": "audio_cls",
+        "name": "YAMNet 音轨场景分类",
+        "badge": "必装推荐",
+        "category": "audio_cls",
+        "recommended": True,
+        "size_mb": 15,
+        "mirror_label": "国内源 (hf-mirror)",
+        "description": "15 MB 极速音轨检测：自动区分纯唱歌/纯音乐与口播视频，纯音乐跳过乱码识别并提速无字幕 OCR。",
+        "required_files": [
+            "yamnet.onnx",
+            "yamnet_class_map.csv",
+        ],
+        "download_type": "files",
+        "mirrors": [
+            ("国内源 (hf-mirror)", "https://hf-mirror.com/zeropointnine/yamnet-onnx/resolve/main/{path}"),
+            ("海外原站 (HuggingFace)", "https://huggingface.co/zeropointnine/yamnet-onnx/resolve/main/{path}"),
+        ],
+        "files": [
+            "yamnet.onnx",
+            "yamnet_class_map.csv",
         ],
     },
 ]

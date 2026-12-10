@@ -69,6 +69,7 @@ if exist dist\SceneGIF_Lite rmdir /s /q dist\SceneGIF_Lite
     --hidden-import "backend.video_info" ^
     --hidden-import "backend.visual_tagger" ^
     --hidden-import "backend.model_manager" ^
+    --hidden-import "backend.audio_classifier" ^
     --hidden-import "backend.url_downloader" ^
     --hidden-import "backend.updater" ^
     --hidden-import "backend.utils" ^

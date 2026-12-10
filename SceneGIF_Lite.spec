@@ -25,7 +25,7 @@ hiddenimports = [
     'backend.scene_detector', 'backend.gif_exporter', 'backend.excel_report',
     'backend.html_report', 'backend.html_grid', 'backend.video_info',
     'backend.visual_tagger', 'backend.vlm_analyzer', 'backend.script_rewriter',
-    'backend.model_manager', 'backend.updater', 'backend.url_downloader', 'backend.utils',
+    'backend.model_manager', 'backend.audio_classifier', 'backend.updater', 'backend.url_downloader', 'backend.utils',
 ]
 
 for pkg in ('sherpa_onnx', 'soundfile', 'rapidocr_onnxruntime', 'pypinyin', 'onnxruntime'):

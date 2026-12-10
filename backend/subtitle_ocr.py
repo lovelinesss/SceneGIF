@@ -70,27 +70,50 @@ def get_ocr_engine():
     if _ocr_engine is None and RapidOCR is not None:
         try:
             det_path, rec_path = _resolve_ocr_model_paths()
-            # Cap ONNX Runtime thread pool in RapidOCR so PP-OCRv5 doesn't saturate
-            # all CPU cores on Apple Silicon / laptops and spin up fans.
+            from .utils import get_system_hardware_profile
+            _hw = get_system_hardware_profile()
+            _ai_threads = int(_hw["ai_threads"])
+            _ram_gb = float(_hw.get("ram_gb", 0.0) or 0.0)
+            # On >=24GB RAM systems (e.g. 32GB/64GB Windows workstations), enabling the ONNX CPU
+            # memory arena eliminates Windows heap-lock contention during PP-OCRv5 rec_server crops.
+            # On 8GB/16GB laptops, keep it OFF to avoid arena ballooning & swap thrashing mid-video.
+            _use_arena = _ram_gb >= 24.0
+
+            # Auto-detect DirectML GPU acceleration if onnxruntime-directml is installed on Windows
+            _use_dml = False
             try:
-                import rapidocr_onnxruntime.utils as _ro_utils
-                _orig_so = _ro_utils.SessionOptions
+                import onnxruntime as _ort
+                if "DmlExecutionProvider" in (_ort.get_available_providers() or []):
+                    _use_dml = True
             except Exception:
-                _ro_utils = None
-                _orig_so = None
+                _use_dml = False
 
-            if _ro_utils is not None and _orig_so is not None:
-                from .utils import get_system_hardware_profile
-                _ai_threads = get_system_hardware_profile()["ai_threads"]
+            # Cap ONNX Runtime thread pool in RapidOCR so PP-OCRv5 runs on P-cores without
+            # spinning across hybrid P+E cores on Windows or saturating laptops.
+            # Compatible with both rapidocr_onnxruntime >=1.4 (utils.infer_engine) and 1.3.x (utils).
+            _ro_target = None
+            _orig_so = None
+            for _mod_name in (
+                "rapidocr_onnxruntime.utils.infer_engine",
+                "rapidocr_onnxruntime.utils",
+            ):
+                try:
+                    import importlib
+                    _mod = importlib.import_module(_mod_name)
+                    if hasattr(_mod, "SessionOptions"):
+                        _ro_target = _mod
+                        _orig_so = _mod.SessionOptions
+                        break
+                except Exception:
+                    continue
 
+            if _ro_target is not None and _orig_so is not None:
                 def _capped_session_options():
                     so = _orig_so()
                     so.intra_op_num_threads = _ai_threads
                     so.inter_op_num_threads = 1
-                    # Keep CPU mem arena OFF (RapidOCR default) because dynamic-width PP-OCRv5 rec_server
-                    # crops cause arena memory ballooning & Windows swap-thrashing mid-video (~60%).
-                    so.enable_cpu_mem_arena = False
-                    # Disable ONNX spin-waiting so minimized/background threads never hit spin-lock starvation.
+                    so.enable_cpu_mem_arena = _use_arena
+                    # Disable ONNX spin-waiting so hybrid P+E cores and background threads never hit spin-lock starvation.
                     try:
                         so.add_session_config_entry("session.intra_op.allow_spinning", "0")
                         so.add_session_config_entry("session.inter_op.allow_spinning", "0")
@@ -98,7 +121,14 @@ def get_ocr_engine():
                         pass
                     return so
 
-                _ro_utils.SessionOptions = _capped_session_options
+                _ro_target.SessionOptions = _capped_session_options
+
+            _extra_kwargs = {}
+            if _use_dml:
+                _extra_kwargs["use_dml"] = True
+            else:
+                _extra_kwargs["intra_op_num_threads"] = _ai_threads
+                _extra_kwargs["inter_op_num_threads"] = 1
 
             try:
                 if det_path and rec_path:
@@ -108,18 +138,26 @@ def get_ocr_engine():
                         use_angle_cls=False,
                         det_limit_type="max",
                         det_limit_side_len=640,
+                        **_extra_kwargs,
                     )
-                    logger.info(f"Initialized RapidOCR with PP-OCRv5 models from {Path(rec_path).parent} (det_limit_type=max, 640)")
+                    logger.info(
+                        f"Initialized RapidOCR with PP-OCRv5 models from {Path(rec_path).parent} "
+                        f"(threads={_ai_threads}, arena={_use_arena}, dml={_use_dml}, det_limit=640)"
+                    )
                 else:
                     _ocr_engine = RapidOCR(
                         use_angle_cls=False,
                         det_limit_type="max",
                         det_limit_side_len=640,
+                        **_extra_kwargs,
                     )
-                    logger.info("Initialized RapidOCR with default bundled models (det_limit_type=max, 640)")
+                    logger.info(
+                        f"Initialized RapidOCR with default bundled models "
+                        f"(threads={_ai_threads}, arena={_use_arena}, dml={_use_dml}, det_limit=640)"
+                    )
             finally:
-                if _ro_utils is not None and _orig_so is not None:
-                    _ro_utils.SessionOptions = _orig_so
+                if _ro_target is not None and _orig_so is not None:
+                    _ro_target.SessionOptions = _orig_so
         except Exception as e:
             logger.error(f"Failed to initialize RapidOCR engine: {e}")
     return _ocr_engine
@@ -1160,11 +1198,14 @@ def extract_subtitles_for_scenes(
     progress_callback=None,
     aux_out: Optional[List[str]] = None,
     cancel_check=None,
+    fast_probe_only: bool = False,
 ) -> Dict[int, str]:
     """
     Extract clean subtitles for each scene using Baidu PP-OCRv5 across both Lower and Upper subtitle tracks,
     with adaptive bidirectional track ordering, HD crop downscaling, static-frame skip,
     and cross-scene persistent product name removal.
+    When `fast_probe_only=True` (e.g. for pure singing / music-only videos), probes up to 3 evenly spaced
+    midpoint frames first; if none contain subtitles, exits immediately (<1s) without scanning the whole video.
     Optionally appends non-spoken overlay/corner tags and filtered banners into `aux_out` for hotwords.
     Returns a dict mapping scene_index -> cleaned OCR subtitle string.
     """
@@ -1194,6 +1235,85 @@ def extract_subtitles_for_scenes(
         import gc
         import time as _time
 
+        # Fast 3-frame midpoint probe for pure-music / singing videos:
+        # 1) If no baked-in subtitles exist in 3 evenly spaced scenes -> return {} immediately (<1s).
+        # 2) If all probed scenes show the EXACT SAME static full-video text overlay (common in Douyin
+        #    BGM + static copy videos), skip scanning every frame since there are no per-scene captions.
+        # 3) If probed scenes have changing per-scene captions -> fall through to normal full OCR.
+        if fast_probe_only and total_scenes > 0:
+            probe_indices = sorted({0, total_scenes // 2, total_scenes - 1})
+            probe_checked = 0
+            probe_text_sets: List[set] = []
+            t_probe = _time.perf_counter()
+            for pi in probe_indices:
+                if cancel_check and cancel_check():
+                    raise InterruptedError("Job cancelled by user")
+                probe_frames = _sample_frames_for_scene(cap, scenes[pi], max_scene_samples=1)
+                if not probe_frames:
+                    continue
+                probe_checked += 1
+                p_cands = _detect_dual_band_candidates_from_image(
+                    probe_frames[0],
+                    ocr_engine,
+                    prefer_upper=False,
+                    locked_track=None,
+                    rec_cache=None,
+                    strong_lock=False,
+                )
+                norm_lines = {
+                    re.sub(r"[\s，。！？、；：~～\-—·.,!?:;\"'()（）【】\[\]]+", "", c.get("text", "")).strip()
+                    for c in (p_cands or [])
+                    if c.get("text", "").strip()
+                }
+                norm_lines.discard("")
+                probe_text_sets.append(norm_lines)
+
+            if probe_checked > 0:
+                non_empty_sets = [ts for ts in probe_text_sets if ts]
+                probe_dt = _time.perf_counter() - t_probe
+                if not non_empty_sets:
+                    logger.info(
+                        f"OCR: fast music-only probe found 0 subtitles in {probe_checked} frames "
+                        f"({probe_dt:.2f}s); skipping full-video OCR."
+                    )
+                    if log_callback:
+                        try:
+                            log_callback(f"纯音乐视频快速字幕探针抽检 {probe_checked} 帧无内嵌字幕（{probe_dt:.1f}s），已跳过全片 OCR")
+                        except Exception:
+                            pass
+                    if progress_callback:
+                        try:
+                            progress_callback(total_scenes, total_scenes)
+                        except Exception:
+                            pass
+                    return {}
+
+                # Check if all probed scenes share the same static full-video overlay text (>= 80% Jaccard overlap)
+                if len(probe_text_sets) >= 2 and len(non_empty_sets) == len(probe_text_sets):
+                    base_set = non_empty_sets[0]
+                    all_static = all(
+                        (len(base_set & ts) / max(len(base_set | ts), 1)) >= 0.80
+                        for ts in non_empty_sets[1:]
+                    )
+                    if all_static:
+                        logger.info(
+                            f"OCR: fast music-only probe detected identical static overlay across all "
+                            f"{probe_checked} probed scenes ({probe_dt:.2f}s); skipping redundant full-video OCR."
+                        )
+                        if log_callback:
+                            try:
+                                log_callback(
+                                    f"纯音乐视频抽检首/中/尾 {probe_checked} 帧为全片固定静态贴字（{probe_dt:.1f}s），已跳过逐帧重复 OCR"
+                                )
+                            except Exception:
+                                pass
+                        if progress_callback:
+                            try:
+                                progress_callback(total_scenes, total_scenes)
+                            except Exception:
+                                pass
+                        return {}
+
         scanned_frames_total = 0
         scanned_duration_sec = 0.0
         no_subtitle_sparse_mode = False
@@ -1212,13 +1332,13 @@ def extract_subtitles_for_scenes(
             s_dur = max(0.2, float(s.get("end", 0.0)) - float(s.get("start", 0.0)))
 
             # Adaptive sparse mode for subtitle-free videos:
-            # If >= 8 scenes (>= 10s & >= 10 frames) yielded zero subtitles in BOTH tracks,
+            # If >= 3 scenes (>= 4.0s & >= 5 frames) yielded zero subtitles in BOTH tracks,
             # spot-check 1 frame every 4 scenes instead of running double-band PP-OCRv5 on every frame.
             if (
                 not no_subtitle_sparse_mode
-                and s_ord > 8
-                and scanned_duration_sec >= 10.0
-                and scanned_frames_total >= 10
+                and s_ord > 3
+                and scanned_duration_sec >= 4.0
+                and scanned_frames_total >= 5
                 and not lower_cys
                 and not upper_cys
             ):
