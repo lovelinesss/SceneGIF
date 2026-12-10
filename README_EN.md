@@ -55,29 +55,44 @@
 - **Fast Scene Splitting & Multi-Format Export**
   - Uses FFmpeg scene-change detection to split any short-form video into individual shots, exporting crisp covers, lightweight scene GIFs, **Animated 3×3 Contact Sheets**, **Interactive HTML Review Reports**, and **Structured Excel Storyboard Sheets**.
   - Clean macOS-inspired segmented controls for sensitivity, GIF max width, FPS, ASR engine, and subtitle calibration, with disk-backed preferences, smooth OS-following Light/Dark mode, and instant **Chinese / English UI toggle**.
-- **Local Offline AI Speech Recognition & Dual-Engine Subtitle Calibration**
-  - Supports local offline **Qwen3-ASR** and **Paraformer** models via `sherpa-onnx` — zero cloud API keys, zero data upload.
-  - Pairs with **RapidOCR** (`rapidocr-onnxruntime`, bundled default OCR model with optional PP-OCRv5 upgrade) to scan hard-burned captions, mine hotwords, and align spoken transcripts accurately to every scene timestamp.
+- **100% Local AI Speech Recognition, Subtitle Referee & 14-Element Auto-Tagging**
+  - Runs local **Qwen3-ASR** / **Paraformer** (`sherpa-onnx`) + **PP-OCRv5** hard-caption OCR completely offline — zero cloud API keys, zero privacy upload.
+  - Upgraded to unified **Qwen3.5-0.8B Native Multimodal ONNX** (replacing legacy Qwen3-0.6B + Chinese-CLIP): powers both the **ASR/OCR subtitle referee** and **14-element local image+script tagging** (Demand, Audience, Type, Feature, Pain Point, Scenario, Category PK, USP, Authority, Co-framing, Super Effect, Symbolic Action, Experiment, Emotion).
+- **Built-In Domestic-Mirror AI Model Manager & Lightweight Lite Builds**
+  - Ship lightweight no-model builds (**139–196 MB** for macOS/Windows). Open the bottom-left version pill → **AI Model Manager** to download, upgrade, resume, or clean local models via fast mirrors (`ModelScope / hf-mirror / gh-proxy` + HuggingFace/GitHub failover).
 - **Interactive Storyboard Workbench & Golden First-3-Seconds Focus**
   - Hover any shot for smooth inline video playback (with synced audio/mute toggle).
   - Automatically highlights the **⚡ Golden First 3 Seconds Hook Zone** with a dedicated border, filter pill, and one-click hook copy button.
 - **Inspiration Library**
-  - Save standout shots (auto-clipped MP4 segments at your chosen resolution) and viral quotes into a local SQLite gallery. Supports optional local **Chinese-CLIP** auto-tagging, custom tag presets, and one-click Excel / pure-script export.
-- **Chrome / Edge Companion Extension (`browser_extension/`)**
-  - Adds a compact dual-pill floating bar (`⚡ Push` + `⬇ Download`) on feed cards across Douyin, Xiaohongshu (RedNote), Bilibili, OceanEngine, Chanmama, etc.:
+  - Save standout shots (auto-clipped MP4 segments at your chosen resolution) and viral quotes into a local SQLite gallery. Supports 14-element tag filters, custom tag presets, and one-click Excel / pure-script export.
+- **Chrome / Edge Companion Extension (`browser_extension/`, `v1.0.16`)**
+  - Adds a compact dual-pill floating bar (`⚡ Push` + `⬇ Download`) on feed cards across Douyin, TikTok, Xiaohongshu (RedNote), Bilibili, OceanEngine, Chanmama, etc. (with infinite-scroll viewport tracking & live glassmorphic progress cards):
     - **`⚡ Push`**: Silently sends the video into your local SceneGIF splitting queue.
     - **`⬇ Download Only`**: Saves watermark-free original MP4 videos or full Xiaohongshu HD photo carousels (auto-converted from WebP/AVIF to universal `.jpg`) straight to `~/Downloads/SceneGIF下载/` without entering the splitting queue.
   - Automatically excludes profile avatars and live-stream cards, and hides cleanly when detail modals open.
 - **Dual-Channel Lightweight Hot Updates**
-  - Supports ~300 KB code-only incremental hot updates with SHA-256 verification, Python AST validation, and automatic boot-failure rollback across both **Gitee** (China fast lane) and **GitHub** (`updates` branch failover), plus offline `.zip` patch import.
+  - Supports ~350 KB code-only incremental hot updates with SHA-256 verification, Python AST validation, and automatic boot-failure rollback across both **Gitee** and **GitHub** (`updates` branch), plus offline `.zip` patch import.
 
 ---
 
-## Quick Start
+## Prebuilt Downloads (Recommended · Zero Setup)
 
-> **Note**: To keep this repository lightweight, it contains **source code only** — offline AI model weights and FFmpeg binaries are **not** bundled in Git.
-> - **Works out of the box without any models**: Scene splitting, GIF / HTML Grid / Excel export, Inspiration Library, and browser extension push/download all run cleanly without downloading AI models (just keep "Extract Spoken Script" toggled off).
-> - To enable **offline speech recognition** and **AI visual tagging**, download the optional models in Step 3 below.
+Download the lightweight no-model packages from [**GitHub Releases (v1.0.33)**](https://github.com/lovelinesss/SceneGIF/releases/tag/v1.0.33) (includes FFmpeg & companion extension; download local AI models on demand inside the app's **AI Model Manager**):
+
+| Platform | Package | Size | GitHub Direct | China Mirror |
+| :--- | :--- | :---: | :--- | :--- |
+| **Windows x64** | `SceneGIF-Windows-x64-Lite.zip` | **196.5 MB** | [Download](https://github.com/lovelinesss/SceneGIF/releases/download/v1.0.33/SceneGIF-Windows-x64-Lite.zip) | [Mirror](https://gh-proxy.com/https://github.com/lovelinesss/SceneGIF/releases/download/v1.0.33/SceneGIF-Windows-x64-Lite.zip) |
+| **macOS (Apple Silicon)** | `SceneGIF-macOS-arm64-Lite.zip` | **139.4 MB** | [Download](https://github.com/lovelinesss/SceneGIF/releases/download/v1.0.33/SceneGIF-macOS-arm64-Lite.zip) | [Mirror](https://gh-proxy.com/https://github.com/lovelinesss/SceneGIF/releases/download/v1.0.33/SceneGIF-macOS-arm64-Lite.zip) |
+
+> **macOS Gatekeeper note**: If macOS reports the unsigned app cannot be verified, drag `SceneGIF.app` into `/Applications` and run `xattr -cr /Applications/SceneGIF.app` once.
+
+---
+
+## Run from Source (Developers)
+
+> **Note**: This repository contains **source code only** — offline AI model weights and FFmpeg binaries are **not** bundled in Git.
+> - **Works out of the box without any models**: Scene splitting, GIF / HTML Grid / Excel export, Inspiration Library, and browser extension push/download all run cleanly without AI models.
+> - To enable **offline ASR, subtitle referee & 14-element local tagging**, simply click the bottom-left version pill → **AI Model Manager** inside the app to download models with one click.
 
 ### 1. Clone & Install Python Dependencies
 ```bash
@@ -93,43 +108,16 @@ Make sure `ffmpeg` and `ffprobe` are available in your system `PATH` (or placed 
 - **macOS**: `brew install ffmpeg`
 - **Windows**: `winget install Gyan.FFmpeg` (or download from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) and place `ffmpeg.exe` & `ffprobe.exe` into `bin/`)
 
-### 3. Download Offline AI Models (Optional / On Demand)
+### 3. Download Offline AI Models (Recommended: In-App Model Manager)
 
-| Model | Purpose | Required? | Target Directory | Official Source |
-| :--- | :--- | :---: | :--- | :--- |
-| **Qwen3-ASR** (`int8`) | Offline ASR (High accuracy · Rec) | Pick 1 for ASR | `models/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25/` | [sherpa-onnx Releases](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models) |
-| **Paraformer-zh** (`int8`) | Offline ASR (Fast & lightweight) | Pick 1 for ASR | `models/sherpa-onnx-paraformer-zh-2023-09-14/` | [sherpa-onnx Releases](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models) |
-| **RapidOCR** | On-screen subtitle OCR | **Bundled** | Uses default models from `rapidocr-onnxruntime` (optional PP-OCRv5 in `models/ocr/`) | [RapidOCR](https://github.com/RapidAI/RapidOCR) |
-| **Chinese-CLIP** (`int8`) | Visual scene auto-tagging | Optional | `models/chinese-clip-vit-base-patch16/` | [HuggingFace](https://huggingface.co/Xenova/chinese-clip-vit-base-patch16) |
+Launch SceneGIF and click the bottom-left version pill → **AI Model Manager** to download any model below with HTTP Range resume and automatic mirror failover:
 
-#### One-Click Download Commands (Run in Project Root)
-
-```bash
-mkdir -p models
-
-# 1) ASR model (recommended: Qwen3-ASR; or choose Paraformer for lighter footprint)
-curl -L -o /tmp/qwen3-asr.tar.bz2 \
-  https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2
-tar -xjf /tmp/qwen3-asr.tar.bz2 -C models/
-
-# Optional: Paraformer lightweight ASR
-curl -L -o /tmp/paraformer.tar.bz2 \
-  https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-paraformer-zh-2023-09-14.tar.bz2
-tar -xjf /tmp/paraformer.tar.bz2 -C models/
-
-# 2) Optional: Chinese-CLIP visual tagging model
-mkdir -p models/chinese-clip-vit-base-patch16
-curl -L -o models/chinese-clip-vit-base-patch16/model_quantized.onnx \
-  https://huggingface.co/Xenova/chinese-clip-vit-base-patch16/resolve/main/onnx/model_quantized.onnx
-curl -L -o models/chinese-clip-vit-base-patch16/vocab.txt \
-  https://huggingface.co/Xenova/chinese-clip-vit-base-patch16/resolve/main/vocab.txt
-curl -L -o models/chinese-clip-vit-base-patch16/config.json \
-  https://huggingface.co/Xenova/chinese-clip-vit-base-patch16/resolve/main/config.json
-curl -L -o models/chinese-clip-vit-base-patch16/preprocessor_config.json \
-  https://huggingface.co/Xenova/chinese-clip-vit-base-patch16/resolve/main/preprocessor_config.json
-```
-
-> **Tip**: Subtitle OCR works immediately with the default models shipped inside `rapidocr-onnxruntime`. To upgrade to PP-OCRv5, place `ch_PP-OCRv5_det_mobile.onnx` and `ch_PP-OCRv5_rec_server.onnx` in `models/ocr/` and SceneGIF will automatically prefer them.
+| Model | Size | Purpose | Primary Mirror | Target Directory |
+| :--- | :---: | :--- | :--- | :--- |
+| **Qwen3.5-0.8B Native Multimodal** (`q4 ONNX`) | 725 MB | Subtitle referee + 14-element image+script tagging | `hf-mirror.com` / HuggingFace | `models/qwen3.5-0.8b-onnx/` |
+| **Qwen3-ASR 0.6B** (`int8`) | 941 MB | High-accuracy offline ASR (dialects & loud BGM) | `gh-proxy.com` / GitHub | `models/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25/` |
+| **Paraformer-zh** (`int8`) | 232 MB | Fast lightweight offline ASR fallback | `hf-mirror.com` / HuggingFace | `models/sherpa-onnx-paraformer-zh-2023-09-14/` |
+| **PP-OCRv5 Subtitle OCR** | 85 MB | High-precision hard-burned caption extraction | `modelscope.cn` / `hf-mirror.com` | `models/ocr/` |
 
 ### 4. Launch SceneGIF
 ```bash
@@ -161,7 +149,10 @@ SceneGIF/
 │   ├── excel_report.py     # Excel storyboard & inspiration library export
 │   ├── speech_recognition.py # Offline ASR (Qwen3-ASR / Paraformer)
 │   ├── subtitle_ocr.py     # RapidOCR subtitle scan & phonetic calibration
-│   ├── visual_tagger.py    # Chinese-CLIP visual scene tagging
+│   ├── local_qwen35.py     # Shared local Qwen3.5-0.8B native multimodal ONNX engine
+│   ├── text_referee.py     # Subtitle referee & script semantic classifier
+│   ├── visual_tagger.py    # 14-element local image+script auto-tagging
+│   ├── model_manager.py    # In-app domestic-mirror AI Model Manager
 │   ├── favorites_db.py     # Local SQLite Inspiration Library
 │   ├── url_downloader.py   # Watermark-free video & photo carousel downloader
 │   ├── updater.py          # Dual-channel (Gitee + GitHub) hot updater
