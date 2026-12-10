@@ -763,9 +763,9 @@ class RequestHandler(BaseHTTPRequestHandler):
 
             if path == "/api/models/open-dir":
                 from backend.model_manager import get_models_root
-                from backend.utils import open_folder_in_file_manager
+                from backend.utils import open_folder
                 root = get_models_root()
-                open_folder_in_file_manager(str(root))
+                open_folder(str(root))
                 self.send_json(200, {"ok": True, "models_dir": str(root)})
                 return
 

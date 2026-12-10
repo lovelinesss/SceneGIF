@@ -1,6 +1,6 @@
 {
-  "version": "1.0.35",
-  "build": 2026121014,
-  "released_at": "2026-12-10 14:46",
-  "notes": "彻底修复 Windows 端 OCR 中后段暴慢问题：改为包裹 OrtInferSession._init_sess_opts 与 InferenceSession 防止 enable_cpu_mem_arena 被覆盖回 False，并在日志打印真实生效的 providers 与线程参数；Windows Lite 安装包内置 onnxruntime-directml，自动启用 N 卡/A 卡/Intel 核显 GPU 加速"
+  "version": "1.0.36",
+  "build": 2026121017,
+  "released_at": "2026-12-10 17:58",
+  "notes": "Windows 正式包切回标准 onnxruntime 1.32+ 修复 Qwen3.5-0.8B 算子兼容问题（保留 OCR 内存池与线程提速）；新增防分镜首尾串帧裁边与精确帧截断（GIF 与悬停预览不再闪出前后镜头）；修复 Qwen3.5 加载失败静默降级日志及模型目录打开报错"
 }

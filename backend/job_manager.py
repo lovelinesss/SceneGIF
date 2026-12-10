@@ -1401,16 +1401,29 @@ def run_job(job_id: str):
 
             # 3.8 Local AI Visual + Script Auto-Tagging (86% -> 92%, 100% local Qwen3.5-0.8B)
             try:
-                set_video_pct(86, "🏷️ 本地 Qwen3.5 正在结合画面与文案打标...", quiet_log=False)
+                from .local_qwen35 import get_qwen35_engine, get_qwen35_load_error
                 from .visual_tagger import tag_scenes_batch
+
+                qwen35_eng = get_qwen35_engine()
+                qwen35_err = get_qwen35_load_error()
+                if qwen35_eng is None:
+                    err_hint = f"（原因: {qwen35_err}）" if qwen35_err else ""
+                    log(f"[{safe_name}] 警告：本地 Qwen3.5-0.8B 加载失败{err_hint}，已降级为关键词规则打标")
+                    set_video_pct(86, "本地 Qwen3.5 未就绪，已降级为关键词规则打标...", quiet_log=True)
+                else:
+                    set_video_pct(86, "本地 Qwen3.5 正在结合画面与文案打标...", quiet_log=False)
 
                 def tag_progress(done, total):
                     local_pct = 86.0 + (done / max(total, 1)) * 4.0
-                    set_video_pct(local_pct, f"🏷️ 本地 Qwen3.5 正在打标 ({done}/{max(total, 1)})...", quiet_log=True)
+                    label = "本地 Qwen3.5 正在打标" if qwen35_eng is not None else "关键词规则打标"
+                    set_video_pct(local_pct, f"{label} ({done}/{max(total, 1)})...", quiet_log=True)
 
                 tagged_cnt = tag_scenes_batch(scene_results, force=True, progress_callback=tag_progress)
-                if tagged_cnt > 0:
-                    log(f"[{safe_name}] 🏷️ 本地 Qwen3.5 自动打标完成（已为 {tagged_cnt} 个分镜结合画面与文案贴上标签）")
+                if qwen35_eng is not None:
+                    if tagged_cnt > 0:
+                        log(f"[{safe_name}] 本地 Qwen3.5 自动打标完成（已为 {tagged_cnt}/{len(scene_results)} 个分镜结合画面与文案贴上标签）")
+                else:
+                    log(f"[{safe_name}] 已降级为关键词规则打标（仅匹配 {tagged_cnt}/{len(scene_results)} 个分镜，请检查 Qwen3.5 模型或 onnxruntime 版本）")
             except Exception as tag_err:
                 logger.warning(f"Visual auto-tagging skipped: {tag_err}")
 

@@ -515,11 +515,17 @@ class LocalQwen35Engine:
 _ENGINE: Optional[LocalQwen35Engine] = None
 _ENGINE_LOCK = threading.Lock()
 _ENGINE_FAILED = False
+_ENGINE_LOAD_ERROR: Optional[str] = None
+
+
+def get_qwen35_load_error() -> Optional[str]:
+    """Return the last load error string if Qwen3.5-0.8B failed to initialize."""
+    return _ENGINE_LOAD_ERROR
 
 
 def get_qwen35_engine() -> Optional[LocalQwen35Engine]:
     """Lazily initialize and share the single Qwen3.5-0.8B ONNX engine across modules."""
-    global _ENGINE, _ENGINE_FAILED
+    global _ENGINE, _ENGINE_FAILED, _ENGINE_LOAD_ERROR
     if _ENGINE is not None:
         return _ENGINE
     if _ENGINE_FAILED:
@@ -532,12 +538,15 @@ def get_qwen35_engine() -> Optional[LocalQwen35Engine]:
         model_dir = find_qwen35_model_dir()
         if model_dir is None or ort is None or np is None:
             _ENGINE_FAILED = True
+            _ENGINE_LOAD_ERROR = "模型文件未安装或 onnxruntime 不可用"
             return None
         try:
             _ENGINE = LocalQwen35Engine(model_dir)
+            _ENGINE_LOAD_ERROR = None
             logger.info(f"Loaded shared local Qwen3.5-0.8B ONNX engine from {model_dir}")
         except Exception as e:
-            logger.warning(f"Failed to load local Qwen3.5-0.8B ONNX engine: {e}")
+            _ENGINE_LOAD_ERROR = str(e)
+            logger.error(f"Failed to load local Qwen3.5-0.8B ONNX engine: {e}")
             _ENGINE_FAILED = True
             _ENGINE = None
         return _ENGINE
@@ -545,7 +554,7 @@ def get_qwen35_engine() -> Optional[LocalQwen35Engine]:
 
 def unload_qwen35_model() -> bool:
     """Release the shared Qwen3.5-0.8B ONNX sessions from RAM when idle."""
-    global _ENGINE, _ENGINE_FAILED
+    global _ENGINE, _ENGINE_FAILED, _ENGINE_LOAD_ERROR
     with _ENGINE_LOCK:
         if _ENGINE is None:
             return False
@@ -557,5 +566,6 @@ def unload_qwen35_model() -> bool:
             pass
         _ENGINE = None
         _ENGINE_FAILED = False
+        _ENGINE_LOAD_ERROR = None
         gc.collect()
         return True

@@ -197,9 +197,21 @@ def export_scene(
     if progress_callback:
         progress_callback(f"分镜 {scene_index}: 正在生成分镜动图...")
 
-    # 1. Fast single-input / single-output GIF:
-    #    fast_bilinear + 128-color diff palette + bayer dithering + rectangle diff_mode
-    #    (~40-50% faster CPU encoding & ~35-50% smaller GIF files with crisp motion)
+    # 1. Fast single-input / single-output GIF with boundary anti-bleed trimming:
+    #    - Trim ~0.12s (~3-4 frames at 30fps) from cut boundaries so trailing frames of the previous
+    #      shot and leading frames/transitions of the next shot never leak into the exported GIF.
+    #    - Keep `-ss` before `-i` for fast keyframe seek, and place `-t` AFTER `-i` so FFmpeg cuts
+    #      on exact decoded PTS frames instead of demuxer packet DTS (prevents 1-3 frame tail bleed).
+    if duration >= 0.70:
+        head_trim = 0.12 if start > 0.05 else 0.0
+        tail_trim = 0.12
+    else:
+        safe_trim = min(0.06, duration * 0.12)
+        head_trim = safe_trim if start > 0.05 else 0.0
+        tail_trim = safe_trim
+    eff_start = start + head_trim
+    eff_duration = max(0.20, duration - head_trim - tail_trim)
+
     vf_gif = (
         f"fps={gif_fps},scale=-2:{gif_height}:flags=fast_bilinear,"
         f"split[s0][s1];"
@@ -211,9 +223,9 @@ def export_scene(
         "-y",
         "-nostdin",
         "-threads", "2",
-        "-ss", f"{start:.3f}",
-        "-t", f"{duration:.3f}",
+        "-ss", f"{eff_start:.3f}",
         "-i", str(video_path),
+        "-t", f"{eff_duration:.3f}",
         "-an",
         "-sn",
         "-dn",

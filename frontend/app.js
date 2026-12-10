@@ -2122,9 +2122,11 @@ function _ensureWbHoverVideoEl() {
   v.addEventListener('timeupdate', () => {
     if (!_wbHoverActiveContainer || v.paused) return;
     const { start, end } = _wbHoverSegment;
-    if (end > start + 0.15 && v.currentTime >= end - 0.04) {
+    const safeStart = (start > 0.05 && end - start >= 0.6) ? start + 0.08 : start;
+    const safeEnd = (end - start >= 0.6) ? end - 0.12 : end - 0.04;
+    if (safeEnd > safeStart + 0.15 && v.currentTime >= safeEnd) {
       try {
-        v.currentTime = start;
+        v.currentTime = safeStart;
       } catch (e) {}
     }
   });
@@ -2483,9 +2485,10 @@ function handleSceneMediaHover(container, isEnter, immediate = false) {
 
       const seekAndPlay = () => {
         if (_wbHoverActiveContainer !== container) return;
+        const safeStartSec = (startSec > 0.05 && endSec - startSec >= 0.6) ? startSec + 0.08 : startSec;
         try {
-          if (Math.abs(v.currentTime - startSec) > 0.08) {
-            v.currentTime = startSec;
+          if (Math.abs(v.currentTime - safeStartSec) > 0.08) {
+            v.currentTime = safeStartSec;
           }
         } catch (e) {}
         v.muted = _wbHoverUserMuted;
