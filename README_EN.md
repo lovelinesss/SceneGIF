@@ -56,7 +56,7 @@
   <tr>
     <td width="50%">
       <b>100% Local & Offline · Zero API Cost</b><br>
-      Scene splitting, speech recognition, subtitle calibration, and 14-element tagging all run locally — no API keys, no cloud uploads.
+      Scene splitting, speech recognition, subtitle calibration, and visual+script tagging all run locally — no API keys, no cloud uploads.
     </td>
     <td width="50%">
       <b>136–185 MB Lite Builds · Built-In Model Manager</b><br>
@@ -65,8 +65,8 @@
   </tr>
   <tr>
     <td>
-      <b>Unified Qwen3.5-0.8B · 14-Element Auto-Tagging</b><br>
-      One compact native multimodal ONNX model powers both the ASR/OCR subtitle referee and 14-element image+script tagging.
+      <b>Unified Qwen3.5-0.8B · Dual-Dimension Auto-Tagging</b><br>
+      One compact native multimodal ONNX model powers both the ASR/OCR subtitle referee and local image+script auto-tagging.
     </td>
     <td>
       <b>Golden First-3s Focus · Hover Audio Workbench</b><br>
@@ -92,16 +92,16 @@
 - **Fast Scene Splitting & Multi-Format Export**
   - Uses FFmpeg scene-change detection to split any short-form video into individual shots, exporting crisp covers, lightweight scene GIFs, **Animated 3×3 Contact Sheets**, **Interactive HTML Review Reports**, and **Structured Excel Storyboard Sheets**.
   - Clean macOS-inspired segmented controls for sensitivity, GIF max width, FPS, ASR engine, and subtitle calibration, with disk-backed preferences, smooth OS-following Light/Dark mode, and instant **Chinese / English UI toggle**.
-- **100% Local AI Speech Recognition, Subtitle Referee & 14-Element Auto-Tagging**
+- **100% Local AI Speech Recognition, Subtitle Referee & Visual+Script Auto-Tagging**
   - Runs local **Qwen3-ASR** / **Paraformer** (`sherpa-onnx`) + **PP-OCRv5** hard-caption OCR completely offline — zero cloud API keys, zero privacy upload.
-  - Upgraded to unified **Qwen3.5-0.8B Native Multimodal ONNX** (replacing legacy Qwen3-0.6B + Chinese-CLIP): powers both the **ASR/OCR subtitle referee** and **14-element local image+script tagging** (Demand, Audience, Type, Feature, Pain Point, Scenario, Category PK, USP, Authority, Co-framing, Super Effect, Symbolic Action, Experiment, Emotion).
+  - Upgraded to unified **Qwen3.5-0.8B Native Multimodal ONNX** (replacing legacy Qwen3-0.6B + Chinese-CLIP): powers both the **ASR/OCR subtitle referee** and **local image+script dual-dimension auto-tagging**.
 - **Built-In Domestic-Mirror AI Model Manager & Lightweight Lite Builds**
   - Ship lightweight no-model builds (**139–196 MB** for macOS/Windows). Open the bottom-left version pill → **AI Model Manager** to download, upgrade, resume, or clean local models via fast mirrors (`ModelScope / hf-mirror / gh-proxy` + HuggingFace/GitHub failover).
 - **Interactive Storyboard Workbench & Golden First-3-Seconds Focus**
   - Hover any shot for smooth inline video playback (with synced audio/mute toggle).
   - Automatically highlights the **⚡ Golden First 3 Seconds Hook Zone** with a dedicated border, filter pill, and one-click hook copy button.
 - **Inspiration Library**
-  - Save standout shots (auto-clipped MP4 segments at your chosen resolution) and viral quotes into a local SQLite gallery. Supports 14-element tag filters, custom tag presets, and one-click Excel / pure-script export.
+  - Save standout shots (auto-clipped MP4 segments at your chosen resolution) and viral quotes into a local SQLite gallery. Supports structured tag filters, custom tag presets, and one-click Excel / pure-script export.
 - **Chrome / Edge Companion Extension (`browser_extension/`, `v1.0.16`)**
   - Adds a compact dual-pill floating bar (`⚡ Push` + `⬇ Download`) on feed cards across Douyin, TikTok, Xiaohongshu (RedNote), Bilibili, OceanEngine, Chanmama, etc. (with infinite-scroll viewport tracking & live glassmorphic progress cards):
     - **`⚡ Push`**: Silently sends the video into your local SceneGIF splitting queue.
@@ -129,7 +129,7 @@ Download the lightweight no-model packages from [**GitHub Releases (v1.0.33)**](
 
 > **Note**: This repository contains **source code only** — offline AI model weights and FFmpeg binaries are **not** bundled in Git.
 > - **Works out of the box without any models**: Scene splitting, GIF / HTML Grid / Excel export, Inspiration Library, and browser extension push/download all run cleanly without AI models.
-> - To enable **offline ASR, subtitle referee & 14-element local tagging**, simply click the bottom-left version pill → **AI Model Manager** inside the app to download models with one click.
+> - To enable **offline ASR, subtitle referee & local visual+script tagging**, simply click the bottom-left version pill → **AI Model Manager** inside the app to download models with one click.
 
 ### 1. Clone & Install Python Dependencies
 ```bash
@@ -151,7 +151,7 @@ Launch SceneGIF and click the bottom-left version pill → **AI Model Manager** 
 
 | Model | Size | Purpose | Primary Mirror | Target Directory |
 | :--- | :---: | :--- | :--- | :--- |
-| **Qwen3.5-0.8B Native Multimodal** (`q4 ONNX`) | 725 MB | Subtitle referee + 14-element image+script tagging | `hf-mirror.com` / HuggingFace | `models/qwen3.5-0.8b-onnx/` |
+| **Qwen3.5-0.8B Native Multimodal** (`q4 ONNX`) | 725 MB | Subtitle referee + image+script auto-tagging | `hf-mirror.com` / HuggingFace | `models/qwen3.5-0.8b-onnx/` |
 | **Qwen3-ASR 0.6B** (`int8`) | 941 MB | High-accuracy offline ASR (dialects & loud BGM) | `gh-proxy.com` / GitHub | `models/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25/` |
 | **Paraformer-zh** (`int8`) | 232 MB | Fast lightweight offline ASR fallback | `hf-mirror.com` / HuggingFace | `models/sherpa-onnx-paraformer-zh-2023-09-14/` |
 | **PP-OCRv5 Subtitle OCR** | 85 MB | High-precision hard-burned caption extraction | `modelscope.cn` / `hf-mirror.com` | `models/ocr/` |
@@ -188,7 +188,7 @@ SceneGIF/
 │   ├── subtitle_ocr.py     # RapidOCR subtitle scan & phonetic calibration
 │   ├── local_qwen35.py     # Shared local Qwen3.5-0.8B native multimodal ONNX engine
 │   ├── text_referee.py     # Subtitle referee & script semantic classifier
-│   ├── visual_tagger.py    # 14-element local image+script auto-tagging
+│   ├── visual_tagger.py    # Local image+script dual-dimension auto-tagging
 │   ├── model_manager.py    # In-app domestic-mirror AI Model Manager
 │   ├── favorites_db.py     # Local SQLite Inspiration Library
 │   ├── url_downloader.py   # Watermark-free video & photo carousel downloader
