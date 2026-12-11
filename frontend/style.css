@@ -3220,8 +3220,17 @@ body.standalone-mode #wbPopoutBtn {
   object-fit: cover;
   border-radius: inherit;
   z-index: 2;
-  background: #000;
+  background: transparent;
   pointer-events: none;
+}
+
+.scene-media .scene-inline-video {
+  opacity: 0;
+  transition: opacity 0.1s ease-out;
+}
+
+.scene-media .scene-inline-video.is-frame-ready {
+  opacity: 1;
 }
 
 .scene-media .time-pill {

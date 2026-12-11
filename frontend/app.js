@@ -2140,6 +2140,11 @@ function stopWorkbenchHoverVideo() {
     _wbHoverActiveContainer = null;
   }
   if (_wbHoverVideoEl) {
+    _wbHoverVideoEl.classList.remove('is-frame-ready');
+    if (_wbHoverVideoEl._revealTimer) {
+      clearTimeout(_wbHoverVideoEl._revealTimer);
+      _wbHoverVideoEl._revealTimer = null;
+    }
     try {
       _wbHoverVideoEl.pause();
     } catch (e) {}
@@ -2474,6 +2479,11 @@ function handleSceneMediaHover(container, isEnter, immediate = false) {
       _wbHoverActiveContainer = container;
       _wbHoverSegment = { start: startSec, end: endSec };
 
+      v.classList.remove('is-frame-ready');
+      if (v._revealTimer) {
+        clearTimeout(v._revealTimer);
+        v._revealTimer = null;
+      }
       if (v.dataset.srcUrl !== _wbVideoUrl) {
         v.dataset.srcUrl = _wbVideoUrl;
         v.src = _wbVideoUrl;
@@ -2483,14 +2493,39 @@ function handleSceneMediaHover(container, isEnter, immediate = false) {
       }
       container.classList.add('is-video-playing');
 
+      const revealWhenReady = () => {
+        if (_wbHoverActiveContainer !== container) return;
+        const doReveal = () => {
+          if (_wbHoverActiveContainer !== container) return;
+          if (v._revealTimer) {
+            clearTimeout(v._revealTimer);
+            v._revealTimer = null;
+          }
+          v.classList.add('is-frame-ready');
+        };
+        if (typeof v.requestVideoFrameCallback === 'function') {
+          v.requestVideoFrameCallback(() => doReveal());
+        } else {
+          requestAnimationFrame(() => doReveal());
+        }
+        // Safety fallback in case video frame callback doesn't fire on paused/short clips
+        v._revealTimer = setTimeout(doReveal, 260);
+      };
+
       const seekAndPlay = () => {
         if (_wbHoverActiveContainer !== container) return;
         const safeStartSec = (startSec > 0.05 && endSec - startSec >= 0.6) ? startSec + 0.08 : startSec;
-        try {
-          if (Math.abs(v.currentTime - safeStartSec) > 0.08) {
+        const needsSeek = Math.abs(v.currentTime - safeStartSec) > 0.08;
+        if (needsSeek) {
+          v.addEventListener('seeked', revealWhenReady, { once: true });
+          try {
             v.currentTime = safeStartSec;
+          } catch (e) {
+            revealWhenReady();
           }
-        } catch (e) {}
+        } else {
+          revealWhenReady();
+        }
         v.muted = _wbHoverUserMuted;
         const p = v.play();
         if (p && typeof p.then === 'function') {
