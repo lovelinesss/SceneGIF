@@ -1,8 +1,8 @@
 {
-  "version": "1.0.36",
-  "build": 2026121017,
-  "released_at": "2026-12-10 17:58",
-  "notes": "Windows 正式包切回标准 onnxruntime 1.32+ 修复 Qwen3.5-0.8B 算子兼容问题（保留 OCR 内存池与线程提速）；新增防分镜首尾串帧裁边与精确帧截断（GIF 与悬停预览不再闪出前后镜头）；修复 Qwen3.5 加载失败静默降级日志及模型目录打开报错",
+  "version": "1.0.37",
+  "build": 2026121109,
+  "released_at": "2026-12-11 09:54",
+  "notes": "纯 CPU 模式切换轻量 PP-OCRv5 rec_mobile（15.8MB，提速 5~8 倍且精度无损，保留 onnxruntime 1.32+ 完整兼容 Qwen3.5）；修复 Windows 11 64 位防切小核 ctypes 补丁并开启进程/线程 ABOVE_NORMAL 与禁用 EcoQoS；新增分镜 GIF 视觉边界帧自动检测裁剪，彻底消除首尾残余上下镜头串帧",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
   "patch_urls": [
     "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
@@ -10,7 +10,7 @@
     "https://raw.githubusercontent.com/lovelinesss/SceneGIF/updates/scenegif_patch.zip",
     "https://api.github.com/repos/lovelinesss/SceneGIF/contents/scenegif_patch.zip?ref=updates"
   ],
-  "patch_size": 373447,
-  "sha256": "e2b29dc807ef70aab7aa6e48d3c4cdbbc80e4f4b19c89f4297e7f84c3d710d6c",
+  "patch_size": 375187,
+  "sha256": "be699bdf1a12575512c91e4db3aeea6f743b14bab134716ad34e25025797ed3a",
   "files_count": 37
 }
