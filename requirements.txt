@@ -1,15 +1,16 @@
-numpy>=1.20.0
-sherpa-onnx>=1.10.0
-xlsxwriter>=3.0.0
-pywebview>=4.4.1
-rapidocr-onnxruntime>=1.2.0
-pypinyin>=0.50.0
-opencv-python>=4.5.0
-onnxruntime>=1.15.0
-shapely>=1.7.1
-pyclipper>=1.2.1
-Pillow>=9.0.0
-PyYAML>=5.4.0
-pythonnet>=3.0.0; platform_system=="Windows"
-pywin32-ctypes>=0.2.1; platform_system=="Windows"
-pyinstaller>=6.0.0
+# Pinned to exact verified v1.0.36 release versions (Python 3.12, Windows + macOS parity)
+numpy==2.5.5
+sherpa-onnx==2.0.4
+xlsxwriter==3.3.5
+pywebview==6.2.1
+rapidocr-onnxruntime==1.4.4
+pypinyin==0.55.0
+opencv-python==5.1.0.95
+onnxruntime==1.32.0
+shapely==2.2.0
+pyclipper==1.4.0
+Pillow==13.0.0
+PyYAML==6.0.4
+pythonnet==3.2.1; platform_system=="Windows"
+pywin32-ctypes==0.2.3; platform_system=="Windows"
+pyinstaller==6.22.3

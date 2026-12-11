@@ -137,10 +137,24 @@ DEFAULT_PRESET_TAGS: List[Dict[str, Any]] = [
         "builtin": True,
     },
     {
+        "tag": "产品展示",
+        "category": "visual",
+        "prompt": "手持产品瓶身/粉饼/礼盒开箱、桌面静物包装特写或满屏产品堆头展示",
+        "keywords": "礼盒,套装,堆头,开箱,瓶身,包装,正装",
+        "builtin": True,
+    },
+    {
+        "tag": "效果质地",
+        "category": "visual",
+        "prompt": "滴管滴出精华液体、倒出精油水润流动性、膏体/粉质/泡泡泥膜微距质地特写",
+        "keywords": "质地,滴管,流动性,水感,膏体,泥转泡,粉质,乳液,微距",
+        "builtin": True,
+    },
+    {
         "tag": "特征",
         "category": "visual",
-        "prompt": "04 特征：高价红圈截图、满屏金币/礼花特效、梗图打断、大字报花字或产品礼盒堆头展示",
-        "keywords": "礼盒,套装,堆头,截图,金币,礼花,花字",
+        "prompt": "04 特征：高价红圈截图、满屏金币/礼花特效、梗图打断、大字报花字或检测证书卡片",
+        "keywords": "截图,金币,礼花,花字,证书,红圈",
         "builtin": True,
     },
     {
@@ -171,7 +185,7 @@ def _find_clip_model_dir() -> Optional[Path]:
     return None
 
 
-_BUILTIN_TAG_SCHEMA_VERSION = 8
+_BUILTIN_TAG_SCHEMA_VERSION = 9
 
 
 def _sync_legacy_builtin_tags(saved: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], bool]:
@@ -562,7 +576,7 @@ class _ClipEngine:
 
 
 _SCRIPT_REGEX_RULES: Tuple[Tuple[str, re.Pattern], ...] = (
-    ("品类PK", re.compile(r"不要再买|别再买|不要用眼霜|不用眼霜|眼霜留给|不能天天敷|但油敷|不是普通|不如一滴油|不用粉底|不用遮瑕|和普通.{0,6}不一样")),
+    ("品类PK", re.compile(r"不要再买|别再买|千万别用|别再用|不要用.{0,5}(?:眼霜|气垫|干?散粉|粉底|面霜|水乳|洁面|面膜|素颜霜|定妆)|不用(?:眼霜|气垫|干?散粉|粉底|遮瑕)|(?:眼霜|干?散粉|气垫)留给|不能天天敷|但油敷|不是普通|不如一滴油|和普通.{0,6}不一样")),
     ("USP", re.compile(r"拍[0-9一二两三四五]+单|拍[0-9一]发[0-9一二三四五六七八九十]+|到手[0-9一二两三四五]+|只要\s*[0-9]+|送你?[0-9一二两三四五]+|买.{0,3}送|两位数|一片才|折下来|赶紧.{0,2}冲|添加了|含有|[内內]含|进口植物油|360度|冰感滚珠|冰冰凉凉|不用复杂手法|操作简单|简单顺手|亲油不亲水|早上一泵|晚上两泵|不用调|不用配|三效合一|多效合一|一抹清爽|吸收快")),
     ("权威背书", re.compile(r"大品牌|值得信赖|明星|演员.{0,6}推荐|代言人|娱乐圈|检测报告|专利|特证")),
     ("痛点", re.compile(r"怕.{0,4}老|断崖式.{0,2}老|很显老|分泌.{0,4}变少|踩.{0,2}太多坑|瞎折腾|不会保养|起皮|暗沉|垮脸|松弛|凹陷|下垂")),
@@ -696,12 +710,14 @@ def _strip_leading_emoji(tag: str) -> str:
 
 
 _QWEN35_BUILTIN_VISUAL_DESCRIPTIONS: Dict[str, str] = {
-    "符号动作": "人拿着眼油滚珠/滴管/刮痧板正在往眼周或脸上滚动涂抹按摩，或手在指尖滚动滚珠头、拉开冰箱拿产品",
+    "产品展示": "人手里拿着护肤品/化妆品瓶子、粉饼盒或礼盒对着镜头展示，或桌面产品静物/满屏产品堆头特写",
+    "效果质地": "滴管滴出精华液体、倒出油液/膏体/泡沫/粉质在手背或器皿上的微距质地特写（非往脸上涂）",
+    "符号动作": "人拿着眼油滚珠/滴管/粉扑/粉饼/刮痧板正在往脸上或眼周涂抹按压上妆，或手在指尖滚动滚珠头、拉开冰箱拿产品",
     "实验": "一好一坏同台对比实测实验（如碎纸屑测粘腻度、吸油纸测油腻、烧杯清水乳化对比、PH试纸或水分仪数值检测）",
     "同框": "背景梳妆台/货架摆满多瓶金色大牌化妆品，或画面左上角有明星圆形画中画/@推荐标签/多人同框",
-    "特征": "特写手持产品瓶子/礼盒开箱、满屏产品堆头、倾倒油液质感特写、或商城价格红圈截图与证书花字特效",
-    "超级效果": "左右或上下分屏前后效果对比图，或纯局部水光反光皮肤微距（无手持瓶子、无皱眉）",
-    "类型": "人物面对镜头正常口播讲解或居家自拍（手里没拿产品涂抹，也不是前后对比图）",
+    "特征": "电商商城价格红圈截图、满屏金币/礼花特效、大字报醒目花字卡片或专利检测证书展示",
+    "超级效果": "左右或上下分屏前后效果对比图，或纯局部水光反光/无瑕磨皮皮肤微距（无手持瓶子、无皱眉）",
+    "类型": "多人对话情景剧、双人访谈采访、走播街拍或有明确剧情演绎的多人互动画面",
 }
 
 
@@ -752,10 +768,11 @@ def _predict_visual_tag_qwen35(image_path: str, top_k: int = 3) -> Optional[List
         )
         prompt_lines.append(f"{ch}. {desc}")
 
-    # Hidden background/empty B-roll distractor
+    # Hidden generic talking-head / empty B-roll distractor so ordinary single-person talking-head
+    # frames do NOT get spammed with a generic visual tag like "类型".
     bg_ch = letters[idx]
     letter_to_tag[bg_ch] = "_bg_生活空镜"
-    prompt_lines.append(f"{bg_ch}. 室外街景、杂乱空镜或模糊背景（无人脸无产品）")
+    prompt_lines.append(f"{bg_ch}. 普通单人面对镜头说话讲解、日常居家自拍、或无产品特写的普通生活空镜")
 
     prompt = "\n".join(prompt_lines)
     try:
@@ -769,8 +786,8 @@ def _predict_visual_tag_qwen35(image_path: str, top_k: int = 3) -> Optional[List
 
     if not ranked:
         return []
-    # Suppress empty B-roll when distractor wins cleanly
-    if letter_to_tag.get(ranked[0][0]) == "_bg_生活空镜" and ranked[0][1] >= 0.55:
+    # Suppress generic talking-head / empty B-roll when distractor wins cleanly
+    if letter_to_tag.get(ranked[0][0]) == "_bg_生活空镜" and ranked[0][1] >= 0.35:
         return []
 
     out: List[Tuple[str, float]] = []
@@ -1002,7 +1019,9 @@ def predict_tags_for_scene(
         if script_tag:
             selected.append(script_tag)
         if visual_tag and visual_tag not in selected:
-            selected.append(visual_tag)
+            # Never append low-signal generic "类型" on top of a specific script tag
+            if not (script_tag and visual_tag == "类型"):
+                selected.append(visual_tag)
 
     return ", ".join(selected)
 

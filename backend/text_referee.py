@@ -1515,8 +1515,8 @@ def classify_script_tag_semantic(text: str, min_prob: float = 0.38) -> Optional[
     if engine is None or np is None:
         return None
 
-    prompt = (
-        "你是短视频带货14要素标注员，请为下方台词选1个最符合的分类字母（A到I）：\n"
+    prompt_prefix = (
+        "你是短视频带货脚本标注员，请为下方台词选1个最符合的分类字母（A到I）：\n"
         "A. 需求（用户白话需求，如不用粉底也能白净出门、以油养肤年轻好几岁）\n"
         "B. 人群（精准圈人群，如25岁往上、懒得护肤的用它、熬夜党/干皮）\n"
         "C. 痛点（肌肤焦虑或踩坑痛点，如暗沉蜡黄、断崖式衰老、起皮卡粉、糊一脸）\n"
@@ -1526,9 +1526,9 @@ def classify_script_tag_semantic(text: str, min_prob: float = 0.38) -> Optional[
         "G. 权威背书（大品牌信赖、明星同款/代言人、特证专利检测报告）\n"
         "H. 情绪（反向凡尔赛、假缺点真反转“除了贵没缺点”、马后炮骂醒）\n"
         "I. 普通过渡句（无明显上述要素）\n"
-        f"台词：“{cleaned[:60]}”\n"
-        "最符合的字母是："
     )
+    prompt_suffix = f"台词：“{cleaned[:60]}”\n最符合的字母是："
+    prompt = prompt_prefix + prompt_suffix
 
     try:
         if isinstance(engine, _Qwen35RefereeAdapter):
@@ -1541,8 +1541,7 @@ def classify_script_tag_semantic(text: str, min_prob: float = 0.38) -> Optional[
                         return None
                     ids.append(int(enc[0]))
                 _SCRIPT_CLASS_TOKEN_IDS = ids
-            pids = list(tok.encode(prompt))
-            logits = engine._engine.get_next_token_logits(pids)
+            logits = engine._engine.get_next_token_logits_with_prefix(prompt_prefix, prompt_suffix)
         else:
             if og is None:
                 return None

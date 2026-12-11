@@ -50,7 +50,7 @@ GITHUB_SSH_URL = f"git@github.com:{GITHUB_OWNER}/{GITHUB_REPO}.git"
 GITHUB_RAW_UPDATES_BASE = f"https://raw.githubusercontent.com/{GITHUB_OWNER}/{GITHUB_REPO}/{GITHUB_UPDATES_BRANCH}"
 
 SOURCE_EXCLUDE_DIRS = {
-    ".git", ".stitch", "models", "bin", "data", "venv", ".venv", "env",
+    ".git", ".stitch", "models", "bin", "data", "venv", ".venv", ".venv312", "env",
     "build", "dist", "updates", "updates_prev", "SceneGIF.iconset",
     "__pycache__", "tools", ".vscode", ".idea", "视频同级目录",
 }

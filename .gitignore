@@ -45,3 +45,4 @@ ehthumbs.db
 Thumbs.db
 error.log
 *.log
+.venv312/
