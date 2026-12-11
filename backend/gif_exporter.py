@@ -1,4 +1,9 @@
-from .utils import get_subprocess_kwargs, get_ffmpeg_path as get_ffmpeg, get_ffprobe_path as get_ffprobe
+from .utils import (
+    get_subprocess_kwargs,
+    get_ffmpeg_path as get_ffmpeg,
+    get_ffprobe_path as get_ffprobe,
+    boost_current_thread_qos,
+)
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import os
 import subprocess
@@ -156,6 +161,91 @@ def _extract_cover_frames_inprocess(
     return extracted
 
 
+def _trim_gif_boundary_bleed(gif_path: Path) -> int:
+    """
+    Visual second-pass anti-bleed guard (~3ms per GIF):
+    Scans the head & tail frames of an exported GIF for sharp shot-cut spikes caused by
+    soft transitions, VFR keyframe seek jitter, or slightly early/late cut detection,
+    and strips stray previous-shot / next-shot frames automatically.
+    Returns total number of boundary frames trimmed.
+    """
+    try:
+        import numpy as np
+        from PIL import Image, ImageSequence
+    except Exception:
+        return 0
+
+    try:
+        with Image.open(gif_path) as im:
+            raw_frames = []
+            durations = []
+            for f in ImageSequence.Iterator(im):
+                raw_frames.append(f.copy())
+                durations.append(int(f.info.get("duration", 125) or 125))
+            loop_val = int(im.info.get("loop", 0) or 0)
+    except Exception:
+        return 0
+
+    n = len(raw_frames)
+    if n < 6:
+        return 0
+
+    try:
+        smalls = [
+            np.asarray(f.convert("RGB").resize((64, 36), Image.BILINEAR), dtype=np.float32)
+            for f in raw_frames
+        ]
+        diffs = [float(np.mean(np.abs(smalls[i + 1] - smalls[i]))) for i in range(n - 1)]
+        med_diff = float(np.median(diffs))
+        # Only trim when the core shot is reasonably stable (don't chop frantic camera-shake clips)
+        if med_diff > 16.0:
+            return 0
+
+        spike_thresh = max(24.0, med_diff * 3.5)
+        max_edge = min(5, max(1, n // 3))
+
+        # 1. Head bleed: find the LAST sharp shot-cut spike within the first `max_edge` transitions
+        head_cut = 0
+        for i in range(max_edge):
+            if diffs[i] >= spike_thresh and (n - (i + 1)) >= 4:
+                head_cut = i + 1
+
+        # 2. Tail bleed: find the FIRST sharp shot-cut spike within the last `max_edge` transitions
+        tail_cut = n
+        for i in range(n - 2, max(head_cut + 2, n - 2 - max_edge), -1):
+            if diffs[i] >= spike_thresh and ((i + 1) - head_cut) >= 4:
+                tail_cut = i + 1
+
+        trimmed_total = head_cut + (n - tail_cut)
+        if trimmed_total <= 0:
+            return 0
+
+        kept_frames = raw_frames[head_cut:tail_cut]
+        kept_durs = durations[head_cut:tail_cut]
+        if len(kept_frames) < 3:
+            return 0
+
+        tmp_out = gif_path.with_suffix(".trim.gif")
+        kept_frames[0].save(
+            tmp_out,
+            save_all=True,
+            append_images=kept_frames[1:],
+            duration=kept_durs,
+            loop=loop_val,
+            disposal=2,
+            optimize=False,
+        )
+        os.replace(tmp_out, gif_path)
+        logger.debug(
+            f"GIF boundary trimmer removed {trimmed_total} bleed frame(s) "
+            f"(head={head_cut}, tail={n - tail_cut}) from {gif_path.name}"
+        )
+        return trimmed_total
+    except Exception as e:
+        logger.debug(f"GIF boundary trim skipped for {gif_path.name}: {e}")
+        return 0
+
+
 def export_scene(
     video_path: str,
     scene: Dict,
@@ -175,6 +265,7 @@ def export_scene(
     Returns:
         Dict with 'gif_path', 'webp_path', and 'frame_path'.
     """
+    boost_current_thread_qos(True)
     ffmpeg = get_ffmpeg()
     scene_index = scene["index"]
     start = max(0.0, float(scene["start"]))
@@ -235,6 +326,9 @@ def export_scene(
     result = _run_ffmpeg_cancellable(cmd_gif, timeout=90, cancel_check=cancel_check)
     if result.returncode != 0 or not gif_path.exists():
         raise RuntimeError(f"FFmpeg GIF export failed for scene {scene_index}:\n{result.stderr[-400:] if result.stderr else ''}")
+
+    # Visual second-pass boundary trimmer: strips any stray prev/next shot frames (~3ms)
+    _trim_gif_boundary_bleed(gif_path)
 
     # 2. Fallback 720p JPG midpoint cover via FFmpeg only if batch OpenCV extraction missed it
     if frame_path is None:

@@ -281,7 +281,8 @@ def disable_process_power_throttling(high_priority: bool = False) -> bool:
     """
     Opt out of Windows 11 Efficiency Mode (EcoQoS / Power Throttling) on BOTH the
     process and current worker thread so minimizing SceneGIF or switching to Chrome
-    never relegates AI ONNX (PP-OCRv5 / ASR / CLIP) or FFmpeg threads to throttled E-cores.
+    never relegates AI ONNX (PP-OCRv5 / ASR / Qwen3.5) or FFmpeg threads to throttled E-cores.
+    Uses explicit 64-bit ctypes argtypes/restype so HANDLEs & pointers are never truncated on x64.
     """
     import sys
     if sys.platform != "win32":
@@ -297,25 +298,83 @@ def disable_process_power_throttling(high_priority: bool = False) -> bool:
             ]
 
         kernel32 = ctypes.windll.kernel32
+        kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+        kernel32.GetCurrentThread.restype = ctypes.c_void_p
         h_proc = kernel32.GetCurrentProcess()
         h_thread = kernel32.GetCurrentThread()
 
         # ProcessPowerThrottling = 4, ThreadPowerThrottling = 3
-        # Version = 1, EXECUTION_SPEED = 0x1, StateMask = 0 (disable throttling)
-        state = POWER_THROTTLING_STATE()
-        state.Version = 1
-        state.ControlMask = 0x1
-        state.StateMask = 0x0
-        kernel32.SetProcessInformation(h_proc, 4, ctypes.byref(state), ctypes.sizeof(state))
-        try:
-            kernel32.SetThreadInformation(h_thread, 3, ctypes.byref(state), ctypes.sizeof(state))
-        except Exception:
-            pass
+        # Version = 1, EXECUTION_SPEED = 0x1, StateMask = 0 (explicitly disable EcoQoS throttling)
+        state = POWER_THROTTLING_STATE(Version=1, ControlMask=0x1, StateMask=0x0)
 
-        # Use ABOVE_NORMAL during active video/OCR jobs so switching to Chrome/Edge doesn't starve OCR threads
+        proc_qos_ok = False
+        fn_set_proc = getattr(kernel32, "SetProcessInformation", None)
+        if fn_set_proc is not None:
+            fn_set_proc.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong]
+            fn_set_proc.restype = ctypes.c_int
+            proc_qos_ok = bool(fn_set_proc(h_proc, 4, ctypes.byref(state), ctypes.sizeof(state)))
+
+        thread_qos_ok = False
+        fn_set_thread = getattr(kernel32, "SetThreadInformation", None)
+        if fn_set_thread is not None:
+            fn_set_thread.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong]
+            fn_set_thread.restype = ctypes.c_int
+            thread_qos_ok = bool(fn_set_thread(h_thread, 3, ctypes.byref(state), ctypes.sizeof(state)))
+
+        # Use ABOVE_NORMAL during active video/OCR jobs so switching to Chrome/Edge doesn't starve workers
         NORMAL_PRIORITY_CLASS = 0x00000020
         ABOVE_NORMAL_PRIORITY_CLASS = 0x00008000
-        kernel32.SetPriorityClass(h_proc, ABOVE_NORMAL_PRIORITY_CLASS if high_priority else NORMAL_PRIORITY_CLASS)
+        kernel32.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        kernel32.SetPriorityClass.restype = ctypes.c_int
+        proc_prio_ok = bool(
+            kernel32.SetPriorityClass(h_proc, ABOVE_NORMAL_PRIORITY_CLASS if high_priority else NORMAL_PRIORITY_CLASS)
+        )
+
+        # Thread priority: THREAD_PRIORITY_ABOVE_NORMAL (1) vs THREAD_PRIORITY_NORMAL (0)
+        kernel32.SetThreadPriority.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        kernel32.SetThreadPriority.restype = ctypes.c_int
+        thread_prio_ok = bool(kernel32.SetThreadPriority(h_thread, 1 if high_priority else 0))
+
+        if high_priority:
+            logger.info(
+                f"Windows 11 High-Perf QoS active: proc_qos={proc_qos_ok}, thread_qos={thread_qos_ok}, "
+                f"proc_prio={proc_prio_ok}, thread_prio={thread_prio_ok}"
+            )
+        return proc_qos_ok or thread_qos_ok or proc_prio_ok
+    except Exception as e:
+        logger.debug(f"disable_process_power_throttling skipped: {e}")
+        return False
+
+
+def boost_current_thread_qos(enable: bool = True) -> bool:
+    """Disable thread-level EcoQoS & boost priority on worker pool threads (Windows 11)."""
+    import sys
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+
+        class POWER_THROTTLING_STATE(ctypes.Structure):
+            _fields_ = [
+                ("Version", ctypes.c_ulong),
+                ("ControlMask", ctypes.c_ulong),
+                ("StateMask", ctypes.c_ulong),
+            ]
+
+        kernel32 = ctypes.windll.kernel32
+        kernel32.GetCurrentThread.restype = ctypes.c_void_p
+        h_thread = kernel32.GetCurrentThread()
+
+        fn_set_thread = getattr(kernel32, "SetThreadInformation", None)
+        if fn_set_thread is not None:
+            fn_set_thread.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong]
+            fn_set_thread.restype = ctypes.c_int
+            state = POWER_THROTTLING_STATE(Version=1, ControlMask=0x1 if enable else 0x0, StateMask=0x0)
+            fn_set_thread(h_thread, 3, ctypes.byref(state), ctypes.sizeof(state))
+
+        kernel32.SetThreadPriority.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        kernel32.SetThreadPriority.restype = ctypes.c_int
+        kernel32.SetThreadPriority(h_thread, 1 if enable else 0)
         return True
     except Exception:
         return False
@@ -517,4 +576,5 @@ def get_report_filename(video_filename: str, suffix: str) -> str:
     if len(stem) > 15:
         stem = stem[:15] + "..."
     return f"{stem}_{suffix}"
+
 

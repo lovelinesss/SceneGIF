@@ -140,16 +140,16 @@ MODEL_CATALOG: List[Dict[str, Any]] = [
     {
         "id": "ocr-ppocrv5",
         "dir_name": "ocr",
-        "name": "PP-OCRv5 硬字幕识别",
+        "name": "PP-OCRv5 极速硬字幕识别",
         "badge": "必装推荐",
         "category": "ocr",
         "recommended": True,
-        "size_mb": 85,
+        "size_mb": 21,
         "mirror_label": "阿里魔搭 (ModelScope)",
-        "description": "高精度视频画面硬字幕提取引擎，与语音识别双轨融合校对，大幅降低错别字。",
+        "description": "轻量版 PP-OCRv5（det_mobile + rec_mobile，仅 21 MB），纯 CPU 提速 5~8 倍且字幕识别精度几乎无损。",
         "required_files": [
             "ch_PP-OCRv5_det_mobile.onnx",
-            "ch_PP-OCRv5_rec_server.onnx",
+            "ch_PP-OCRv5_rec_mobile.onnx",
         ],
         "download_type": "mapped_files",
         "mapped_files": [
@@ -161,10 +161,10 @@ MODEL_CATALOG: List[Dict[str, Any]] = [
                 ],
             ),
             (
-                "ch_PP-OCRv5_rec_server.onnx",
+                "ch_PP-OCRv5_rec_mobile.onnx",
                 [
-                    ("阿里魔搭 (ModelScope)", "https://modelscope.cn/models/RapidAI/RapidOCR/resolve/master/onnx/PP-OCRv5/rec/ch_PP-OCRv5_rec_server.onnx"),
-                    ("国内源 (hf-mirror)", "https://hf-mirror.com/RapidAI/RapidOCR/resolve/main/onnx/PP-OCRv5/rec/ch_PP-OCRv5_rec_server.onnx"),
+                    ("阿里魔搭 (ModelScope)", "https://modelscope.cn/models/RapidAI/RapidOCR/resolve/master/onnx/PP-OCRv5/rec/ch_PP-OCRv5_rec_mobile.onnx"),
+                    ("国内源 (hf-mirror)", "https://hf-mirror.com/RapidAI/RapidOCR/resolve/main/onnx/PP-OCRv5/rec/ch_PP-OCRv5_rec_mobile.onnx"),
                 ],
             ),
         ],

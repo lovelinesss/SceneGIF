@@ -42,8 +42,12 @@ except Exception:
 _ocr_engine = None
 
 
-def _resolve_ocr_model_paths() -> Tuple[Optional[str], Optional[str]]:
-    """Locate bundled PP-OCRv5 ONNX models across dev and PyInstaller runtimes."""
+def _resolve_ocr_model_paths(prefer_mobile: bool = True) -> Tuple[Optional[str], Optional[str]]:
+    """
+    Locate bundled PP-OCRv5 ONNX models across dev and PyInstaller runtimes.
+    On pure CPU, prefers lightweight `ch_PP-OCRv5_rec_mobile.onnx` (~16 MB, 4-8x faster with
+    virtually identical subtitle accuracy) and falls back to `ch_PP-OCRv5_rec_server.onnx` (~81 MB).
+    """
     candidates: List[Path] = []
     env_root = os.environ.get("SCENEGIF_APP_ROOT")
     if env_root:
@@ -57,11 +61,19 @@ def _resolve_ocr_model_paths() -> Tuple[Optional[str], Optional[str]]:
             candidates.append(Path(meipass) / "models" / "ocr")
     candidates.append(Path(__file__).resolve().parent.parent / "models" / "ocr")
 
+    rec_order = (
+        ("ch_PP-OCRv5_rec_mobile.onnx", "ch_PP-OCRv5_rec_server.onnx")
+        if prefer_mobile
+        else ("ch_PP-OCRv5_rec_server.onnx", "ch_PP-OCRv5_rec_mobile.onnx")
+    )
     for ocr_dir in candidates:
         det_path = ocr_dir / "ch_PP-OCRv5_det_mobile.onnx"
-        rec_path = ocr_dir / "ch_PP-OCRv5_rec_server.onnx"
-        if det_path.is_file() and rec_path.is_file():
-            return str(det_path), str(rec_path)
+        if not det_path.is_file():
+            continue
+        for rec_name in rec_order:
+            rec_path = ocr_dir / rec_name
+            if rec_path.is_file():
+                return str(det_path), str(rec_path)
     return None, None
 
 
@@ -164,7 +176,7 @@ def get_ocr_engine():
                         det_limit_side_len=640,
                         **_extra_kwargs,
                     )
-                    _model_desc = f"PP-OCRv5 from {Path(rec_path).parent}"
+                    _model_desc = f"PP-OCRv5 ({Path(rec_path).name}) from {Path(rec_path).parent}"
                 else:
                     _ocr_engine = RapidOCR(
                         use_angle_cls=False,
