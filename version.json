@@ -1,8 +1,8 @@
 {
-  "version": "1.0.38",
-  "build": 2026121110,
-  "released_at": "2026-12-11 10:42",
-  "notes": "修复工作台悬停播放分镜视频时的闪黑与闪旧帧问题：改为透明底并等待目标帧真正解码上屏后再淡入显示",
+  "version": "1.0.39",
+  "build": 2026121123,
+  "released_at": "2026-12-11 23:57",
+  "notes": "本地 Qwen3.5-0.8B 打标提速 4.5~5 倍（新增视觉与文案双前缀 KV/Recurrent 状态缓存、释放硬件档位性能大核线程与 24GB+ 内存池）；优化 AI 标签分布（修复满屏「类型」、补强「品类PK」句式）并新增「产品展示」「效果质地」视觉标签；锁定 requirements.txt 依赖版本与正式包完全一致",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
   "patch_urls": [
     "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
@@ -10,7 +10,7 @@
     "https://raw.githubusercontent.com/lovelinesss/SceneGIF/updates/scenegif_patch.zip",
     "https://api.github.com/repos/lovelinesss/SceneGIF/contents/scenegif_patch.zip?ref=updates"
   ],
-  "patch_size": 375334,
-  "sha256": "f3b40a6111721eb493bce79e7e22f8a6da28f6694cd6be6240f1e2ae880296c3",
+  "patch_size": 377125,
+  "sha256": "1f41deda52f5b5ff96d14c4cb54bc30aab47756d016449f370ea57a2592f5ba8",
   "files_count": 37
 }
