@@ -1,8 +1,8 @@
 {
-  "version": "1.0.37",
-  "build": 2026121109,
-  "released_at": "2026-12-11 09:54",
-  "notes": "纯 CPU 模式切换轻量 PP-OCRv5 rec_mobile（15.8MB，提速 5~8 倍且精度无损，保留 onnxruntime 1.32+ 完整兼容 Qwen3.5）；修复 Windows 11 64 位防切小核 ctypes 补丁并开启进程/线程 ABOVE_NORMAL 与禁用 EcoQoS；新增分镜 GIF 视觉边界帧自动检测裁剪，彻底消除首尾残余上下镜头串帧",
+  "version": "1.0.38",
+  "build": 2026121110,
+  "released_at": "2026-12-11 10:42",
+  "notes": "修复工作台悬停播放分镜视频时的闪黑与闪旧帧问题：改为透明底并等待目标帧真正解码上屏后再淡入显示",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
   "patch_urls": [
     "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
@@ -10,7 +10,7 @@
     "https://raw.githubusercontent.com/lovelinesss/SceneGIF/updates/scenegif_patch.zip",
     "https://api.github.com/repos/lovelinesss/SceneGIF/contents/scenegif_patch.zip?ref=updates"
   ],
-  "patch_size": 375187,
-  "sha256": "be699bdf1a12575512c91e4db3aeea6f743b14bab134716ad34e25025797ed3a",
+  "patch_size": 375334,
+  "sha256": "f3b40a6111721eb493bce79e7e22f8a6da28f6694cd6be6240f1e2ae880296c3",
   "files_count": 37
 }
