@@ -492,70 +492,18 @@ class LocalQwen35Engine:
 
             return self.tokenizer.decode(generated, skip_special_tokens=True).strip()
 
-    def _get_vision_prefix_state(
-        self,
-        user_prompt: str,
-        assistant_prefix: str,
-    ) -> Tuple[int, Dict[str, np.ndarray], np.ndarray]:
-        """
-        Prefill & cache the static system-prompt KV + Conv/Recurrent states ONCE per tag prompt.
-        Reusing this prefix across all scenes in a video eliminates ~85% of decoder prefill compute
-        (~4.5-5x faster visual tagging on CPU with identical model weights).
-        """
-        cache_key = (user_prompt, assistant_prefix)
-        cached = self._vision_prefix_cache.get(cache_key)
-        if cached is not None:
-            return cached
-
-        prefix_txt = f"<|im_start|>system\n{user_prompt}<|im_end|>\n<|im_start|>user\n<|vision_start|>"
-        prefix_ids = self.tokenizer.encode(prefix_txt)
-        pre_len = len(prefix_ids)
-        pre_emb = self.embed_sess.run(None, {"input_ids": np.array([prefix_ids], dtype=np.int64)})[0]
-        pos_1d = np.arange(pre_len, dtype=np.int64)
-        pre_pos = np.stack([pos_1d[None, :], pos_1d[None, :], pos_1d[None, :]], axis=0)
-
-        feeds = {
-            "inputs_embeds": pre_emb,
-            "attention_mask": np.ones((1, pre_len), dtype=np.int64),
-            "position_ids": pre_pos,
-            "num_logits_to_keep": np.array(1, dtype=np.int64),
-        }
-        feeds.update(self._empty_cache(1))
-        out_names = ["logits"] + self.cache_outputs
-        outs = self.decoder_sess.run(out_names, feeds)
-
-        prefix_cache: Dict[str, np.ndarray] = {}
-        for name, val in zip(self.cache_outputs, outs[1:]):
-            if name.startswith("present."):
-                prefix_cache["past_key_values." + name[len("present.") :]] = val
-            else:
-                prefix_cache[name.replace("present_", "past_", 1)] = val
-
-        post_txt = (
-            f"<|vision_end|>请根据以上选项，只输出最符合这张截图的一个字母。<|im_end|>\n"
-            f"<|im_start|>assistant\n<think>\n\n</think>\n{assistant_prefix}"
-        )
-        post_ids = self.tokenizer.encode(post_txt)
-        post_emb = self.embed_sess.run(None, {"input_ids": np.array([post_ids], dtype=np.int64)})[0]
-
-        if len(self._vision_prefix_cache) >= 4:
-            self._vision_prefix_cache.clear()
-        entry = (pre_len, prefix_cache, post_emb)
-        self._vision_prefix_cache[cache_key] = entry
-        return entry
-
     def classify_vision_choices(
         self,
         img,
         user_prompt: str,
         choices: List[str],
         assistant_prefix: str = "答案：",
-        max_side: int = 256,
+        max_side: int = 224,
     ) -> List[Tuple[str, float]]:
         """
         Single-pass multimodal classification via next-token logit scoring over
-        `choices` (e.g. ['A', 'B', ...]) with cached static system-prompt KV/recurrent state.
-        Runs ~4.5-5x faster than re-prefilling the prompt per scene.
+        `choices` (e.g. ['A', 'B', ...]). Keeps Qwen3.5's native image-before-question
+        layout so Gated DeltaNet layers attend accurately to visual details.
         """
         if Image is None:
             raise RuntimeError("Pillow is required for classify_vision_choices")
@@ -563,8 +511,6 @@ class LocalQwen35Engine:
             return []
         with self._infer_lock:
             vision_sess = self._get_vision_sess()
-            pre_len, prefix_cache, post_emb = self._get_vision_prefix_state(user_prompt, assistant_prefix)
-
             pixel_values, grid_thw = self._preprocess_image(img, max_side=max_side)
             img_features = vision_sess.run(
                 None, {"pixel_values": pixel_values, "image_grid_thw": grid_thw}
@@ -572,33 +518,54 @@ class LocalQwen35Engine:
             num_img_tokens = img_features.shape[0]
             grid_h, grid_w = int(grid_thw[0, 1]), int(grid_thw[0, 2])
             llm_h, llm_w = grid_h // 2, grid_w // 2
-            post_len = post_emb.shape[1]
-            step_len = num_img_tokens + post_len
-            total_len = pre_len + step_len
 
-            step_embeds = np.concatenate([img_features[None, :, :], post_emb], axis=1)
-            pos_t = np.zeros(step_len, dtype=np.int64)
-            pos_h = np.zeros(step_len, dtype=np.int64)
-            pos_w = np.zeros(step_len, dtype=np.int64)
-            idx = 0
+            cache_key = (user_prompt, assistant_prefix)
+            tok_cached = self._vision_prefix_cache.get(cache_key)
+            if tok_cached is None:
+                pre_txt = "<|im_start|>user\n<|vision_start|>"
+                post_txt = (
+                    f"<|vision_end|>{user_prompt}<|im_end|>\n"
+                    f"<|im_start|>assistant\n<think>\n\n</think>\n{assistant_prefix}"
+                )
+                pre_ids = self.tokenizer.encode(pre_txt)
+                post_ids = self.tokenizer.encode(post_txt)
+                pre_emb = self.embed_sess.run(None, {"input_ids": np.array([pre_ids], dtype=np.int64)})[0]
+                post_emb = self.embed_sess.run(None, {"input_ids": np.array([post_ids], dtype=np.int64)})[0]
+                if len(self._vision_prefix_cache) >= 8:
+                    self._vision_prefix_cache.clear()
+                tok_cached = (len(pre_ids), {"pre": pre_emb}, post_emb)
+                self._vision_prefix_cache[cache_key] = tok_cached
+
+            img_start, pre_map, post_emb = tok_cached
+            pre_emb = pre_map["pre"]
+            post_len = post_emb.shape[1]
+            seq_len = img_start + num_img_tokens + post_len
+            inputs_embeds = np.concatenate([pre_emb, img_features[None, :, :], post_emb], axis=1)
+
+            pos_t = np.zeros(seq_len, dtype=np.int64)
+            pos_h = np.zeros(seq_len, dtype=np.int64)
+            pos_w = np.zeros(seq_len, dtype=np.int64)
+            for i in range(img_start):
+                pos_t[i] = pos_h[i] = pos_w[i] = i
+            idx = img_start
             for h_i in range(llm_h):
                 for w_i in range(llm_w):
-                    pos_t[idx] = pre_len
-                    pos_h[idx] = pre_len + h_i
-                    pos_w[idx] = pre_len + w_i
+                    pos_t[idx] = img_start
+                    pos_h[idx] = img_start + h_i
+                    pos_w[idx] = img_start + w_i
                     idx += 1
-            next_pos = pre_len + max(llm_h, llm_w)
-            for i in range(num_img_tokens, step_len):
+            next_pos = img_start + max(llm_h, llm_w)
+            for i in range(img_start + num_img_tokens, seq_len):
                 pos_t[i] = pos_h[i] = pos_w[i] = next_pos
                 next_pos += 1
 
             feeds = {
-                "inputs_embeds": step_embeds,
-                "attention_mask": np.ones((1, total_len), dtype=np.int64),
+                "inputs_embeds": inputs_embeds,
+                "attention_mask": np.ones((1, seq_len), dtype=np.int64),
                 "position_ids": np.stack([pos_t[None, :], pos_h[None, :], pos_w[None, :]], axis=0),
                 "num_logits_to_keep": np.array(1, dtype=np.int64),
             }
-            feeds.update(prefix_cache)
+            feeds.update(self._empty_cache(1))
             logits = self.decoder_sess.run(["logits"], feeds)[0][0, -1, :]
 
             valid_pairs: List[Tuple[str, int]] = []
