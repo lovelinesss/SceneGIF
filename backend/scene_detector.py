@@ -66,6 +66,94 @@ def get_video_duration(video_path: str) -> float:
     return 0.0
 
 
+def _detect_gradual_cuts(
+    video_path: str,
+    existing_starts: List[float],
+    duration: float,
+    min_scene_len_seconds: float,
+    user_threshold: float,
+) -> List[float]:
+    """
+    Second-pass detector for wipe / dissolve / fast-reveal transitions that FFmpeg's adjacent-frame
+    `select=scene` misses (e.g. yanking away a cloth to reveal a new set, whip pans, quick dissolves).
+
+    Compares the color histogram of a short window BEFORE vs AFTER each sampled frame (12 fps,
+    64x64, 8x8x8 RGB bins). Because it compares windows instead of neighbouring frames, gradual
+    changes spread over several frames still produce a strong peak. Pure numpy, no new dependency,
+    ~1s per minute of video. Returns extra cut timestamps (seconds) not near existing cuts.
+    """
+    try:
+        import numpy as np
+    except Exception:
+        return []
+
+    sample_fps = 12
+    side = 64
+    win = 2
+    frame_bytes = side * side * 3
+    # Scale with the user's sensitivity slider (default 27 -> 0.45)
+    peak_thr = min(0.80, max(0.30, 0.45 * (float(user_threshold) / 27.0)))
+
+    cmd = [
+        get_ffmpeg(), "-nostdin", "-an", "-sn", "-dn",
+        "-i", str(video_path),
+        "-vf", f"fps={sample_fps},scale={side}:{side}:flags=fast_bilinear",
+        "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+    ]
+    hists: List["np.ndarray"] = []
+    proc = None
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            **get_subprocess_kwargs(),
+        )
+        while True:
+            buf = proc.stdout.read(frame_bytes)
+            if not buf or len(buf) < frame_bytes:
+                break
+            px = np.frombuffer(buf, dtype=np.uint8).reshape(-1, 3) >> 5
+            idx = px[:, 0].astype(np.int32) * 64 + px[:, 1].astype(np.int32) * 8 + px[:, 2].astype(np.int32)
+            h = np.bincount(idx, minlength=512).astype(np.float32)
+            hists.append(h / max(1.0, float(h.sum())))
+        proc.wait(timeout=30)
+    except Exception as e:
+        logger.debug(f"Gradual-cut second pass skipped: {e}")
+        try:
+            if proc is not None:
+                proc.kill()
+        except Exception:
+            pass
+        return []
+
+    n = len(hists)
+    if n < win * 2 + 2:
+        return []
+    H = np.stack(hists)
+    dw = np.zeros(n, dtype=np.float32)
+    for i in range(win, n - win + 1):
+        dw[i] = 0.5 * float(np.abs(H[i - win:i].mean(axis=0) - H[i:i + win].mean(axis=0)).sum())
+
+    guard = max(0.6, float(min_scene_len_seconds))
+    boundaries = sorted(set([0.0] + list(existing_starts) + ([duration] if duration > 0 else [])))
+    extra: List[float] = []
+    nms = 6  # +/- 0.5s non-max suppression
+    for i in range(win, n - win):
+        if dw[i] < peak_thr:
+            continue
+        if dw[i] < dw[max(0, i - nms):i + nms + 1].max():
+            continue
+        t = i / float(sample_fps)
+        if any(abs(t - b) < guard for b in boundaries) or any(abs(t - e) < guard for e in extra):
+            continue
+        extra.append(round(t, 3))
+    if extra:
+        logger.info(f"Gradual-transition second pass added {len(extra)} cut(s): {extra}")
+    return extra
+
+
 def detect_scenes(
     video_path: str,
     threshold: float = 27.0,
@@ -128,6 +216,18 @@ def detect_scenes(
 
     if duration <= 0.0:
         duration = get_video_duration(video_path)
+
+    # Second pass: catch wipe / dissolve / reveal transitions that adjacent-frame diff misses
+    if duration >= 2.0:
+        try:
+            extra_cuts = _detect_gradual_cuts(
+                video_path, scene_starts, duration, min_scene_len_seconds, threshold
+            )
+            if extra_cuts:
+                scene_starts = sorted(set(scene_starts + extra_cuts))
+        except Exception as e:
+            logger.debug(f"Gradual-cut second pass failed: {e}")
+
     if duration > scene_starts[-1]:
         scene_starts.append(duration)
     elif len(scene_starts) == 1:

@@ -1817,15 +1817,73 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.action === 'openDownloadsFolder') {
       const baseUrl = await findSceneGifBaseUrl();
       if (!baseUrl) {
+        sendResponse({ ok: false, error: '未连接到本地 SceneGIF，请先打开软件' });
+        return;
+      }
+      try {
+        const r = await fetchWithTimeout(`${baseUrl}/api/extension/open-downloads`, { method: 'POST' }, 3000);
+        const d = await r.json().catch(() => ({}));
+        sendResponse({
+          ok: Boolean(r.ok && d.ok),
+          downloads_dir: d.downloads_dir || '',
+          error: (r.ok && d.ok) ? '' : (d.detail || d.error || `打开目录失败 (HTTP ${r.status})`),
+        });
+      } catch (e) {
+        sendResponse({ ok: false, error: e.message || '打开失败' });
+      }
+      return;
+    }
+
+    if (msg.action === 'getDownloadDirSetting') {
+      const baseUrl = await findSceneGifBaseUrl();
+      if (!baseUrl) {
         sendResponse({ ok: false, error: '未连接到本地 SceneGIF' });
         return;
       }
       try {
-        const r = await fetchWithTimeout(`${baseUrl}/api/extension/open-downloads`, { method: 'POST' }, 2000);
+        const r = await fetchWithTimeout(`${baseUrl}/api/extension/settings`, {}, 2000);
         const d = await r.json().catch(() => ({}));
-        sendResponse({ ok: Boolean(r.ok && d.ok), downloads_dir: d.downloads_dir || '' });
+        sendResponse({
+          ok: Boolean(r.ok && d.ok),
+          download_dir: d.download_dir || '',
+          custom_download_dir: d.custom_download_dir || '',
+        });
       } catch (e) {
-        sendResponse({ ok: false, error: e.message || '打开失败' });
+        sendResponse({ ok: false, error: e.message || '读取失败' });
+      }
+      return;
+    }
+
+    if (msg.action === 'setDownloadDirSetting') {
+      const baseUrl = await findSceneGifBaseUrl();
+      if (!baseUrl) {
+        sendResponse({ ok: false, error: '未连接到本地 SceneGIF，请先打开软件' });
+        return;
+      }
+      const timeoutMs = msg.subAction === 'pick' ? 120000 : 3000;
+      try {
+        const r = await fetchWithTimeout(
+          `${baseUrl}/api/extension/download-dir`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: msg.subAction || '',
+              download_dir: msg.download_dir || '',
+            }),
+          },
+          timeoutMs
+        );
+        const d = await r.json().catch(() => ({}));
+        sendResponse({
+          ok: Boolean(r.ok && d.ok),
+          cancelled: Boolean(d.cancelled),
+          download_dir: d.download_dir || '',
+          custom_download_dir: d.custom_download_dir || '',
+          error: (r.ok && d.ok) ? '' : (d.detail || d.error || '设置下载目录失败'),
+        });
+      } catch (e) {
+        sendResponse({ ok: false, error: e.message || '设置失败' });
       }
       return;
     }

@@ -379,12 +379,23 @@
     <input type="checkbox" id="autoProcessToggle" checked>
   </label>
 
+  <div class="toggle-row" id="downloadDirRow" style="flex-direction: column; align-items: stretch; gap: 5px; margin-top: 6px; padding: 8px 10px;">
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+      <span style="font-size: 11.5px; color: #52525b;">下载保存位置</span>
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <button id="chooseDownloadDirBtn" class="link-btn" type="button">更改位置</button>
+        <button id="resetDownloadDirBtn" class="link-btn" type="button" style="display: none; color: #71717a;">恢复默认</button>
+      </div>
+    </div>
+    <div id="downloadDirText" style="font-size: 11px; color: #18181b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #f4f4f5; padding: 4px 7px; border-radius: 5px;" title="">默认：下载/SceneGIF下载</div>
+  </div>
+
   <div id="feedback" class="feedback"></div>
 
   <div class="wf-toolbar" style="margin-bottom: 6px;">
     <span class="section-title" style="margin-bottom: 0;">最近推送 / 下载记录</span>
     <div class="wf-toolbar-actions">
-      <button id="openDownloadsBtn" class="link-btn" type="button" style="display: none;">📂 打开下载目录</button>
+      <button id="openDownloadsBtn" class="link-btn" type="button">打开下载目录</button>
       <button id="clearHistoryBtn" class="link-btn" type="button" style="color: #71717a;">清空</button>
     </div>
   </div>
@@ -392,7 +403,7 @@
     <div class="muted" style="font-size: 11px; text-align: center; padding: 8px 0;">暂无记录</div>
   </div>
 
-  <div class="shortcut-hint">详情页快捷键 Option+S / Alt+S · 「仅下载」直接保存到 下载/SceneGIF下载</div>
+  <div class="shortcut-hint">详情页快捷键 Option+S / Alt+S · 可自定义「仅下载」保存路径</div>
 
   <script src="popup.js"></script>
 </body>

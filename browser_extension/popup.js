@@ -18,6 +18,9 @@ const feedbackEl = document.getElementById('feedback');
 const openDownloadsBtn = document.getElementById('openDownloadsBtn');
 const clearHistoryBtn = document.getElementById('clearHistoryBtn');
 const historyListEl = document.getElementById('historyList');
+const downloadDirText = document.getElementById('downloadDirText');
+const chooseDownloadDirBtn = document.getElementById('chooseDownloadDirBtn');
+const resetDownloadDirBtn = document.getElementById('resetDownloadDirBtn');
 
 let isConnected = false;
 let waterfallItems = [];
@@ -153,6 +156,7 @@ async function initPopup() {
       statusText.textContent = '已连接本地软件';
       pushBtn.disabled = false;
       if (openDownloadsBtn) openDownloadsBtn.style.display = 'inline-block';
+      loadDownloadDirSetting();
       refreshStatus();
     } else {
       statusPill.classList.add('offline');
@@ -356,13 +360,65 @@ if (batchDownloadBtn) {
   });
 }
 
+function updateDownloadDirUI(downloadDir, customDir) {
+  if (!downloadDirText) return;
+  const eff = (downloadDir || '').trim();
+  const isCustom = Boolean((customDir || '').trim());
+  downloadDirText.textContent = eff ? (isCustom ? eff : `默认：${eff}`) : '默认：下载/SceneGIF下载';
+  downloadDirText.title = eff || '';
+  if (resetDownloadDirBtn) {
+    resetDownloadDirBtn.style.display = isCustom ? 'inline-block' : 'none';
+  }
+}
+
+function loadDownloadDirSetting() {
+  chrome.runtime.sendMessage({ action: 'getDownloadDirSetting' }, (res) => {
+    if (res && res.ok) {
+      updateDownloadDirUI(res.download_dir, res.custom_download_dir);
+    }
+  });
+}
+
+if (chooseDownloadDirBtn) {
+  chooseDownloadDirBtn.addEventListener('click', () => {
+    chooseDownloadDirBtn.disabled = true;
+    setFeedback('请在弹出的系统窗口中选择下载文件夹...', '');
+    chrome.runtime.sendMessage({ action: 'setDownloadDirSetting', subAction: 'pick' }, (res) => {
+      chooseDownloadDirBtn.disabled = false;
+      if (res && res.ok) {
+        updateDownloadDirUI(res.download_dir, res.custom_download_dir);
+        if (!res.cancelled) {
+          setFeedback(`已更改下载目录为：${res.download_dir}`, 'ok');
+        } else {
+          setFeedback('', '');
+        }
+      } else {
+        setFeedback((res && res.error) || '请先打开 SceneGIF 桌面端后再选择目录', 'err');
+      }
+    });
+  });
+}
+
+if (resetDownloadDirBtn) {
+  resetDownloadDirBtn.addEventListener('click', () => {
+    chrome.runtime.sendMessage({ action: 'setDownloadDirSetting', subAction: 'reset' }, (res) => {
+      if (res && res.ok) {
+        updateDownloadDirUI(res.download_dir, '');
+        setFeedback('已恢复默认下载目录（下载/SceneGIF下载）', 'ok');
+      } else {
+        setFeedback((res && res.error) || '恢复默认失败', 'err');
+      }
+    });
+  });
+}
+
 if (openDownloadsBtn) {
   openDownloadsBtn.addEventListener('click', () => {
     chrome.runtime.sendMessage({ action: 'openDownloadsFolder' }, (res) => {
       if (res && res.ok) {
-        setFeedback('📂 已打开本地下载目录', 'ok');
+        setFeedback(`已打开下载目录：${res.downloads_dir || ''}`, 'ok');
       } else {
-        setFeedback((res && res.error) || '请先打开 SceneGIF 桌面端', 'err');
+        setFeedback((res && res.error) || '打开下载目录失败，请确认 SceneGIF 桌面端已启动', 'err');
       }
     });
   });

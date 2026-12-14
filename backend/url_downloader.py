@@ -1187,11 +1187,68 @@ def download_from_browser_push(
     raise ValueError("未检测到可下载的视频地址，请确保当前网页正在播放或包含视频。")
 
 
+def _get_extension_settings_path() -> Path:
+    env_root = os.environ.get("SCENEGIF_APP_ROOT")
+    if env_root:
+        base = Path(env_root) / "data"
+    elif getattr(sys, "frozen", False):
+        base = Path(sys.executable).resolve().parent / "data"
+    else:
+        base = Path(__file__).resolve().parent.parent / "data"
+    base.mkdir(parents=True, exist_ok=True)
+    return base / "extension_settings.json"
+
+
+def get_custom_downloads_dir() -> str:
+    """Return user-configured custom download folder from data/extension_settings.json, or ''."""
+    try:
+        p = _get_extension_settings_path()
+        if p.is_file():
+            data = json.loads(p.read_text(encoding="utf-8"))
+            val = str(data.get("download_dir") or "").strip()
+            if val:
+                return val
+    except Exception:
+        pass
+    return ""
+
+
+def set_custom_downloads_dir(custom_dir: str) -> str:
+    """Persist custom download folder (pass '' to reset to default ~/Downloads/SceneGIF下载)."""
+    val = str(custom_dir or "").strip()
+    if val:
+        target = Path(val).expanduser()
+        target.mkdir(parents=True, exist_ok=True)
+        val = str(target.resolve())
+    p = _get_extension_settings_path()
+    data: Dict[str, Any] = {}
+    try:
+        if p.is_file():
+            loaded = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data = loaded
+    except Exception:
+        data = {}
+    data["download_dir"] = val
+    p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return val
+
+
 def get_standalone_downloads_dir(fallback_root: Optional[Path] = None) -> Path:
     """
-    Return the user-facing download-only folder: ~/Downloads/SceneGIF下载
-    (never pollutes SceneGIF uploads/splitting queue).
+    Return the user-facing download-only folder:
+    1) User-configured custom folder (data/extension_settings.json -> download_dir) if set;
+    2) Otherwise default ~/Downloads/SceneGIF下载 (never pollutes SceneGIF uploads/splitting queue).
     """
+    custom = get_custom_downloads_dir()
+    if custom:
+        try:
+            target = Path(custom).expanduser()
+            target.mkdir(parents=True, exist_ok=True)
+            return target.resolve()
+        except Exception as e:
+            logger.warning(f"Custom download_dir '{custom}' unusable, falling back to default: {e}")
+
     try:
         user_dl = Path.home() / "Downloads"
         if user_dl.exists() and user_dl.is_dir():

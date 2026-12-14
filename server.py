@@ -387,6 +387,16 @@ class RequestHandler(BaseHTTPRequestHandler):
             })
             return
 
+        if path == "/api/extension/settings":
+            from backend.url_downloader import get_standalone_downloads_dir, get_custom_downloads_dir
+            dl_dir = str(get_standalone_downloads_dir(UPLOADS_DIR.parent / "downloads"))
+            self.send_json(200, {
+                "ok": True,
+                "download_dir": dl_dir,
+                "custom_download_dir": get_custom_downloads_dir(),
+            })
+            return
+
         if path == "/api/download-url/progress":
             query = urllib.parse.parse_qs(parsed.query)
             task_id = query.get("task_id", [""])[0]
@@ -763,7 +773,6 @@ class RequestHandler(BaseHTTPRequestHandler):
 
             if path == "/api/models/open-dir":
                 from backend.model_manager import get_models_root
-                from backend.utils import open_folder
                 root = get_models_root()
                 open_folder(str(root))
                 self.send_json(200, {"ok": True, "models_dir": str(root)})
@@ -926,6 +935,52 @@ class RequestHandler(BaseHTTPRequestHandler):
                 open_folder(dl_dir)
                 self.send_json(200, {"ok": True, "downloads_dir": dl_dir})
                 return
+
+            if path == "/api/extension/download-dir":
+                from backend.url_downloader import (
+                    get_standalone_downloads_dir,
+                    get_custom_downloads_dir,
+                    set_custom_downloads_dir,
+                )
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                req = json.loads(body.decode("utf-8")) if body else {}
+                action = str(req.get("action") or "").strip().lower()
+                if action == "pick":
+                    chosen = select_folder(title="选择插件默认下载文件夹")
+                    if not chosen:
+                        self.send_json(200, {
+                            "ok": True,
+                            "cancelled": True,
+                            "download_dir": str(get_standalone_downloads_dir(UPLOADS_DIR.parent / "downloads")),
+                            "custom_download_dir": get_custom_downloads_dir(),
+                        })
+                        return
+                    try:
+                        saved = set_custom_downloads_dir(chosen)
+                        self.send_json(200, {
+                            "ok": True,
+                            "cancelled": False,
+                            "download_dir": saved,
+                            "custom_download_dir": saved,
+                        })
+                    except Exception as e:
+                        self.send_json(400, {"ok": False, "detail": f"无法设置该目录: {e}"})
+                    return
+                elif action == "reset":
+                    set_custom_downloads_dir("")
+                    eff = str(get_standalone_downloads_dir(UPLOADS_DIR.parent / "downloads"))
+                    self.send_json(200, {"ok": True, "download_dir": eff, "custom_download_dir": ""})
+                    return
+                else:
+                    raw_dir = str(req.get("download_dir") or "").strip()
+                    try:
+                        saved = set_custom_downloads_dir(raw_dir)
+                        eff = saved or str(get_standalone_downloads_dir(UPLOADS_DIR.parent / "downloads"))
+                        self.send_json(200, {"ok": True, "download_dir": eff, "custom_download_dir": saved})
+                    except Exception as e:
+                        self.send_json(400, {"ok": False, "detail": f"目录无效或无写入权限: {e}"})
+                    return
 
             if path == "/api/extension/ack":
                 length = int(self.headers.get("Content-Length", 0))
