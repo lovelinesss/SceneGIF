@@ -1,8 +1,8 @@
 {
-  "version": "1.0.41",
-  "build": 2026121416,
-  "released_at": "2026-12-14 16:25",
-  "notes": "分镜切点新增渐变转场窗口二次检测（补齐擦除/溶解/揭示类大场景漏切，灵敏度联动阈值）；浏览器插件升级 v1.0.17，新增自定义下载保存位置（支持原生文件夹选择与恢复默认）；修复打开下载目录触发 open_folder 报错导致误提示请先打开软件的问题",
+  "version": "1.0.42",
+  "build": 2026121611,
+  "released_at": "2026-12-16 11:19",
+  "notes": "工作台新增全片切镜节奏轨（快切/常规/长镜头等比可视、悬停看时长、点击直达对应分镜）；工作台悬停预览升级 60fps 帧级边界控制并修复重新分析同视频封面缓存问题；侧边栏精简移除画质与敏感度面板；分镜切点升级缩放模糊转场补切与快切闪回自动合并，GIF 尾帧防串帧收紧；AI 标签拆出独立「机制」标签并收紧「USP」定义（内置标签升至 v10）",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
   "patch_urls": [
     "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
@@ -10,7 +10,7 @@
     "https://raw.githubusercontent.com/lovelinesss/SceneGIF/updates/scenegif_patch.zip",
     "https://api.github.com/repos/lovelinesss/SceneGIF/contents/scenegif_patch.zip?ref=updates"
   ],
-  "patch_size": 379788,
-  "sha256": "0acdbd5b031d14543332b12e9a3123989e258354f68e0b49e13bfd775c2e1c64",
+  "patch_size": 384654,
+  "sha256": "c8a27b9f297409c659bdba32ef335ec9fc3208c561f385e5256ed29067eba0e3",
   "files_count": 37
 }
