@@ -74,13 +74,15 @@ def _detect_gradual_cuts(
     user_threshold: float,
 ) -> List[float]:
     """
-    Second-pass detector for wipe / dissolve / fast-reveal transitions that FFmpeg's adjacent-frame
-    `select=scene` misses (e.g. yanking away a cloth to reveal a new set, whip pans, quick dissolves).
+    Second-pass detector for wipe / zoom-blur / dissolve / fast-reveal transitions that
+    FFmpeg's adjacent-frame `select=scene` misses (where a cut is spread across 2-5 frames,
+    or two different scenes share a similar warm color palette).
 
-    Compares the color histogram of a short window BEFORE vs AFTER each sampled frame (12 fps,
-    64x64, 8x8x8 RGB bins). Because it compares windows instead of neighbouring frames, gradual
-    changes spread over several frames still produce a strong peak. Pure numpy, no new dependency,
-    ~1s per minute of video. Returns extra cut timestamps (seconds) not near existing cuts.
+    Compares BOTH:
+      1) 512-bin RGB color histogram distance (`gh`) across direct & 1-frame-gap windows
+      2) 4x4 spatial layout RGB block difference (`sp`) across a 1-frame transition gap
+    Pure numpy on the same 12fps 64x64 FFmpeg pipe (~1s/min of video, zero extra deps).
+    Returns extra cut timestamps (seconds) not near existing cuts.
     """
     try:
         import numpy as np
@@ -89,10 +91,13 @@ def _detect_gradual_cuts(
 
     sample_fps = 12
     side = 64
-    win = 2
+    win = 3
     frame_bytes = side * side * 3
-    # Scale with the user's sensitivity slider (default 27 -> 0.45)
-    peak_thr = min(0.80, max(0.30, 0.45 * (float(user_threshold) / 27.0)))
+    scale_factor = float(user_threshold) / 27.0
+    hist_thr = min(0.75, max(0.32, 0.44 * scale_factor))
+    joint_hist_thr = min(0.55, max(0.22, 0.30 * scale_factor))
+    joint_sp_thr = min(0.28, max(0.11, 0.15 * scale_factor))
+    joint_comb_thr = min(0.85, max(0.40, 0.54 * scale_factor))
 
     cmd = [
         get_ffmpeg(), "-nostdin", "-an", "-sn", "-dn",
@@ -101,6 +106,7 @@ def _detect_gradual_cuts(
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
     ]
     hists: List["np.ndarray"] = []
+    blocks: List["np.ndarray"] = []
     proc = None
     try:
         proc = subprocess.Popen(
@@ -114,10 +120,14 @@ def _detect_gradual_cuts(
             buf = proc.stdout.read(frame_bytes)
             if not buf or len(buf) < frame_bytes:
                 break
-            px = np.frombuffer(buf, dtype=np.uint8).reshape(-1, 3) >> 5
+            img = np.frombuffer(buf, dtype=np.uint8).reshape(side, side, 3)
+            px = img.reshape(-1, 3) >> 5
             idx = px[:, 0].astype(np.int32) * 64 + px[:, 1].astype(np.int32) * 8 + px[:, 2].astype(np.int32)
             h = np.bincount(idx, minlength=512).astype(np.float32)
             hists.append(h / max(1.0, float(h.sum())))
+            # 4x4 spatial layout mean RGB normalized to [0, 1] (48 floats)
+            blk = img.astype(np.float32).reshape(4, 16, 4, 16, 3).mean(axis=(1, 3)).reshape(-1) / 255.0
+            blocks.append(blk)
         proc.wait(timeout=30)
     except Exception as e:
         logger.debug(f"Gradual-cut second pass skipped: {e}")
@@ -132,18 +142,32 @@ def _detect_gradual_cuts(
     if n < win * 2 + 2:
         return []
     H = np.stack(hists)
-    dw = np.zeros(n, dtype=np.float32)
-    for i in range(win, n - win + 1):
-        dw[i] = 0.5 * float(np.abs(H[i - win:i].mean(axis=0) - H[i:i + win].mean(axis=0)).sum())
+    B = np.stack(blocks)
+
+    gh_gap = np.zeros(n, dtype=np.float32)
+    sp_gap = np.zeros(n, dtype=np.float32)
+    for i in range(win, n - win):
+        gh_gap[i] = 0.5 * float(np.abs(H[i - win:i].mean(axis=0) - H[i + 1:i + 1 + win].mean(axis=0)).sum())
+        sp_gap[i] = float(np.mean(np.abs(B[i - win:i].mean(axis=0) - B[i + 1:i + 1 + win].mean(axis=0))))
+
+    gh_adj = np.zeros(n, dtype=np.float32)
+    for i in range(2, n - 1):
+        gh_adj[i] = 0.5 * float(np.abs(H[i - 2:i].mean(axis=0) - H[i:i + 2].mean(axis=0)).sum())
+
+    gh_max = np.maximum(gh_gap, gh_adj)
+    comb = gh_max + 1.15 * sp_gap
 
     guard = max(0.6, float(min_scene_len_seconds))
     boundaries = sorted(set([0.0] + list(existing_starts) + ([duration] if duration > 0 else [])))
     extra: List[float] = []
     nms = 6  # +/- 0.5s non-max suppression
     for i in range(win, n - win):
-        if dw[i] < peak_thr:
+        is_cut = (gh_max[i] >= hist_thr) or (
+            gh_max[i] >= joint_hist_thr and sp_gap[i] >= joint_sp_thr and comb[i] >= joint_comb_thr
+        )
+        if not is_cut:
             continue
-        if dw[i] < dw[max(0, i - nms):i + nms + 1].max():
+        if comb[i] < comb[max(0, i - nms):i + nms + 1].max():
             continue
         t = i / float(sample_fps)
         if any(abs(t - b) < guard for b in boundaries) or any(abs(t - e) < guard for e in extra):
@@ -152,6 +176,67 @@ def _detect_gradual_cuts(
     if extra:
         logger.info(f"Gradual-transition second pass added {len(extra)} cut(s): {extra}")
     return extra
+
+
+def _merge_rapid_cut_bursts(
+    scenes: List[Dict],
+    fast_cut_max_sec: float = 1.15,
+    min_run_count: int = 3,
+    max_merged_sec: float = 5.5,
+) -> List[Dict]:
+    """
+    Keep every normal distinct shot as 1 clean scene, while automatically grouping bursts of
+    3+ consecutive rapid-fire flash cuts (each <= `fast_cut_max_sec`) into one montage clip
+    (capped at `max_merged_sec` per merged chunk) so fast-cut montages don't fragment the board.
+    """
+    if len(scenes) < min_run_count:
+        return scenes
+
+    merged: List[Dict] = []
+    i = 0
+    n = len(scenes)
+    merged_groups = 0
+
+    while i < n:
+        if float(scenes[i]["duration"]) <= fast_cut_max_sec:
+            j = i
+            while j < n and float(scenes[j]["duration"]) <= fast_cut_max_sec:
+                j += 1
+            run_len = j - i
+            if run_len >= min_run_count:
+                # Pack consecutive rapid cuts into montage chunk(s) <= max_merged_sec
+                k = i
+                while k < j:
+                    chunk_start = float(scenes[k]["start"])
+                    chunk_end = float(scenes[k]["end"])
+                    chunk_cnt = 1
+                    k += 1
+                    while k < j and (float(scenes[k]["end"]) - chunk_start) <= max_merged_sec:
+                        chunk_end = float(scenes[k]["end"])
+                        chunk_cnt += 1
+                        k += 1
+                    merged.append({
+                        "index": len(merged) + 1,
+                        "start": round(chunk_start, 3),
+                        "end": round(chunk_end, 3),
+                        "duration": round(chunk_end - chunk_start, 3),
+                        "is_montage": chunk_cnt >= 2,
+                    })
+                    if chunk_cnt >= 2:
+                        merged_groups += 1
+                i = j
+                continue
+
+        s = dict(scenes[i])
+        s["index"] = len(merged) + 1
+        merged.append(s)
+        i += 1
+
+    if merged_groups > 0:
+        logger.info(
+            f"Merged rapid-cut bursts: {len(scenes)} -> {len(merged)} scenes ({merged_groups} montage group(s))"
+        )
+    return merged
 
 
 def detect_scenes(
@@ -245,6 +330,10 @@ def detect_scenes(
                 "end": round(end, 3),
                 "duration": round(end - start, 3),
             })
+
+    # Merge 3+ consecutive rapid-fire flash cuts (<=1.15s each) into a single montage segment,
+    # while keeping all normal shots 1-to-1 clean.
+    scenes = _merge_rapid_cut_bursts(scenes)
 
     if progress_callback:
         progress_callback(30, 100, f"检测到 {len(scenes)} 个分镜")

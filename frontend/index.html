@@ -52,19 +52,7 @@
         <!-- Section 1: Video Extraction Settings -->
         <div id="extractorSettingsSection">
           <div class="sidebar-section-title">参数设置</div>
-          
-          <div class="form-group">
-            <div class="param-label-row">
-              <label>画质与敏感度</label>
-              <span class="param-hint-text" data-hint-for="sensitivity">推荐</span>
-            </div>
-            <input type="hidden" id="sensitivity" value="0.3">
-            <div class="param-seg-group" data-target="sensitivity" role="radiogroup" aria-label="画质与敏感度">
-              <button type="button" class="param-seg-btn" data-value="0.1" data-hint="捕捉微切镜头" title="精细检测：捕捉更多细碎微切镜头">精细</button>
-              <button type="button" class="param-seg-btn active" data-value="0.3" data-hint="推荐" title="标准敏感度（推荐）">标准</button>
-              <button type="button" class="param-seg-btn" data-value="0.5" data-hint="仅大转场" title="极简模式：仅切分明显大转场">极简</button>
-            </div>
-          </div>
+          <input type="hidden" id="sensitivity" value="0.3">
 
           <div class="form-group">
             <div class="param-label-row">
@@ -524,6 +512,50 @@
             <span class="wb-formula-text" id="wbFormulaText"></span>
             <span class="wb-formula-link">完整拆解 ↗</span>
           </div>
+
+          <!-- Cut-Density / Shot-Rhythm Timeline (100% Factual, Collapsible) -->
+          <div id="wbTimelinePanel" class="wb-timeline-panel" style="display: none;">
+            <div class="wb-tl-head">
+              <div class="wb-tl-head-left">
+                <span class="wb-tl-title">全片切镜节奏轨</span>
+                <span id="wbTlSummary" class="wb-tl-summary"></span>
+              </div>
+              <div class="wb-tl-head-right">
+                <span id="wbTlHoverReadout" class="wb-tl-hover-readout">悬停查看分镜时长</span>
+                <span id="wbTlActiveBadge" class="wb-tl-active-badge" style="display: none;"></span>
+                <button id="wbTlResetBtn" type="button" class="wb-tl-link-btn" style="display: none;">清除筛选</button>
+                <button id="wbTlCollapseBtn" type="button" class="wb-tl-collapse-btn">收起 ▴</button>
+              </div>
+            </div>
+            <div id="wbTlBody" class="wb-tl-body">
+              <div class="wb-tl-section">
+                <div class="wb-tl-track wb-tl-cuts-wrap">
+                  <div id="wbTlCutsBar" class="wb-tl-cuts-bar"></div>
+                  <div class="wb-tl-ruler">
+                    <span>0:00</span>
+                    <span id="wbTlRuler1"></span>
+                    <span id="wbTlRuler2"></span>
+                    <span id="wbTlRulerEnd"></span>
+                  </div>
+                </div>
+                <div id="wbTlSpeedLegend" class="wb-tl-speed-legend">
+                  <button type="button" class="wb-tl-speed-btn" data-speed="fast">
+                    <span class="wb-tl-swatch" style="background: #4f8df9;"></span>
+                    <span>快切 (&lt;2.5s)</span>
+                  </button>
+                  <button type="button" class="wb-tl-speed-btn" data-speed="normal">
+                    <span class="wb-tl-swatch" style="background: #10b981;"></span>
+                    <span>常规 (2.5~10s)</span>
+                  </button>
+                  <button type="button" class="wb-tl-speed-btn" data-speed="long">
+                    <span class="wb-tl-swatch" style="background: #fb7185;"></span>
+                    <span>长镜头 (&gt;10s，点击筛选)</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div id="wbTagFilterBar" class="wb-tag-filter-bar" style="display: none;"></div>
 
           <div class="workbench-content" id="wbContentList">

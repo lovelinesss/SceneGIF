@@ -1993,6 +1993,7 @@ function _renderWorkbenchFormulaBanner(jobData) {
 
 function renderWorkbenchTagFilters(scenes) {
   _renderWorkbenchFormulaBanner(currentWorkbenchData);
+  renderWorkbenchTimeline(scenes);
   if (!wbTagFilterBar) return;
   if (!scenes || scenes.length === 0) {
     wbTagFilterBar.style.display = 'none';
@@ -2043,11 +2044,185 @@ function renderWorkbenchTagFilters(scenes) {
 
   wbTagFilterBar.querySelectorAll('.wb-filter-pill').forEach(btn => {
     btn.addEventListener('click', () => {
+      wbTimelineFilter = null;
       wbActiveTagFilter = btn.dataset.wbTag || '全部';
       wbTagFilterBar.querySelectorAll('.wb-filter-pill').forEach(b => b.classList.toggle('active', b === btn));
+      _syncWorkbenchTimelineFilterUI();
       applyWorkbenchTagFilter();
     });
   });
+}
+
+// =========================================================================
+// Workbench Cut-Density / Shot-Rhythm Timeline (100% Factual, 0ms Local)
+// =========================================================================
+const WB_TIMELINE_COLLAPSED_KEY = 'scenegif_wb_timeline_collapsed';
+let wbTimelineFilter = null; // null | { type: 'speed', speed: 'fast'|'normal'|'long', label }
+let _wbTimelineCollapsed = (() => {
+  try {
+    return localStorage.getItem(WB_TIMELINE_COLLAPSED_KEY) === '1';
+  } catch (e) {
+    return false;
+  }
+})();
+
+function _wbFmtClock(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function _syncWorkbenchTimelineFilterUI() {
+  const panel = document.getElementById('wbTimelinePanel');
+  if (!panel) return;
+  const badge = document.getElementById('wbTlActiveBadge');
+  const resetBtn = document.getElementById('wbTlResetBtn');
+
+  if (wbTimelineFilter) {
+    if (badge) {
+      badge.textContent = `已筛选：${wbTimelineFilter.label}`;
+      badge.style.display = 'inline-block';
+    }
+    if (resetBtn) resetBtn.style.display = 'inline-block';
+  } else {
+    if (badge) badge.style.display = 'none';
+    if (resetBtn) resetBtn.style.display = 'none';
+  }
+
+  const activeSpeed = (wbTimelineFilter && wbTimelineFilter.type === 'speed') ? wbTimelineFilter.speed : null;
+  panel.querySelectorAll('.wb-tl-speed-btn').forEach(btn => {
+    btn.classList.toggle('is-active', activeSpeed === btn.dataset.speed);
+  });
+  panel.querySelectorAll('.wb-tl-cut-cell').forEach(cell => {
+    if (!wbTimelineFilter) {
+      cell.classList.remove('is-dimmed');
+    } else if (wbTimelineFilter.type === 'speed') {
+      cell.classList.toggle('is-dimmed', cell.dataset.speed !== wbTimelineFilter.speed);
+    }
+  });
+}
+
+function _jumpToWorkbenchSceneCard(sceneIdx) {
+  if (!wbContentList) return;
+  const card = wbContentList.querySelector(`.scene-card[data-scene-index="${sceneIdx}"]`);
+  if (!card) return;
+  if (card.style.display === 'none') {
+    wbTimelineFilter = null;
+    wbActiveTagFilter = '全部';
+    if (wbTagFilterBar) {
+      wbTagFilterBar.querySelectorAll('.wb-filter-pill').forEach(b => b.classList.toggle('active', b.dataset.wbTag === '全部'));
+    }
+    _syncWorkbenchTimelineFilterUI();
+    applyWorkbenchTagFilter();
+  }
+  card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  card.classList.remove('wb-scene-flash');
+  void card.offsetWidth;
+  card.classList.add('wb-scene-flash');
+  setTimeout(() => card.classList.remove('wb-scene-flash'), 1450);
+}
+
+function renderWorkbenchTimeline(scenes) {
+  const panel = document.getElementById('wbTimelinePanel');
+  if (!panel) return;
+  if (!scenes || scenes.length < 2) {
+    panel.style.display = 'none';
+    return;
+  }
+
+  const body = document.getElementById('wbTlBody');
+  const collapseBtn = document.getElementById('wbTlCollapseBtn');
+  const summaryEl = document.getElementById('wbTlSummary');
+  const cutsBar = document.getElementById('wbTlCutsBar');
+  const hoverReadout = document.getElementById('wbTlHoverReadout');
+  const resetBtn = document.getElementById('wbTlResetBtn');
+
+  panel.style.display = 'block';
+  if (body) body.style.display = _wbTimelineCollapsed ? 'none' : 'flex';
+  if (collapseBtn) {
+    collapseBtn.textContent = _wbTimelineCollapsed ? '展开 ▾' : '收起 ▴';
+    collapseBtn.onclick = () => {
+      _wbTimelineCollapsed = !_wbTimelineCollapsed;
+      try { localStorage.setItem(WB_TIMELINE_COLLAPSED_KEY, _wbTimelineCollapsed ? '1' : '0'); } catch (e) {}
+      if (body) body.style.display = _wbTimelineCollapsed ? 'none' : 'flex';
+      collapseBtn.textContent = _wbTimelineCollapsed ? '展开 ▾' : '收起 ▴';
+    };
+  }
+
+  const durs = scenes.map(s => Math.max(0.1, Number(s.duration) || 0.5));
+  const totalDur = Math.max(0.5, Number(scenes[scenes.length - 1].end) || durs.reduce((a, b) => a + b, 0));
+  const sortedDurs = [...durs].sort((a, b) => a - b);
+  const medianDur = sortedDurs[Math.floor(sortedDurs.length / 2)] || 0;
+  const fastCount = durs.filter(d => d < 2.5).length;
+  const longCount = durs.filter(d => d >= 10.0).length;
+
+  if (summaryEl) {
+    const longPart = longCount > 0 ? ` · 长镜 ${longCount} 段` : '';
+    summaryEl.textContent = `总长 ${_wbFmtClock(totalDur)} · ${scenes.length} 镜 · 中位 ${medianDur.toFixed(1)}s · 快切 ${fastCount} 镜${longPart}`;
+  }
+
+  const sumCutDur = Math.max(0.5, durs.reduce((a, b) => a + b, 0));
+  if (cutsBar) {
+    cutsBar.innerHTML = scenes.map((s, i) => {
+      const d = durs[i];
+      const wPct = Math.max(0.65, (d / sumCutDur) * 100);
+      const speed = d >= 10.0 ? 'long' : (d < 2.5 ? 'fast' : 'normal');
+      const color = speed === 'long' ? '#fb7185' : (speed === 'fast' ? '#4f8df9' : '#10b981');
+      const speedLabel = speed === 'long' ? '长镜头' : (speed === 'fast' ? '快切' : '常规');
+      const sNum = String(s.index).padStart(2, '0');
+      return `<button type="button" class="wb-tl-cut-cell" data-scene-idx="${s.index}" data-dur="${d.toFixed(1)}" data-speed="${speed}" data-speed-label="${speedLabel}" style="width:${wPct.toFixed(3)}%;background:${color};" title="S${sNum} · ${d.toFixed(1)}s (${speedLabel}) · 点击跳转"></button>`;
+    }).join('');
+
+    cutsBar.querySelectorAll('.wb-tl-cut-cell').forEach(cell => {
+      cell.onmouseenter = () => {
+        if (hoverReadout) {
+          const sNum = String(cell.dataset.sceneIdx).padStart(2, '0');
+          hoverReadout.textContent = `S${sNum} · 时长 ${cell.dataset.dur}s (${cell.dataset.speedLabel})`;
+        }
+      };
+      cell.onclick = () => _jumpToWorkbenchSceneCard(cell.dataset.sceneIdx);
+    });
+  }
+
+  const r1 = document.getElementById('wbTlRuler1');
+  const r2 = document.getElementById('wbTlRuler2');
+  const rEnd = document.getElementById('wbTlRulerEnd');
+  if (r1) r1.textContent = _wbFmtClock(totalDur / 3);
+  if (r2) r2.textContent = _wbFmtClock((totalDur * 2) / 3);
+  if (rEnd) rEnd.textContent = _wbFmtClock(totalDur);
+
+  const speedLabels = {
+    fast: `快切 <2.5s (${fastCount}镜)`,
+    normal: `常规 2.5~10s (${scenes.length - fastCount - longCount}镜)`,
+    long: `长镜头 >10s (${longCount}镜)`,
+  };
+  panel.querySelectorAll('.wb-tl-speed-btn').forEach(btn => {
+    btn.onclick = () => {
+      const sp = btn.dataset.speed;
+      if (wbTimelineFilter && wbTimelineFilter.type === 'speed' && wbTimelineFilter.speed === sp) {
+        wbTimelineFilter = null;
+      } else {
+        wbTimelineFilter = { type: 'speed', speed: sp, label: speedLabels[sp] || sp };
+        wbActiveTagFilter = '全部';
+        if (wbTagFilterBar) {
+          wbTagFilterBar.querySelectorAll('.wb-filter-pill').forEach(b => b.classList.toggle('active', b.dataset.wbTag === '全部'));
+        }
+      }
+      _syncWorkbenchTimelineFilterUI();
+      applyWorkbenchTagFilter();
+    };
+  });
+
+  if (resetBtn) {
+    resetBtn.onclick = () => {
+      wbTimelineFilter = null;
+      _syncWorkbenchTimelineFilterUI();
+      applyWorkbenchTagFilter();
+    };
+  }
+
+  _syncWorkbenchTimelineFilterUI();
 }
 
 // --- Inline Hover Video Playback on Workbench Scene Thumbnails ---
@@ -2113,18 +2288,53 @@ function toggleHoverVideoAudio() {
 
 _syncHoverAudioToggleButtons();
 
+let _wbHoverRafId = 0;
+
+function _getWbHoverSafeBounds(start, end) {
+  const dur = Math.max(0, end - start);
+  const safeStart = (start > 0.05 && dur >= 0.65) ? start + 0.10 : start;
+  const safeEnd = dur >= 0.70 ? end - 0.18 : (dur >= 0.40 ? end - 0.08 : end - 0.03);
+  return { safeStart, safeEnd };
+}
+
+function _stopWbHoverLoopMonitor() {
+  if (_wbHoverRafId) {
+    cancelAnimationFrame(_wbHoverRafId);
+    _wbHoverRafId = 0;
+  }
+}
+
+function _startWbHoverLoopMonitor(v) {
+  _stopWbHoverLoopMonitor();
+  const tick = () => {
+    if (!_wbHoverActiveContainer || !_wbHoverVideoEl || _wbHoverVideoEl !== v) {
+      _wbHoverRafId = 0;
+      return;
+    }
+    if (!v.paused && !v.seeking) {
+      const { safeStart, safeEnd } = _getWbHoverSafeBounds(_wbHoverSegment.start, _wbHoverSegment.end);
+      if (safeEnd > safeStart + 0.12 && v.currentTime >= safeEnd) {
+        try {
+          v.currentTime = safeStart;
+        } catch (e) {}
+      }
+    }
+    _wbHoverRafId = requestAnimationFrame(tick);
+  };
+  _wbHoverRafId = requestAnimationFrame(tick);
+}
+
 function _ensureWbHoverVideoEl() {
   if (_wbHoverVideoEl) return _wbHoverVideoEl;
   const v = document.createElement('video');
   v.className = 'scene-inline-video';
   v.playsInline = true;
   v.preload = 'auto';
+  // Keep timeupdate as backup alongside 60fps rAF monitor (for background throttling edge cases)
   v.addEventListener('timeupdate', () => {
-    if (!_wbHoverActiveContainer || v.paused) return;
-    const { start, end } = _wbHoverSegment;
-    const safeStart = (start > 0.05 && end - start >= 0.6) ? start + 0.08 : start;
-    const safeEnd = (end - start >= 0.6) ? end - 0.12 : end - 0.04;
-    if (safeEnd > safeStart + 0.15 && v.currentTime >= safeEnd) {
+    if (!_wbHoverActiveContainer || v.paused || v.seeking) return;
+    const { safeStart, safeEnd } = _getWbHoverSafeBounds(_wbHoverSegment.start, _wbHoverSegment.end);
+    if (safeEnd > safeStart + 0.12 && v.currentTime >= safeEnd) {
       try {
         v.currentTime = safeStart;
       } catch (e) {}
@@ -2135,6 +2345,7 @@ function _ensureWbHoverVideoEl() {
 }
 
 function stopWorkbenchHoverVideo() {
+  _stopWbHoverLoopMonitor();
   if (_wbHoverActiveContainer) {
     _wbHoverActiveContainer.classList.remove('is-video-playing');
     _wbHoverActiveContainer = null;
@@ -2190,7 +2401,27 @@ function handleSceneMediaClick(container, event) {
 function applyWorkbenchTagFilter() {
   if (!wbContentList) return;
   const cards = wbContentList.querySelectorAll('.scene-card');
+  const durByIdx = new Map();
+  if (wbTimelineFilter && wbTimelineFilter.type === 'speed' && currentWorkbenchData && Array.isArray(currentWorkbenchData.scenes)) {
+    currentWorkbenchData.scenes.forEach(s => durByIdx.set(String(s.index), Number(s.duration) || 0));
+  }
+
   cards.forEach(card => {
+    const sIdx = String(card.dataset.sceneIndex || '');
+    if (wbTimelineFilter) {
+      if (wbTimelineFilter.type === 'phase') {
+        card.style.display = wbTimelineFilter.sceneIndices.has(sIdx) ? '' : 'none';
+        return;
+      }
+      if (wbTimelineFilter.type === 'speed') {
+        const d = durByIdx.get(sIdx) || 0;
+        const ok = wbTimelineFilter.speed === 'long'
+          ? d >= 10.0
+          : (wbTimelineFilter.speed === 'fast' ? d < 2.5 : (d >= 2.5 && d < 10.0));
+        card.style.display = ok ? '' : 'none';
+        return;
+      }
+    }
     if (wbActiveTagFilter === '全部') {
       card.style.display = '';
       return;
@@ -2199,7 +2430,6 @@ function applyWorkbenchTagFilter() {
       card.style.display = card.dataset.isHook3s === '1' ? '' : 'none';
       return;
     }
-    const sIdx = card.dataset.sceneIndex;
     const raw = (sceneSelectedTags[sIdx] || '').trim();
     const list = raw.split(',').map(x => x.trim()).filter(Boolean);
     if (wbActiveTagFilter === '__untagged__') {
@@ -2210,11 +2440,12 @@ function applyWorkbenchTagFilter() {
   });
   const hookDivider = wbContentList.querySelector('.wb-hook-divider');
   if (hookDivider) {
-    hookDivider.style.display = (wbActiveTagFilter === '全部') ? 'flex' : 'none';
+    hookDivider.style.display = (!wbTimelineFilter && wbActiveTagFilter === '全部') ? 'flex' : 'none';
   }
 }
 
 function renderWorkbench(data) {
+  wbTimelineFilter = null;
   _prepareWorkbenchHoverVideo(data);
   const scenes = data.scenes || [];
   const videoName = data.video_filename || "视频分镜";
@@ -2319,7 +2550,8 @@ function renderWorkbench(data) {
     sceneSelectedTags[scene.index] = currentTag;
     const selectedTagList = currentTag.split(',').map(s => s.trim()).filter(Boolean);
 
-    const ts = scene.updated_at ? `&t=${scene.updated_at}` : '';
+    const cacheBust = scene.updated_at || data.job_id || data.created_at || '';
+    const ts = cacheBust ? `&t=${encodeURIComponent(cacheBust)}` : '';
     const frameUrl = scene.frame_path ? `/api/media?path=${encodeURIComponent(scene.frame_path)}${ts}` : '';
     const gifUrl = scene.gif_path ? `/api/media?path=${encodeURIComponent(scene.gif_path)}${ts}` : (scene.webp_path ? `/api/media?path=${encodeURIComponent(scene.webp_path)}${ts}` : '');
     const initialImgSrc = frameUrl || gifUrl;
@@ -2514,8 +2746,8 @@ function handleSceneMediaHover(container, isEnter, immediate = false) {
 
       const seekAndPlay = () => {
         if (_wbHoverActiveContainer !== container) return;
-        const safeStartSec = (startSec > 0.05 && endSec - startSec >= 0.6) ? startSec + 0.08 : startSec;
-        const needsSeek = Math.abs(v.currentTime - safeStartSec) > 0.08;
+        const { safeStart: safeStartSec } = _getWbHoverSafeBounds(startSec, endSec);
+        const needsSeek = Math.abs(v.currentTime - safeStartSec) > 0.06;
         if (needsSeek) {
           v.addEventListener('seeked', revealWhenReady, { once: true });
           try {
@@ -2527,6 +2759,7 @@ function handleSceneMediaHover(container, isEnter, immediate = false) {
           revealWhenReady();
         }
         v.muted = _wbHoverUserMuted;
+        _startWbHoverLoopMonitor(v);
         const p = v.play();
         if (p && typeof p.then === 'function') {
           p.catch(() => {

@@ -201,7 +201,8 @@ def _trim_gif_boundary_bleed(gif_path: Path) -> int:
         if med_diff > 16.0:
             return 0
 
-        spike_thresh = max(24.0, med_diff * 3.5)
+        spike_thresh = max(22.0, med_diff * 3.2)
+        tail_spike_thresh = max(18.0, med_diff * 2.8)
         max_edge = min(5, max(1, n // 3))
 
         # 1. Head bleed: find the LAST sharp shot-cut spike within the first `max_edge` transitions
@@ -213,7 +214,7 @@ def _trim_gif_boundary_bleed(gif_path: Path) -> int:
         # 2. Tail bleed: find the FIRST sharp shot-cut spike within the last `max_edge` transitions
         tail_cut = n
         for i in range(n - 2, max(head_cut + 2, n - 2 - max_edge), -1):
-            if diffs[i] >= spike_thresh and ((i + 1) - head_cut) >= 4:
+            if diffs[i] >= tail_spike_thresh and ((i + 1) - head_cut) >= 4:
                 tail_cut = i + 1
 
         trimmed_total = head_cut + (n - tail_cut)
@@ -289,12 +290,15 @@ def export_scene(
         progress_callback(f"分镜 {scene_index}: 正在生成分镜动图...")
 
     # 1. Fast single-input / single-output GIF with boundary anti-bleed trimming:
-    #    - Trim ~0.12s (~3-4 frames at 30fps) from cut boundaries so trailing frames of the previous
-    #      shot and leading frames/transitions of the next shot never leak into the exported GIF.
+    #    - Trim ~0.12s head and ~0.16s tail (~4-5 frames at 30fps) from cut boundaries so trailing
+    #      frames of the previous shot and leading frames of the next shot never leak into the GIF.
     #    - Keep `-ss` before `-i` for fast keyframe seek, and place `-t` AFTER `-i` so FFmpeg cuts
-    #      on exact decoded PTS frames instead of demuxer packet DTS (prevents 1-3 frame tail bleed).
-    if duration >= 0.70:
+    #      on exact decoded PTS frames instead of demuxer packet DTS.
+    if duration >= 0.80:
         head_trim = 0.12 if start > 0.05 else 0.0
+        tail_trim = 0.16
+    elif duration >= 0.55:
+        head_trim = 0.10 if start > 0.05 else 0.0
         tail_trim = 0.12
     else:
         safe_trim = min(0.06, duration * 0.12)
@@ -328,7 +332,9 @@ def export_scene(
         raise RuntimeError(f"FFmpeg GIF export failed for scene {scene_index}:\n{result.stderr[-400:] if result.stderr else ''}")
 
     # Visual second-pass boundary trimmer: strips any stray prev/next shot frames (~3ms)
-    _trim_gif_boundary_bleed(gif_path)
+    # Skip on intentionally merged rapid-cut montage clips so interior flash cuts stay intact
+    if not scene.get("is_montage"):
+        _trim_gif_boundary_bleed(gif_path)
 
     # 2. Fallback 720p JPG midpoint cover via FFmpeg only if batch OpenCV extraction missed it
     if frame_path is None:

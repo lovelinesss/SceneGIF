@@ -1491,9 +1491,10 @@ _SCRIPT_SEMANTIC_CLASSES: Tuple[Tuple[str, Optional[str]], ...] = (
     ("D", "场景"),
     ("E", "品类PK"),
     ("F", "USP"),
-    ("G", "权威背书"),
-    ("H", "情绪"),
-    ("I", None),
+    ("G", "机制"),
+    ("H", "权威背书"),
+    ("I", "情绪"),
+    ("J", None),
 )
 _SCRIPT_CLASS_TOKEN_IDS: Optional[List[int]] = None
 _SCRIPT_CLASS_CACHE: Dict[str, Optional[str]] = {}
@@ -1501,8 +1502,8 @@ _SCRIPT_CLASS_CACHE: Dict[str, Optional[str]] = {}
 
 def classify_script_tag_semantic(text: str, min_prob: float = 0.38) -> Optional[str]:
     """
-    Use the local Qwen3.5-0.8B LLM (1-step next-token logit scoring over A-I)
-    as a high-precision semantic classifier for the 8 text-based elements of the 14-element matrix.
+    Use the local Qwen3.5-0.8B LLM (1-step next-token logit scoring over A-J)
+    as a semantic classifier for script elements.
     """
     global _SCRIPT_CLASS_TOKEN_IDS
     cleaned = re.sub(r"\s+", " ", (text or "")).strip()
@@ -1516,16 +1517,17 @@ def classify_script_tag_semantic(text: str, min_prob: float = 0.38) -> Optional[
         return None
 
     prompt_prefix = (
-        "你是短视频带货脚本标注员，请为下方台词选1个最符合的分类字母（A到I）：\n"
+        "你是短视频带货脚本标注员，请为下方台词选1个最符合的分类字母（A到J）：\n"
         "A. 需求（用户白话需求，如不用粉底也能白净出门、以油养肤年轻好几岁）\n"
         "B. 人群（精准圈人群，如25岁往上、懒得护肤的用它、熬夜党/干皮）\n"
         "C. 痛点（肌肤焦虑或踩坑痛点，如暗沉蜡黄、断崖式衰老、起皮卡粉、糊一脸）\n"
         "D. 场景（具体生活使用场景，如拉开冰箱、早八赶时间、暖气房、睡前梳妆台）\n"
         "E. 品类PK（淘汰旧品类/跨品类替代/划清界限，如别再买眼霜、面膜不能天天敷、不是普通护肤油）\n"
-        "F. USP（核心成分科技、傻瓜化用法或价格买赠机制，如含雪松/PDRN、早上一泵晚上两泵、买1送1）\n"
-        "G. 权威背书（大品牌信赖、明星同款/代言人、特证专利检测报告）\n"
-        "H. 情绪（反向凡尔赛、假缺点真反转“除了贵没缺点”、马后炮骂醒）\n"
-        "I. 普通过渡句（无明显上述要素）\n"
+        "F. USP（硬核成分、技术工艺与差异化产品卖点，如含雪松/PDRN/麦角硫因、真空锁鲜、好吸收）\n"
+        "G. 机制（价格对比、买赠福利、赠品礼盒与直播间活动，如拍1发2、买一送一、大几百现两位数、专属福利）\n"
+        "H. 权威背书（大品牌信赖、明星同款/代言人、特证专利检测报告）\n"
+        "I. 情绪（反向凡尔赛、假缺点真反转“除了贵没缺点”、马后炮骂醒）\n"
+        "J. 普通过渡句（无明显上述要素）\n"
     )
     prompt_suffix = f"台词：“{cleaned[:60]}”\n最符合的字母是："
     prompt = prompt_prefix + prompt_suffix
