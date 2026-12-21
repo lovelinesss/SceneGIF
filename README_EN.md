@@ -9,9 +9,10 @@
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/Version-v1.1.0-111827" alt="Version">
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-blue" alt="Platform">
-  <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB" alt="Python">
-  <img src="https://img.shields.io/badge/Extension-Chrome%20%7C%20Edge%20MV3-4285F4" alt="Extension">
+  <img src="https://img.shields.io/badge/Python-3.12-3776AB" alt="Python">
+  <img src="https://img.shields.io/badge/Extension-v1.0.19%20MV3-4285F4" alt="Extension">
   <img src="https://img.shields.io/badge/License-MIT-green" alt="License">
 </p>
 
@@ -36,7 +37,7 @@
   </tr>
 </table>
 
-### Storyboard Workbench (⚡ Golden First-3-Seconds Hook Highlight & Hover Audio Preview)
+### Storyboard Workbench (Zero-Black-Bar Full Player · Unified Rhythm Track · Live Engagement Metrics)
 
 <p align="center">
   <img src="docs/images/07-workbench-en.png" alt="Storyboard Workbench (English)" width="100%">
@@ -50,37 +51,37 @@
 
 ---
 
-## Highlights
+## What's New in v1.1.0
 
 <table>
   <tr>
     <td width="50%">
-      <b>100% Local & Offline · Zero API Cost</b><br>
-      Scene splitting, speech recognition, subtitle calibration, and visual+script tagging all run locally — no API keys, no cloud uploads.
+      <b>Downloads Inbox · 5×2 Full-Bleed Grid & In-Place Extraction</b><br>
+      Dedicated inbox for downloaded media with Card Grid / Data List views, zero-black-bar previews, in-place queued extraction, and <code>Esc</code> origin-aware back navigation.
     </td>
     <td width="50%">
-      <b>136–185 MB Lite Builds · Built-In Model Manager</b><br>
-      No 2 GB installer bloat; download, resume, upgrade, or clean AI models on demand inside the app via fast multi-mirror routing.
+      <b>Lossless MP4 Embedded Metrics · One-Click Live Refresh</b><br>
+      Extension <code>v1.0.19</code> passive API sniffer + backend fallback embeds likes, comments, collects, shares, author, source URL & timestamp right inside the MP4; jump to source or refresh live stats in one click.
     </td>
   </tr>
   <tr>
     <td>
-      <b>Unified Qwen3.5-0.8B · Dual-Dimension Auto-Tagging</b><br>
-      One compact native multimodal ONNX model powers both the ASR/OCR subtitle referee and local image+script auto-tagging.
+      <b>Refactored Studio Workbench · Unified Rhythm Track</b><br>
+      Zero-black-bar adaptive full video player on the left paired with a synchronized scrubber + cut-density rhythm track (clicks strictly lock to shot frame 1) and Golden First-3s highlight.
     </td>
     <td>
-      <b>Golden First-3s Focus · Hover Audio Workbench</b><br>
-      Highlights the critical first 3 seconds, plays inline audio on hover, and live-syncs edits, merges, and deletions to Excel & HTML.
+      <b>Fast 3-Frame Qwen3.5-0.8B · 100% Local Auto-Tagging</b><br>
+      Zero cloud API fees or uploads; unified multimodal ONNX model runs both subtitle calibration and sharper 3-frame image+script tagging with Mac/Windows parity.
     </td>
   </tr>
   <tr>
     <td>
-      <b>Companion Extension · Infinite Scroll & Watermark-Free</b><br>
-      One-click push or download-only across Douyin, TikTok, Xiaohongshu, Bilibili, OceanEngine, and Chanmama with live progress cards.
+      <b>SQLite History · Multi-Sheet Storyboard Excel Export</b><br>
+      Migrated job history to fast local SQLite; batch-export clean scripts or multi-sheet storyboard workbooks with per-shot checkbox filtering.
     </td>
     <td>
-      <b>350 KB Dual-Channel Hot Updates</b><br>
-      Instant Gitee + GitHub code-only patches with SHA-256 verification, AST checks, and automatic boot rollback.
+      <b>136–185 MB Lite Builds · Polished Cross-Platform UX</b><br>
+      Built-in Model Manager & 465 KB dual-channel hot updates, plus 16:10 adaptive startup window sizing, welcome screen, interactive onboarding tour, and full Dark Mode parity.
     </td>
   </tr>
 </table>
@@ -89,37 +90,40 @@
 
 ## Key Features
 
-- **Fast Scene Splitting & Multi-Format Export**
-  - Uses FFmpeg scene-change detection to split any short-form video into individual shots, exporting crisp covers, lightweight scene GIFs, **Animated 3×3 Contact Sheets**, **Interactive HTML Review Reports**, and **Structured Excel Storyboard Sheets**.
-  - Clean macOS-inspired segmented controls for sensitivity, GIF max width, FPS, ASR engine, and subtitle calibration, with disk-backed preferences, smooth OS-following Light/Dark mode, and instant **Chinese / English UI toggle**.
-- **100% Local AI Speech Recognition, Subtitle Referee & Visual+Script Auto-Tagging**
-  - Runs local **Qwen3-ASR** / **Paraformer** (`sherpa-onnx`) + **PP-OCRv5** hard-caption OCR completely offline — zero cloud API keys, zero privacy upload.
-  - Upgraded to unified **Qwen3.5-0.8B Native Multimodal ONNX** (replacing legacy Qwen3-0.6B + Chinese-CLIP): powers both the **ASR/OCR subtitle referee** and **local image+script dual-dimension auto-tagging**.
-- **Built-In Domestic-Mirror AI Model Manager & Lightweight Lite Builds**
-  - Ship lightweight no-model builds (**139–196 MB** for macOS/Windows). Open the bottom-left version pill → **AI Model Manager** to download, upgrade, resume, or clean local models via fast mirrors (`ModelScope / hf-mirror / gh-proxy` + HuggingFace/GitHub failover).
-- **Interactive Storyboard Workbench & Golden First-3-Seconds Focus**
-  - Hover any shot for smooth inline video playback (with synced audio/mute toggle).
-  - Automatically highlights the **⚡ Golden First 3 Seconds Hook Zone** with a dedicated border, filter pill, and one-click hook copy button.
-- **Inspiration Library**
-  - Save standout shots (auto-clipped MP4 segments at your chosen resolution) and viral quotes into a local SQLite gallery. Supports structured tag filters, custom tag presets, and one-click Excel / pure-script export.
-- **Chrome / Edge Companion Extension (`browser_extension/`, `v1.0.16`)**
-  - Adds a compact dual-pill floating bar (`⚡ Push` + `⬇ Download`) on feed cards across Douyin, TikTok, Xiaohongshu (RedNote), Bilibili, OceanEngine, Chanmama, etc. (with infinite-scroll viewport tracking & live glassmorphic progress cards):
-    - **`⚡ Push`**: Silently sends the video into your local SceneGIF splitting queue.
-    - **`⬇ Download Only`**: Saves watermark-free original MP4 videos or full Xiaohongshu HD photo carousels (auto-converted from WebP/AVIF to universal `.jpg`) straight to `~/Downloads/SceneGIF下载/` without entering the splitting queue.
-  - Automatically excludes profile avatars and live-stream cards, and hides cleanly when detail modals open.
-- **Dual-Channel Lightweight Hot Updates**
-  - Supports ~350 KB code-only incremental hot updates with SHA-256 verification, Python AST validation, and automatic boot-failure rollback across both **Gitee** and **GitHub** (`updates` branch), plus offline `.zip` patch import.
+- **Fast Scene Splitting & Multi-Sheet Storyboard Export**
+  - Uses FFmpeg scene-change detection with fade/flashback refinement to split any short-form video into shots, exporting crisp covers, lightweight scene GIFs, **Animated Contact Sheets**, **Interactive HTML Reports**, and **Multi-Sheet Storyboard Excel Workbooks** (with per-shot checkboxes inside the export view).
+  - Streamlined sidebar grouped into **GIF Settings / Speech Recognition / Export Location**, with smooth GPU transitions, cross-platform macOS/Windows parity, disk-backed preferences, OS-following Light/Dark mode, and instant **Chinese / English UI toggle**.
+- **Dedicated Downloads Inbox**
+  - Watermark-free videos saved via the extension's `⬇ Download Only` or in-app quick URL download collect in the **Downloads Inbox** with a **5×2 full-bleed zero-black-bar Card Grid** and **Data List** toggle.
+  - Trigger single or batch extraction **in-place** without leaving the inbox; press `Esc` from the workbench to return straight back.
+- **Lossless MP4 Embedded Engagement Metrics & Live Refresh**
+  - Embeds **likes, comments, collects, shares, author, source URL, and snapshot timestamp** inside the MP4 metadata atom via lossless FFmpeg `-c copy` (~15ms, zero re-encoding), so metrics travel with the file even when moved or dragged back into SceneGIF.
+  - Single-row workbench metrics header displays the snapshot time, a clickable **`Source ↗`** link opening the original video in your system browser, and a **`↻ Refresh`** button to pull live stats from Douyin / Xiaohongshu / Bilibili and sync back into SQLite & MP4.
+- **Refactored Full-Player Workbench & Golden First-3s Focus**
+  - Left column pairs a **zero-black-bar adaptive full video player** with a **unified playback scrubber & cut-density rhythm track** (fast/brisk/normal/long shots visualized proportionally; clicking any block locks strictly to frame 1 of that shot).
+  - Right storyboard highlights the **⚡ Golden First 3 Seconds Hook Zone**, supports smooth inline hover playback with audio toggle, and live-syncs shot merges/deletions.
+- **100% Local AI Speech Recognition, Subtitle Referee & 3-Frame Visual Tagging**
+  - Runs local **Qwen3-ASR** / **Paraformer** (`sherpa-onnx`) + **PP-OCRv5** hard-caption OCR completely offline with automatic phonetic calibration.
+  - Unified **Qwen3.5-0.8B Native Multimodal ONNX** handles both the **ASR/OCR subtitle referee** and fast **3-frame image+script auto-tagging**.
+- **SQLite History, Inspiration Library & Cross-Platform Onboarding**
+  - Local SQLite powers both job history and the Inspiration Library (auto-clipped MP4 shot segments at your chosen resolution, tag filtering, custom presets, and Excel/text export).
+  - Includes a full-screen welcome experience, a **6-step interactive spotlight onboarding tour**, and adaptive `16:10` window sizing across macOS and Windows displays.
+- **Chrome / Edge Companion Extension (`browser_extension/`, `v1.0.19`)**
+  - Includes a passive `document_start` API/SSR metrics sniffer (`metrics_sniffer.js`) capturing full likes/comments/collects/shares with zero extra requests across Douyin, TikTok, Xiaohongshu (RedNote), Bilibili, OceanEngine, and Chanmama.
+  - Adds floating `⚡ Push` + `⬇ Download` controls on feed cards with live progress cards and instant embedded-metrics feedback.
+- **Built-In AI Model Manager & Dual-Channel Hot Updates**
+  - Lightweight no-model builds (**136–185 MB** for macOS/Windows) with an integrated **Update & Model Center** supporting fast mirrors (`ModelScope / hf-mirror / gh-proxy` + HuggingFace/GitHub failover) and ~465 KB incremental hot updates with SHA-256 verification, AST validation, and automatic boot rollback.
 
 ---
 
 ## Prebuilt Downloads (Recommended · Zero Setup)
 
-Download the lightweight no-model packages from [**GitHub Releases (v1.0.33)**](https://github.com/lovelinesss/SceneGIF/releases/tag/v1.0.33) (includes FFmpeg & companion extension; download local AI models on demand inside the app's **AI Model Manager**):
+Download the latest lightweight no-model packages from [**GitHub Releases (v1.1.0)**](https://github.com/lovelinesss/SceneGIF/releases/tag/v1.1.0) (includes FFmpeg & companion extension `v1.0.19`; download local AI models on demand inside the app's **AI Model Manager**; previous releases remain available under [All Releases](https://github.com/lovelinesss/SceneGIF/releases)):
 
 | Platform | Package | Size | GitHub Direct | China Mirror |
 | :--- | :--- | :---: | :--- | :--- |
-| **Windows x64** | `SceneGIF-Windows-x64-Lite.zip` | **196.5 MB** | [Download](https://github.com/lovelinesss/SceneGIF/releases/download/v1.0.33/SceneGIF-Windows-x64-Lite.zip) | [Mirror](https://gh-proxy.com/https://github.com/lovelinesss/SceneGIF/releases/download/v1.0.33/SceneGIF-Windows-x64-Lite.zip) |
-| **macOS (Apple Silicon)** | `SceneGIF-macOS-arm64-Lite.zip` | **139.4 MB** | [Download](https://github.com/lovelinesss/SceneGIF/releases/download/v1.0.33/SceneGIF-macOS-arm64-Lite.zip) | [Mirror](https://gh-proxy.com/https://github.com/lovelinesss/SceneGIF/releases/download/v1.0.33/SceneGIF-macOS-arm64-Lite.zip) |
+| **Windows x64** | `SceneGIF-Windows-x64-Lite.zip` | **185.2 MB** | [Download](https://github.com/lovelinesss/SceneGIF/releases/download/v1.1.0/SceneGIF-Windows-x64-Lite.zip) | [Mirror](https://gh-proxy.com/https://github.com/lovelinesss/SceneGIF/releases/download/v1.1.0/SceneGIF-Windows-x64-Lite.zip) |
+| **macOS (Apple Silicon)** | `SceneGIF-macOS-arm64-Lite.zip` | **136.3 MB** | [Download](https://github.com/lovelinesss/SceneGIF/releases/download/v1.1.0/SceneGIF-macOS-arm64-Lite.zip) | [Mirror](https://gh-proxy.com/https://github.com/lovelinesss/SceneGIF/releases/download/v1.1.0/SceneGIF-macOS-arm64-Lite.zip) |
 
 > **macOS Gatekeeper note**: If macOS reports the unsigned app cannot be verified, drag `SceneGIF.app` into `/Applications` and run `xattr -cr /Applications/SceneGIF.app` once.
 
@@ -183,19 +187,21 @@ SceneGIF/
 │   ├── gif_exporter.py     # Scene GIF & OpenCV batch cover exporter
 │   ├── html_grid.py        # Animated contact sheet generator
 │   ├── html_report.py      # Interactive HTML review report
-│   ├── excel_report.py     # Excel storyboard & inspiration library export
+│   ├── excel_report.py     # Multi-sheet storyboard Excel, script & library export
 │   ├── speech_recognition.py # Offline ASR (Qwen3-ASR / Paraformer)
 │   ├── subtitle_ocr.py     # RapidOCR subtitle scan & phonetic calibration
 │   ├── local_qwen35.py     # Shared local Qwen3.5-0.8B native multimodal ONNX engine
 │   ├── text_referee.py     # Subtitle referee & script semantic classifier
-│   ├── visual_tagger.py    # Local image+script dual-dimension auto-tagging
+│   ├── visual_tagger.py    # Fast local 3-frame image+script auto-tagging
 │   ├── model_manager.py    # In-app domestic-mirror AI Model Manager
+│   ├── job_store.py        # Local SQLite job history store
 │   ├── favorites_db.py     # Local SQLite Inspiration Library
-│   ├── url_downloader.py   # Watermark-free video & photo carousel downloader
+│   ├── video_meta.py       # Lossless MP4 embedded engagement metrics & timestamps
+│   ├── url_downloader.py   # Watermark-free downloader & live metrics refresh
 │   ├── updater.py          # Dual-channel (Gitee + GitHub) hot updater
 │   └── job_manager.py      # Async job queue & OS sleep/throttle guard
 ├── frontend/               # Desktop Web UI (HTML / CSS / JS + i18n.js)
-├── browser_extension/      # Chrome / Edge Manifest V3 companion extension
+├── browser_extension/      # Chrome / Edge MV3 companion extension (v1.0.19)
 ├── launcher/               # Windows console-free Go launcher
 ├── build.bat / build.sh    # Windows / macOS PyInstaller build scripts
 └── publish_update.py       # Dual-channel hot-update publisher
