@@ -202,6 +202,55 @@ function _domScanPageInMainWorld() {
     const seen = new Set();
     let best = null;
 
+    function _cleanBgMetricVal(v) {
+      if (v === null || v === undefined || typeof v === 'boolean') return '';
+      if (typeof v === 'number') {
+        if (!Number.isFinite(v) || v <= 0) return '';
+        if (v >= 10000) return `${(v / 10000).toFixed(v >= 1000000 ? 0 : 1).replace(/\.0$/, '')}万`;
+        return String(Math.round(v));
+      }
+      const s = String(v).replace(/\s+/g, '').trim();
+      if (!s || /^(赞|点赞|喜欢|评论|抢首评|收藏|转发|分享|like|comment|share|save|—|-|--)$/i.test(s)) return '';
+      return /\d/.test(s) ? s.slice(0, 24) : '';
+    }
+    function _mergeBgMetrics(a, b) {
+      const out = { ...(a || {}) };
+      if (b && typeof b === 'object') {
+        for (const k of ['likes', 'comments', 'collects', 'shares', 'author', 'platform', 'source_url']) {
+          if (!out[k] && b[k]) out[k] = b[k];
+        }
+      }
+      return out;
+    }
+    function _extractBgMetricsFromObj(o) {
+      if (!o || typeof o !== 'object') return null;
+      const out = {};
+      const st = o.stats || o.statistics || o.statsV2 || o.interactInfo || o.interact_info || o.stat
+        || (o.noteCard && (o.noteCard.interactInfo || o.noteCard.interact_info))
+        || (o.awemeInfo && (o.awemeInfo.stats || o.awemeInfo.statistics))
+        || null;
+      if (st && typeof st === 'object') {
+        const l = _cleanBgMetricVal(st.diggCount ?? st.digg_count ?? st.likedCount ?? st.liked_count ?? st.like ?? st.likeCount ?? st.like_cnt);
+        const c = _cleanBgMetricVal(st.commentCount ?? st.comment_count ?? st.reply ?? st.comment_cnt);
+        const col = _cleanBgMetricVal(st.collectCount ?? st.collect_count ?? st.collectedCount ?? st.collected_count ?? st.favorite ?? st.collect_cnt);
+        const sh = _cleanBgMetricVal(st.shareCount ?? st.share_count ?? st.share ?? st.share_cnt ?? st.forwardCount);
+        if (l) out.likes = l;
+        if (c) out.comments = c;
+        if (col) out.collects = col;
+        if (sh) out.shares = sh;
+      }
+      if (!out.likes) { const l = _cleanBgMetricVal(o.diggCount ?? o.digg_count ?? o.likedCount ?? o.likeCount ?? o.like_cnt); if (l) out.likes = l; }
+      if (!out.comments) { const c = _cleanBgMetricVal(o.commentCount ?? o.comment_count ?? o.comment_cnt); if (c) out.comments = c; }
+      if (!out.collects) { const col = _cleanBgMetricVal(o.collectCount ?? o.collect_count ?? o.collectedCount ?? o.collect_cnt); if (col) out.collects = col; }
+      if (!out.shares) { const sh = _cleanBgMetricVal(o.shareCount ?? o.share_count ?? o.share_cnt); if (sh) out.shares = sh; }
+      const au = o.authorInfo || o.author || o.user || o.owner || (o.noteCard && o.noteCard.user) || null;
+      if (au && typeof au === 'object') {
+        const nick = String(au.nickname || au.nickName || au.name || au.uniqueId || '').replace(/\s+/g, ' ').trim().slice(0, 48);
+        if (nick) out.author = nick;
+      }
+      return Object.keys(out).length ? out : null;
+    }
+
     function walk(obj, depth) {
       if (!obj || typeof obj !== 'object' || depth > maxDepth || seen.has(obj)) return;
       if (obj instanceof Node || obj === window || obj === document) return;
@@ -235,12 +284,23 @@ function _domScanPageInMainWorld() {
         (typeof obj.displayTitle === 'string' && obj.displayTitle) ||
         ''
       );
+      const objMet = _extractBgMetricsFromObj(obj);
 
       if (validId || mediaUrl) {
-        const score = (mediaUrl ? 300 : 0) + (validId ? 150 : 0) + (desc ? 40 : 0);
+        const hasM = Boolean(objMet && (objMet.likes || objMet.comments || objMet.collects || objMet.shares));
+        const score = (mediaUrl ? 300 : 0) + (validId ? 150 : 0) + (desc ? 40 : 0) + (hasM ? 25 : 0);
         if (!best || score > best.score) {
-          best = { awemeId: validId, mediaUrl, coverUrl: pickCover(obj), desc, score };
-          if (validId && mediaUrl && desc) return;
+          best = {
+            awemeId: validId || (best && best.awemeId) || '',
+            mediaUrl: mediaUrl || (best && best.mediaUrl) || '',
+            coverUrl: pickCover(obj) || (best && best.coverUrl) || '',
+            desc: desc || (best && best.desc) || '',
+            socialMetrics: _mergeBgMetrics(best && best.socialMetrics, objMet),
+            score,
+          };
+          if (validId && mediaUrl && desc && hasM) return;
+        } else if (hasM || (objMet && objMet.author)) {
+          best.socialMetrics = _mergeBgMetrics(best.socialMetrics, objMet);
         }
       }
 
@@ -251,13 +311,13 @@ function _domScanPageInMainWorld() {
       }
 
       const keys = Object.keys(obj);
-      const lim = Math.min(keys.length, 28);
+      const lim = Math.min(keys.length, 80);
       for (let i = 0; i < lim; i++) {
         const k = keys[i];
         if (k.startsWith('_') || k === 'children' || k === 'return' || k === 'stateNode' || k === 'ownerDocument' || k === 'style') continue;
         try {
           walk(obj[k], depth + 1);
-          if (best && best.awemeId && best.mediaUrl && best.desc) return;
+          if (best && best.awemeId && best.mediaUrl && best.desc && best.socialMetrics && best.socialMetrics.likes) return;
         } catch (_) {}
       }
     }
@@ -322,14 +382,20 @@ function _domScanPageInMainWorld() {
           // If it's __reactProps$, inspect directly first
           if (fk.startsWith('__reactProps$')) {
             const found = deepFindVideoData(fiber, 4);
-            if (found && (!best || found.score > best.score)) best = { ...best, ...found };
+            if (found && (!best || found.score > best.score)) {
+              best = { ...(best || {}), ...found, socialMetrics: _mergeBgMetrics(best && best.socialMetrics, found.socialMetrics) };
+            } else if (found && found.socialMetrics && best) {
+              best.socialMetrics = _mergeBgMetrics(best.socialMetrics, found.socialMetrics);
+            }
           } else {
             for (let fUp = 0; fiber && fUp < 28; fUp++, fiber = fiber.return) {
               for (const bag of [fiber.memoizedProps, fiber.memoizedState]) {
                 const found = deepFindVideoData(bag, 4);
                 if (found && (!best || found.score > best.score)) {
-                  best = { ...(best || {}), ...found };
-                  if (best.awemeId && best.mediaUrl && best.desc) return best;
+                  best = { ...(best || {}), ...found, socialMetrics: _mergeBgMetrics(best && best.socialMetrics, found.socialMetrics) };
+                  if (best.awemeId && best.mediaUrl && best.desc && best.socialMetrics && best.socialMetrics.likes) return best;
+                } else if (found && found.socialMetrics && best) {
+                  best.socialMetrics = _mergeBgMetrics(best.socialMetrics, found.socialMetrics);
                 }
               }
             }
@@ -344,8 +410,10 @@ function _domScanPageInMainWorld() {
           for (const bag of [vue.props, vue.setupState, vue.data, vue.$props, vue.$data]) {
             const found = deepFindVideoData(bag, 4);
             if (found && (!best || found.score > best.score)) {
-              best = { ...(best || {}), ...found };
-              if (best.mediaUrl) return best;
+              best = { ...(best || {}), ...found, socialMetrics: _mergeBgMetrics(best && best.socialMetrics, found.socialMetrics) };
+              if (best.mediaUrl && best.socialMetrics && best.socialMetrics.likes) return best;
+            } else if (found && found.socialMetrics && best) {
+              best.socialMetrics = _mergeBgMetrics(best.socialMetrics, found.socialMetrics);
             }
           }
         }
@@ -432,6 +500,15 @@ function _domScanPageInMainWorld() {
     const fallbackName = finalId ? (host.includes('tiktok.com') ? `TikTok_${finalId.slice(-6)}` : `抖音视频_${finalId.slice(-6)}`) : '网页视频';
     const rawTitle = info.desc || cleanedAlt || (cardBox && cleanText(cardBox.innerText, 48)) || fallbackName;
 
+    const sniffWf = (typeof window.__SCENEGIF_LOOKUP_METRICS__ === 'function')
+      ? (window.__SCENEGIF_LOOKUP_METRICS__(finalId) || window.__SCENEGIF_LOOKUP_METRICS__(pageUrl) || null)
+      : null;
+    const wfMetrics = {
+      ...(info.socialMetrics || {}),
+      ...(sniffWf || {}),
+      source_url: pageUrl,
+    };
+
     addWaterfallItem({
       id: finalId || finalMedia || pageUrl,
       awemeId: finalId,
@@ -439,6 +516,7 @@ function _domScanPageInMainWorld() {
       mediaUrl: finalMedia,
       cover,
       title: cleanText(rawTitle, 48),
+      socialMetrics: wfMetrics,
       sourceTag: finalMedia ? '直连流' : (host.includes('tiktok.com') ? 'TikTok' : (finalId ? '抖音视频' : (host.includes('xiaohongshu') ? '小红书' : '视频'))),
     });
   }
@@ -664,6 +742,83 @@ function _domScanPageInMainWorld() {
     cleanTitle = genericTitles.has(docT) ? '' : docT;
   }
 
+  const _scanPageDomMetrics = () => {
+    const out = {};
+    const _cleanV = (raw) => {
+      const s = String(raw || '').replace(/\s+/g, '').trim();
+      if (!s || /^(赞|点赞|喜欢|评论|抢首评|收藏|转发|分享|like|comment|share|save|—|-|--)$/i.test(s)) return '';
+      const m = s.match(/(\d+(?:\.\d+)?(?:万|亿|w|k|m)?)/i);
+      return m ? m[1] : '';
+    };
+    const pickVisible = (sels) => {
+      for (const s of sels) {
+        const els = document.querySelectorAll(s);
+        for (const el of els) {
+          try {
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 && r.height === 0) continue;
+            const v = _cleanV(el.innerText || el.textContent);
+            if (v) return v;
+          } catch (_) {}
+        }
+      }
+      return '';
+    };
+    const pickAuthor = (sels) => {
+      for (const s of sels) {
+        const el = document.querySelector(s);
+        if (el && el.innerText && el.innerText.trim()) {
+          return el.innerText.replace(/^@+/, '').replace(/\s+/g, ' ').trim().slice(0, 48);
+        }
+      }
+      return '';
+    };
+    if (host.includes('douyin.com')) {
+      out.platform = 'douyin';
+      out.likes = pickVisible(['[data-e2e="video-player-digg"]', '[data-e2e="detail-video-digg"]']);
+      out.comments = pickVisible(['[data-e2e="video-player-comment"]', '[data-e2e="detail-video-comment"]']);
+      out.collects = pickVisible(['[data-e2e="video-player-collect"]', '[data-e2e="detail-video-collect"]']);
+      out.shares = pickVisible(['[data-e2e="video-player-share"]', '[data-e2e="detail-video-share"]']);
+      out.author = pickAuthor(['[data-e2e="feed-video-nickname"]', '[data-e2e="video-player-author"]', '.account-name']);
+    } else if (host.includes('xiaohongshu.com')) {
+      out.platform = 'xhs';
+      out.likes = pickVisible(['.interact-container .like-wrapper .count', '#noteContainer .like-wrapper .count', '.like-wrapper .count']);
+      out.collects = pickVisible(['.interact-container .collect-wrapper .count', '#noteContainer .collect-wrapper .count', '.collect-wrapper .count']);
+      out.comments = pickVisible(['.interact-container .chat-wrapper .count', '#noteContainer .chat-wrapper .count', '.chat-wrapper .count']);
+      out.author = pickAuthor(['#noteContainer .username', '.author-wrapper .username', '.author .name']);
+    } else if (host.includes('tiktok.com')) {
+      out.platform = 'tiktok';
+      out.likes = pickVisible(['[data-e2e="like-count"]', '[data-e2e="browse-like-count"]']);
+      out.comments = pickVisible(['[data-e2e="comment-count"]', '[data-e2e="browse-comment-count"]']);
+      out.collects = pickVisible(['[data-e2e="undefined-count"]']);
+      out.shares = pickVisible(['[data-e2e="share-count"]']);
+      out.author = pickAuthor(['[data-e2e="browse-username"]', '[data-e2e="video-author-uniqueid"]']);
+    } else if (host.includes('bilibili.com')) {
+      out.platform = 'bilibili';
+      out.likes = pickVisible(['.video-like-info', '.like .info-text']);
+      out.collects = pickVisible(['.video-fav-info', '.collect .info-text']);
+      out.shares = pickVisible(['.video-share-info', '.share .info-text']);
+      out.comments = pickVisible(['.total-reply', '.reply-navigation .total-reply']);
+      out.author = pickAuthor(['.up-name', '.username']);
+    }
+    const clean = {};
+    for (const k of Object.keys(out)) {
+      if (out[k]) clean[k] = out[k];
+    }
+    clean.source_url = canonicalPageUrl;
+    return clean;
+  };
+  const sniffedPageMetrics = (typeof window.__SCENEGIF_LOOKUP_METRICS__ === 'function')
+    ? (window.__SCENEGIF_LOOKUP_METRICS__(finalAwemeId) || window.__SCENEGIF_LOOKUP_METRICS__(canonicalPageUrl) || window.__SCENEGIF_LOOKUP_METRICS__(locHref) || null)
+    : null;
+  const mergedPageMetrics = {
+    ..._scanPageDomMetrics(),
+    ...((modalMatch && modalMatch.socialMetrics) ? modalMatch.socialMetrics : {}),
+    ...((activeInfo && activeInfo.socialMetrics) ? activeInfo.socialMetrics : {}),
+    ...(sniffedPageMetrics || {}),
+  };
+  if (!mergedPageMetrics.source_url) mergedPageMetrics.source_url = canonicalPageUrl;
+
   return {
     pageUrl: canonicalPageUrl,
     rawPageUrl: locHref,
@@ -676,6 +831,7 @@ function _domScanPageInMainWorld() {
     isNonVideoPage,
     isWaterfallPage,
     waterfallItems,
+    socialMetrics: mergedPageMetrics,
     debugSummary: `${host} · 扫到 ${waterfallItems.length} 张卡片 (图:${largeImgs.length} 视频:${allVideos.length})`,
     overlayActive: Boolean(window.__SCENEGIF_OVERLAY_ACTIVE__),
     score: (finalMediaUrl ? 3000000 : 0) + (isImageNote ? 2500000 : 0) + (finalAwemeId ? 1000000 : 0) + (waterfallItems.length * 20000) + Math.max(0, bestVideoScore),
@@ -1113,11 +1269,18 @@ function trackPushProgressOnTab(tabId, baseUrl, pushId, title, isDownloadOnly = 
             'downloading'
           );
         } else if (item.status === 'ready') {
+          const sm = (item.social_metrics && typeof item.social_metrics === 'object') ? item.social_metrics : {};
+          const mp = [];
+          if (sm.likes) mp.push(`赞${sm.likes}`);
+          if (sm.comments) mp.push(`评${sm.comments}`);
+          if (sm.collects) mp.push(`藏${sm.collects}`);
+          if (sm.shares) mp.push(`转${sm.shares}`);
+          const metSuffix = mp.length ? ` · 已内置(${mp.join(' ')})` : '';
           const doneMsg = isDownloadOnly
             ? (item.media_kind === 'images'
-                ? `✅ 已保存 ${item.item_count || 1} 张无水印原图`
-                : '✅ 无水印视频已保存至下载目录')
-            : '✅ 已下载完成并进入 SceneGIF 拆解队列！';
+                ? `✅ 已保存 ${item.item_count || 1} 张无水印原图${metSuffix}`
+                : `✅ 无水印视频已保存至下载目录${metSuffix}`)
+            : `✅ 已下载完成并进入 SceneGIF 拆解队列！${metSuffix}`;
           await updatePageProgressCard(tabId, pushId, shortTitle, 100, doneMsg, 'ready');
           return;
         } else if (item.status === 'failed') {
@@ -1238,7 +1401,7 @@ async function scanTab(tab) {
   return detected;
 }
 
-async function sendItemToBackend(baseUrl, { pageUrl, mediaUrl, title, referer, autoProcess }) {
+async function sendItemToBackend(baseUrl, { pageUrl, mediaUrl, title, referer, autoProcess, socialMetrics }) {
   const resp = await fetchWithTimeout(
     `${baseUrl}/api/extension/push`,
     {
@@ -1250,6 +1413,7 @@ async function sendItemToBackend(baseUrl, { pageUrl, mediaUrl, title, referer, a
         title: title || '网页视频',
         referer: referer || pageUrl || '',
         auto_process: Boolean(autoProcess),
+        social_metrics: (socialMetrics && typeof socialMetrics === 'object') ? socialMetrics : {},
       }),
     },
     5000
@@ -1298,6 +1462,7 @@ async function pushVideoToSceneGif({ tab, overrideUrl = '', overrideMediaUrl = '
       title,
       referer: (tab && tab.url) || pageUrl,
       autoProcess: useAutoProcess,
+      socialMetrics: detected.socialMetrics || {},
     });
     if (notifyPage && tab && tab.id) {
       if (data.push_id) {
@@ -1318,7 +1483,7 @@ async function pushVideoToSceneGif({ tab, overrideUrl = '', overrideMediaUrl = '
   }
 }
 
-async function sendDownloadOnlyToBackend(baseUrl, { pageUrl, mediaUrl, imageUrls, title, referer }) {
+async function sendDownloadOnlyToBackend(baseUrl, { pageUrl, mediaUrl, imageUrls, title, referer, socialMetrics }) {
   const resp = await fetchWithTimeout(
     `${baseUrl}/api/extension/download-only`,
     {
@@ -1330,6 +1495,7 @@ async function sendDownloadOnlyToBackend(baseUrl, { pageUrl, mediaUrl, imageUrls
         image_urls: Array.isArray(imageUrls) ? imageUrls : [],
         title: title || '下载素材',
         referer: referer || pageUrl || '',
+        social_metrics: (socialMetrics && typeof socialMetrics === 'object') ? socialMetrics : {},
       }),
     },
     5000
@@ -1391,17 +1557,27 @@ function _fetchXhsNoteInPageContext(noteUrl) {
 
       const noteType = String(noteObj.type || '').toLowerCase();
       const title = String(noteObj.title || noteObj.desc || '').replace(/\s+/g, ' ').trim().slice(0, 52);
+      const ii = noteObj.interactInfo || noteObj.interact_info || {};
+      const xhsMetrics = {
+        likes: String(ii.likedCount ?? ii.liked_count ?? '').trim(),
+        comments: String(ii.commentCount ?? ii.comment_count ?? '').trim(),
+        collects: String(ii.collectedCount ?? ii.collected_count ?? '').trim(),
+        shares: String(ii.shareCount ?? ii.share_count ?? '').trim(),
+        author: String((noteObj.user && (noteObj.user.nickname || noteObj.user.nickName)) || '').trim().slice(0, 48),
+        platform: 'xhs',
+        source_url: noteUrl,
+      };
 
       if (noteType === 'video') {
         if (noteObj.video && typeof noteObj.video === 'object') {
           const ok = (noteObj.video.consumer && noteObj.video.consumer.originVideoKey) || noteObj.video.originVideoKey || '';
           if (typeof ok === 'string' && ok.trim()) {
-            return { mediaUrl: `https://sns-video-bd.xhscdn.com/${ok.trim().replace(/^\/+/, '')}`, imageUrls: [], title };
+            return { mediaUrl: `https://sns-video-bd.xhscdn.com/${ok.trim().replace(/^\/+/, '')}`, imageUrls: [], title, socialMetrics: xhsMetrics };
           }
           const stream = noteObj.video.media && noteObj.video.media.stream;
           const h264 = stream && Array.isArray(stream.h264) && stream.h264[0] && stream.h264[0].masterUrl;
           if (typeof h264 === 'string' && h264.startsWith('http')) {
-            return { mediaUrl: h264, imageUrls: [], title };
+            return { mediaUrl: h264, imageUrls: [], title, socialMetrics: xhsMetrics };
           }
         }
         return null;
@@ -1427,7 +1603,7 @@ function _fetchXhsNoteInPageContext(noteUrl) {
           }
         }
       }
-      if (imageUrls.length > 0) return { mediaUrl: '', imageUrls, title };
+      if (imageUrls.length > 0) return { mediaUrl: '', imageUrls, title, socialMetrics: xhsMetrics };
       return null;
     } catch (_) {
       return null;
@@ -1521,7 +1697,7 @@ async function downloadViaChromeFallback({ mediaUrl, imageUrls, title }) {
   throw new Error('未检测到直连地址，请先打开本地 SceneGIF 桌面端进行解析下载');
 }
 
-async function downloadOnlyToLocal({ tab, overrideUrl = '', overrideMediaUrl = '', overrideImageUrls = null, overrideTitle = '', notifyPage = true, waitResult = true }) {
+async function downloadOnlyToLocal({ tab, overrideUrl = '', overrideMediaUrl = '', overrideImageUrls = null, overrideTitle = '', overrideSocialMetrics = null, notifyPage = true, waitResult = true }) {
   const baseUrl = await findSceneGifBaseUrl();
   const detected = (!overrideUrl && !overrideMediaUrl && (!overrideImageUrls || overrideImageUrls.length === 0))
     ? await scanTab(tab)
@@ -1530,6 +1706,7 @@ async function downloadOnlyToLocal({ tab, overrideUrl = '', overrideMediaUrl = '
   let imageUrls = Array.isArray(overrideImageUrls) ? overrideImageUrls : (Array.isArray(detected.imageUrls) ? detected.imageUrls : []);
   const pageUrl = overrideUrl || detected.pageUrl || (tab && tab.url) || '';
   let title = overrideTitle || detected.title || (tab && tab.title) || '下载素材';
+  let socialMetrics = { ...(detected.socialMetrics || {}), ...(overrideSocialMetrics || {}) };
 
   // For Xiaohongshu notes, resolve inside the user's logged-in tab first so full imageList / originVideoKey
   // is obtained with real session cookies (immune to login wall / SPA modal stale state!).
@@ -1544,6 +1721,13 @@ async function downloadOnlyToLocal({ tab, overrideUrl = '', overrideMediaUrl = '
       }
       if (resolved.title && (!overrideTitle || overrideTitle === '下载素材' || overrideTitle === '小红书图文')) {
         title = resolved.title;
+      }
+      if (resolved.socialMetrics) {
+        const merged = { ...socialMetrics };
+        for (const [k, v] of Object.entries(resolved.socialMetrics)) {
+          if (v && !merged[k]) merged[k] = v;
+        }
+        socialMetrics = merged;
       }
     }
   }
@@ -1580,6 +1764,7 @@ async function downloadOnlyToLocal({ tab, overrideUrl = '', overrideMediaUrl = '
       imageUrls,
       title,
       referer: (tab && tab.url) || pageUrl,
+      socialMetrics,
     });
     if (notifyPage && tab && tab.id && data.push_id) {
       trackPushProgressOnTab(tab.id, baseUrl, data.push_id, title, true);
@@ -1599,9 +1784,16 @@ async function downloadOnlyToLocal({ tab, overrideUrl = '', overrideMediaUrl = '
       }
       if (done && done.item && notifyPage && tab && tab.id) {
         const it = done.item;
+        const sm = (it.social_metrics && typeof it.social_metrics === 'object') ? it.social_metrics : (socialMetrics || {});
+        const metParts = [];
+        if (sm.likes) metParts.push(`赞${sm.likes}`);
+        if (sm.comments) metParts.push(`评${sm.comments}`);
+        if (sm.collects) metParts.push(`藏${sm.collects}`);
+        if (sm.shares) metParts.push(`转${sm.shares}`);
+        const metSuffix = metParts.length ? ` · 已内置(${metParts.join(' ')})` : '';
         const doneMsg = it.media_kind === 'images'
-          ? `✅ 已保存 ${it.item_count || 1} 张无水印原图至「下载/SceneGIF下载」`
-          : `✅ 已保存无水印视频：《${String(it.filename || title).slice(0, 18)}》`;
+          ? `✅ 已保存 ${it.item_count || 1} 张无水印原图${metSuffix}`
+          : `✅ 已保存无水印视频：《${String(it.filename || title).slice(0, 16)}》${metSuffix}`;
         await showPageToast(tab.id, doneMsg, false);
       }
       return {
@@ -1711,6 +1903,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             title: it.title || '网页视频',
             referer: (tab && tab.url) || it.pageUrl || '',
             autoProcess: useAuto,
+            socialMetrics: it.socialMetrics || {},
           });
           okCount++;
         } catch (_) {}
@@ -1738,6 +1931,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           title: it.title || '网页视频',
           referer: (tab && tab.url) || it.pageUrl || '',
           autoProcess: useAuto,
+          socialMetrics: it.socialMetrics || {},
         });
         if (tab && tab.id) {
           trackPushProgressOnTab(tab.id, baseUrl, data.push_id, it.title || '网页视频', false);
@@ -1770,6 +1964,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           let mUrl = it.mediaUrl || '';
           let iUrls = Array.isArray(it.imageUrls) ? it.imageUrls : [];
           let tName = it.title || '下载素材';
+          let bMetrics = { ...(it.socialMetrics || {}) };
           if (/xiaohongshu\.com/i.test(it.pageUrl || '') && iUrls.length === 0 && !mUrl) {
             const resolved = await resolveXhsNoteInTab(tab, it.pageUrl);
             if (resolved) {
@@ -1780,6 +1975,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                 mUrl = resolved.mediaUrl;
               }
               if (resolved.title) tName = resolved.title;
+              if (resolved.socialMetrics) {
+                for (const [k, v] of Object.entries(resolved.socialMetrics)) {
+                  if (v && !bMetrics[k]) bMetrics[k] = v;
+                }
+              }
             }
           }
           await sendDownloadOnlyToBackend(baseUrl, {
@@ -1788,6 +1988,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             imageUrls: iUrls,
             title: tName,
             referer: (tab && tab.url) || it.pageUrl || '',
+            socialMetrics: bMetrics,
           });
           okCount++;
         } catch (_) {}
@@ -1808,6 +2009,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         overrideMediaUrl: it.mediaUrl || '',
         overrideImageUrls: it.imageUrls || null,
         overrideTitle: it.title || '下载素材',
+        overrideSocialMetrics: it.socialMetrics || null,
         notifyPage: true,
       });
       sendResponse(res);

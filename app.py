@@ -279,6 +279,105 @@ def apply_windows_titlebar_theme(is_dark=False):
         pass
 
 
+def _get_primary_work_area_logical(is_mac: bool):
+    """Return primary display usable work area (width, height) in logical UI points/DIPs.
+    Excludes macOS Menu Bar + Dock and Windows Taskbar, matching pywebview's create_window units.
+    """
+    if is_mac:
+        try:
+            from AppKit import NSScreen
+            scr = NSScreen.mainScreen()
+            if scr is None:
+                screens = NSScreen.screens()
+                scr = screens[0] if screens else None
+            if scr is not None:
+                vf = scr.visibleFrame()
+                w, h = int(round(vf.size.width)), int(round(vf.size.height))
+                if w >= 640 and h >= 480:
+                    return w, h
+        except Exception:
+            pass
+    elif sys.platform == 'win32':
+        try:
+            import ctypes
+            from ctypes import wintypes
+            SPI_GETWORKAREA = 0x0030
+            LOGPIXELSX = 88
+            rect = wintypes.RECT()
+            user32 = ctypes.windll.user32
+            if user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(rect), 0):
+                raw_w = int(rect.right - rect.left)
+                raw_h = int(rect.bottom - rect.top)
+                scale = 1.0
+                hdc = None
+                try:
+                    hdc = user32.GetDC(0)
+                    if hdc:
+                        dpi = ctypes.windll.gdi32.GetDeviceCaps(hdc, LOGPIXELSX)
+                        if dpi and dpi > 0:
+                            scale = max(1.0, min(4.0, dpi / 96.0))
+                finally:
+                    if hdc:
+                        user32.ReleaseDC(0, hdc)
+                w, h = int(round(raw_w / scale)), int(round(raw_h / scale))
+                if w >= 640 and h >= 480:
+                    return w, h
+        except Exception:
+            pass
+
+    try:
+        screens = webview.screens
+        if screens:
+            s = screens[0]
+            w = int(round(getattr(s, 'width', 0)))
+            h = int(round(getattr(s, 'height', 0))) - 64
+            if w >= 640 and h >= 480:
+                return w, h
+    except Exception:
+        pass
+    return 1440, 900
+
+
+def _compute_adaptive_window_size(is_mac: bool, avail_override=None):
+    """Compute cross-platform 16:10 startup (width, height, min_w, min_h) in logical units.
+    - 2K / 4K / 1080p@100%: 1360 x 850 (exact 16:10)
+    - Standard 14"/15" laptops: 1280 x 800 (exact 16:10)
+    - Compact / High-DPI Windows laptops (e.g. 1080p@125%/150%): safely clamped inside
+      <= 90% work-area width & <= 91% work-area height so taskbar/Dock never overlaps.
+    """
+    avail_w, avail_h = avail_override if avail_override else _get_primary_work_area_logical(is_mac)
+    avail_w = max(800, int(avail_w))
+    avail_h = max(520, int(avail_h))
+
+    if avail_w >= 1640 and avail_h >= 940:
+        win_w, win_h = 1360, 850
+    elif avail_w >= 1380 and avail_h >= 865:
+        win_w, win_h = 1280, 800
+    else:
+        max_w = int(avail_w * 0.90)
+        max_h = int(avail_h * 0.91)
+        win_h = min(800, max_h)
+        ideal_w = int(round(win_h * 1.6))
+        if ideal_w < 1120 and max_w > ideal_w:
+            # On short high-DPI screens (e.g. Win 1080p@150% -> 1280x680), gently widen
+            # up to 16:9 cap (<= 1120px) so the 2-column workbench stays uncramped.
+            widen_cap = min(1120, int(avail_w * 0.88), int(round(win_h * 1.78)))
+            win_w = max(ideal_w, widen_cap)
+        else:
+            win_w = ideal_w
+        if win_w > max_w:
+            win_w = max_w
+            win_h = min(win_h, max(500, int(round(win_w / 1.6))))
+
+    # Even pixel dimensions avoid subpixel blur on Retina / HiDPI displays
+    win_w = max(800, int(win_w) // 2 * 2)
+    win_h = max(520, int(win_h) // 2 * 2)
+
+    min_w = min(920, max(640, win_w - 80))
+    min_h = min(600, max(480, win_h - 40))
+    return win_w, win_h, min_w, min_h
+
+
 def open_native_workbench_window(job_id, title="分镜工作台"):
     import platform
     is_mac = platform.system() == 'Darwin'
@@ -286,12 +385,13 @@ def open_native_workbench_window(job_id, title="分镜工作台"):
     url = f"http://127.0.0.1:{ACTIVE_SERVER_PORT}/?job_id={job_id}&standalone=1"
     try:
         sub_api = Api()
+        win_w, win_h, min_w, min_h = _compute_adaptive_window_size(is_mac)
         w = webview.create_window(
             f"SceneGIF 工作台 · {title}",
             url,
-            width=940,
-            height=700,
-            min_size=(540, 360),
+            width=win_w,
+            height=win_h,
+            min_size=(min_w, min_h),
             background_color='#111113' if _CURRENT_WIN_DARK_MODE else '#ffffff',
             frameless=is_mac,
             easy_drag=False,
@@ -452,15 +552,16 @@ def start_app():
             ico_path = os.path.abspath('SceneGIF.ico')
         win_icon = ico_path if os.path.exists(ico_path) else None
 
-    # 3. Create the native desktop window pointing to the server
+    # 3. Create the native desktop window pointing to the server (16:10 adaptive across Mac & Win)
     try:
         main_api = Api()
+        win_w, win_h, min_w, min_h = _compute_adaptive_window_size(is_mac)
         window = webview.create_window(
             'SceneGIF 智能分镜提取', 
             f'http://127.0.0.1:{port}', 
-            width=1100, 
-            height=800,
-            min_size=(540, 360),
+            width=win_w, 
+            height=win_h,
+            min_size=(min_w, min_h),
             background_color='#111113' if _CURRENT_WIN_DARK_MODE else '#ffffff',
             frameless=is_mac,
             easy_drag=False,

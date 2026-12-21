@@ -140,31 +140,31 @@ MODEL_CATALOG: List[Dict[str, Any]] = [
     {
         "id": "ocr-ppocrv5",
         "dir_name": "ocr",
-        "name": "PP-OCRv5 极速硬字幕识别",
+        "name": "PP-OCRv6 极速高精度硬字幕识别",
         "badge": "必装推荐",
         "category": "ocr",
         "recommended": True,
-        "size_mb": 21,
+        "size_mb": 22,
         "mirror_label": "阿里魔搭 (ModelScope)",
-        "description": "轻量版 PP-OCRv5（det_mobile + rec_mobile，仅 21 MB），纯 CPU 提速 5~8 倍且字幕识别精度几乎无损。",
+        "description": "新一代 PP-OCRv6 黄金组合（det_tiny + rec_small，仅 22 MB），比旧版 v5 更快 14% 且疑难花字/错别字识别率大幅跃升。",
         "required_files": [
-            "ch_PP-OCRv5_det_mobile.onnx",
-            "ch_PP-OCRv5_rec_mobile.onnx",
+            "PP-OCRv6_det_tiny.onnx",
+            "PP-OCRv6_rec_small.onnx",
         ],
         "download_type": "mapped_files",
         "mapped_files": [
             (
-                "ch_PP-OCRv5_det_mobile.onnx",
+                "PP-OCRv6_det_tiny.onnx",
                 [
-                    ("阿里魔搭 (ModelScope)", "https://modelscope.cn/models/RapidAI/RapidOCR/resolve/master/onnx/PP-OCRv5/det/ch_PP-OCRv5_det_mobile.onnx"),
-                    ("国内源 (hf-mirror)", "https://hf-mirror.com/RapidAI/RapidOCR/resolve/main/onnx/PP-OCRv5/det/ch_PP-OCRv5_det_mobile.onnx"),
+                    ("阿里魔搭 (ModelScope)", "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/master/onnx/PP-OCRv6/det/PP-OCRv6_det_tiny.onnx"),
+                    ("国内源 (hf-mirror)", "https://hf-mirror.com/RapidAI/RapidOCR/resolve/main/onnx/PP-OCRv6/det/PP-OCRv6_det_tiny.onnx"),
                 ],
             ),
             (
-                "ch_PP-OCRv5_rec_mobile.onnx",
+                "PP-OCRv6_rec_small.onnx",
                 [
-                    ("阿里魔搭 (ModelScope)", "https://modelscope.cn/models/RapidAI/RapidOCR/resolve/master/onnx/PP-OCRv5/rec/ch_PP-OCRv5_rec_mobile.onnx"),
-                    ("国内源 (hf-mirror)", "https://hf-mirror.com/RapidAI/RapidOCR/resolve/main/onnx/PP-OCRv5/rec/ch_PP-OCRv5_rec_mobile.onnx"),
+                    ("阿里魔搭 (ModelScope)", "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/master/onnx/PP-OCRv6/rec/PP-OCRv6_rec_small.onnx"),
+                    ("国内源 (hf-mirror)", "https://hf-mirror.com/RapidAI/RapidOCR/resolve/main/onnx/PP-OCRv6/rec/PP-OCRv6_rec_small.onnx"),
                 ],
             ),
         ],

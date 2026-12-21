@@ -35,6 +35,7 @@ from backend.job_manager import (
     JobStatus,
 )
 from backend.utils import open_folder, check_ffmpeg, select_folder
+from backend.video_meta import read_video_social_metrics, embed_video_social_metrics, normalize_social_metrics
 from backend.favorites_db import (
     add_favorite,
     list_favorites,
@@ -80,15 +81,29 @@ elif (Path(__file__).resolve().parent / "frontend" / "index.html").is_file():
 else:
     FRONTEND_DIR = _BUNDLE_DIR / "frontend"
 
-for d in [UPLOADS_DIR, OUTPUTS_DIR, JOBS_DIR]:
+for d in [UPLOADS_DIR, OUTPUTS_DIR]:
     d.mkdir(parents=True, exist_ok=True)
 
 # Browser extension push inbox (thread-safe in-memory queue for one-click Chrome/Edge push)
 _EXT_PUSH_LOCK = threading.Lock()
 _EXT_PUSH_ITEMS = []  # Most recent items (max 30)
+_EXT_DOWNLOAD_ONLY_SEQ = 0
 
 
-def _start_extension_push_worker(push_id: str, page_url: str, media_url: str, title: str, referer: str, auto_process: bool):
+def _bump_download_only_seq():
+    global _EXT_DOWNLOAD_ONLY_SEQ
+    _EXT_DOWNLOAD_ONLY_SEQ += 1
+
+
+def _start_extension_push_worker(
+    push_id: str,
+    page_url: str,
+    media_url: str,
+    title: str,
+    referer: str,
+    auto_process: bool,
+    social_metrics: dict = None,
+):
     def _worker():
         try:
             from backend.url_downloader import download_from_browser_push
@@ -99,6 +114,7 @@ def _start_extension_push_worker(push_id: str, page_url: str, media_url: str, ti
                 title=title,
                 referer=referer,
                 task_id=push_id,
+                social_metrics=social_metrics,
             )
             with _EXT_PUSH_LOCK:
                 for it in _EXT_PUSH_ITEMS:
@@ -109,6 +125,7 @@ def _start_extension_push_worker(push_id: str, page_url: str, media_url: str, ti
                         it["file_size"] = int(res.get("file_size") or 0)
                         it["playable_path"] = res.get("playable_path") or res.get("save_path") or ""
                         it["downloads_dir"] = res.get("downloads_dir") or ""
+                        it["social_metrics"] = res.get("social_metrics") or social_metrics or {}
                         it["error"] = ""
                         break
         except Exception as e:
@@ -130,6 +147,7 @@ def _start_extension_download_only_worker(
     image_urls: list,
     title: str,
     referer: str,
+    social_metrics: dict = None,
 ):
     def _worker():
         try:
@@ -142,6 +160,7 @@ def _start_extension_download_only_worker(
                 referer=referer,
                 task_id=push_id,
                 fallback_downloads_dir=UPLOADS_DIR.parent / "downloads",
+                social_metrics=social_metrics,
             )
             with _EXT_PUSH_LOCK:
                 for it in _EXT_PUSH_ITEMS:
@@ -153,8 +172,10 @@ def _start_extension_download_only_worker(
                         it["file_size"] = int(res.get("file_size") or 0)
                         it["saved_path"] = res.get("saved_path") or ""
                         it["downloads_dir"] = res.get("downloads_dir") or ""
+                        it["social_metrics"] = res.get("social_metrics") or social_metrics or {}
                         it["error"] = ""
                         break
+                _bump_download_only_seq()
         except Exception as e:
             logger.warning(f"Browser extension download-only failed ({push_id}): {e}")
             with _EXT_PUSH_LOCK:
@@ -163,6 +184,7 @@ def _start_extension_download_only_worker(
                         it["status"] = "failed"
                         it["error"] = str(e)
                         break
+                _bump_download_only_seq()
 
     threading.Thread(target=_worker, daemon=True).start()
 
@@ -375,6 +397,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                     dict(it) for it in _EXT_PUSH_ITEMS
                     if it.get("mode") != "download_only" and it.get("status") == "downloading"
                 ]
+                dl_only_active = sum(
+                    1 for it in _EXT_PUSH_ITEMS
+                    if it.get("mode") == "download_only" and it.get("status") == "downloading"
+                )
+                dl_only_seq = _EXT_DOWNLOAD_ONLY_SEQ
             for it in downloading_items:
                 prog = get_download_progress(it["push_id"])
                 it["percent"] = prog.get("percent", 12)
@@ -384,6 +411,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 "items": pending,
                 "downloading": len(downloading_items),
                 "downloading_items": downloading_items,
+                "download_only_active": dl_only_active,
+                "download_only_seq": dl_only_seq,
             })
             return
 
@@ -394,6 +423,245 @@ class RequestHandler(BaseHTTPRequestHandler):
                 "ok": True,
                 "download_dir": dl_dir,
                 "custom_download_dir": get_custom_downloads_dir(),
+            })
+            return
+
+        if path == "/api/downloads/thumb":
+            query = urllib.parse.parse_qs(parsed.query)
+            raw_path = query.get("path", [""])[0]
+            vid_path = Path(raw_path) if raw_path else None
+            if not vid_path or not vid_path.is_file():
+                self.send_json(404, {"detail": "Video not found"})
+                return
+            try:
+                import hashlib
+                from backend.utils import get_ffmpeg_path
+                st = vid_path.stat()
+                cache_key = hashlib.md5(f"{vid_path}:{st.st_mtime_ns}:{st.st_size}".encode("utf-8", errors="ignore")).hexdigest()
+                thumb_dir = UPLOADS_DIR.parent / "cache" / "dl_thumbs"
+                thumb_dir.mkdir(parents=True, exist_ok=True)
+                thumb_path = thumb_dir / f"{cache_key}.jpg"
+                if not thumb_path.is_file() or thumb_path.stat().st_size < 256:
+                    ffmpeg = get_ffmpeg_path()
+                    tmp_thumb = thumb_dir / f"{cache_key}.tmp.jpg"
+                    for ss_arg in ("0.35", "0"):
+                        cmd = [
+                            ffmpeg, "-y", "-ss", ss_arg, "-i", str(vid_path),
+                            "-frames:v", "1", "-vf", "scale=360:-2:flags=lanczos",
+                            "-q:v", "4", str(tmp_thumb)
+                        ]
+                        subprocess.run(
+                            cmd,
+                            capture_output=True,
+                            timeout=8,
+                            **get_subprocess_kwargs()
+                        )
+                        if tmp_thumb.is_file() and tmp_thumb.stat().st_size >= 256:
+                            try:
+                                os.replace(str(tmp_thumb), str(thumb_path))
+                            except Exception:
+                                shutil.copy2(str(tmp_thumb), str(thumb_path))
+                            break
+                    if tmp_thumb.is_file():
+                        try:
+                            tmp_thumb.unlink()
+                        except Exception:
+                            pass
+                if thumb_path.is_file():
+                    data = thumb_path.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/jpeg")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Cache-Control", "public, max-age=604800")
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+            except Exception as e:
+                logger.warning(f"Download thumbnail generation failed for {raw_path}: {e}")
+            self.send_json(404, {"detail": "Thumbnail unavailable"})
+            return
+
+        if path == "/api/downloads/list":
+            from backend.url_downloader import get_standalone_downloads_dir, get_download_progress
+            from backend.job_manager import list_completed_jobs
+            dl_dir_path = Path(get_standalone_downloads_dir(UPLOADS_DIR.parent / "downloads"))
+            dl_dir_str = str(dl_dir_path)
+            video_exts = {".mp4", ".mov", ".m4v", ".webm", ".mkv"}
+            img_exts = {".jpg", ".jpeg", ".png", ".webp"}
+
+            def _norm_stem(name: str) -> str:
+                s = Path(name or "").stem.strip().lower()
+                s = s.rstrip("._… ")
+                return s
+
+            # Index completed jobs by normalized stem for instant 2-way linkage
+            jobs = list_completed_jobs()
+            job_by_norm = {}
+            job_list_norm = []
+            for j in jobs:
+                ns = _norm_stem(j.get("video_filename", ""))
+                if not ns:
+                    continue
+                if ns not in job_by_norm:
+                    job_by_norm[ns] = j
+                job_list_norm.append((ns, j))
+
+            def _find_matched_job(fname: str):
+                ns = _norm_stem(fname)
+                if not ns:
+                    return None
+                if ns in job_by_norm:
+                    return job_by_norm[ns]
+                if len(ns) >= 8:
+                    for jns, j in job_list_norm:
+                        if len(jns) >= 8 and (ns.startswith(jns[:12]) or jns.startswith(ns[:12])):
+                            return j
+                return None
+
+            items = []
+            # 1. Active in-memory download_only items
+            with _EXT_PUSH_LOCK:
+                active_dls = [
+                    dict(it) for it in _EXT_PUSH_ITEMS
+                    if it.get("status") == "downloading"
+                ]
+            for ad in active_dls:
+                prog = get_download_progress(ad["push_id"])
+                items.append({
+                    "id": ad["push_id"],
+                    "kind": ad.get("media_kind") or "video",
+                    "status": "downloading",
+                    "filename": ad.get("filename") or ad.get("title") or "正在下载...",
+                    "title": ad.get("title") or ad.get("filename") or "正在下载...",
+                    "file_path": "",
+                    "cover_path": "",
+                    "file_size": 0,
+                    "duration": 0,
+                    "mtime": time.time(),
+                    "created_at": ad.get("created_at") or time.strftime("%m-%d %H:%M"),
+                    "percent": prog.get("percent", 15),
+                    "status_text": prog.get("status_text", "正在下载无水印原片..."),
+                    "source_url": ad.get("page_url") or "",
+                    "platform": "douyin" if "douyin" in (ad.get("page_url") or "").lower() else ("xhs" if "xiaohongshu" in (ad.get("page_url") or "").lower() else "web"),
+                    "analyzed": False,
+                    "job_id": "",
+                    "scene_count": 0,
+                    "social_metrics": {},
+                })
+
+            # 2. Local downloaded videos & image folders on disk
+            disk_entries = []
+            if dl_dir_path.exists() and dl_dir_path.is_dir():
+                try:
+                    for entry in dl_dir_path.iterdir():
+                        if entry.name.startswith("."):
+                            continue
+                        if entry.is_file() and entry.suffix.lower() in video_exts:
+                            st = entry.stat()
+                            disk_entries.append(("video", entry, st.st_mtime, st.st_size))
+                        elif entry.is_dir():
+                            imgs = sorted(
+                                [p for p in entry.iterdir() if p.is_file() and p.suffix.lower() in img_exts],
+                                key=lambda p: p.name,
+                            )
+                            if imgs:
+                                st = entry.stat()
+                                total_sz = sum(p.stat().st_size for p in imgs[:30])
+                                disk_entries.append(("images", entry, st.st_mtime, total_sz, imgs))
+                except Exception as e:
+                    logger.warning(f"Scan downloads dir failed: {e}")
+
+            disk_entries.sort(key=lambda x: x[2], reverse=True)
+            for rec in disk_entries[:80]:
+                kind = rec[0]
+                entry = rec[1]
+                mtime = rec[2]
+                size_bytes = rec[3]
+                if kind == "video":
+                    matched = _find_matched_job(entry.name)
+                    job_id = ""
+                    scene_count = 0
+                    cover_path = ""
+                    duration = 0.0
+                    embedded_sm = read_video_social_metrics(entry)
+                    social_metrics = dict(embedded_sm)
+                    if matched:
+                        job_id = matched.get("job_id") or ""
+                        scene_count = int(matched.get("scene_count") or 0)
+                        try:
+                            full = get_job(job_id) if job_id else None
+                            if full:
+                                scenes = full.get("scenes") or []
+                                if scenes:
+                                    fp = scenes[0].get("frame_path") or ""
+                                    if fp and os.path.isfile(fp):
+                                        cover_path = fp
+                                    duration = round(sum(float(s.get("duration") or 0) for s in scenes), 1)
+                                sm = full.get("social_metrics")
+                                if isinstance(sm, dict):
+                                    for mk, mv in sm.items():
+                                        if mv and str(mv).strip():
+                                            social_metrics[mk] = mv
+                        except Exception:
+                            pass
+                    items.append({
+                        "id": f"file_{abs(hash(str(entry))) & 0xffffffff:08x}",
+                        "kind": "video",
+                        "status": "analyzed" if job_id else "pending",
+                        "filename": entry.name,
+                        "title": entry.stem,
+                        "file_path": str(entry),
+                        "cover_path": cover_path,
+                        "file_size": size_bytes,
+                        "duration": duration,
+                        "mtime": mtime,
+                        "created_at": time.strftime("%m-%d %H:%M", time.localtime(mtime)),
+                        "source_url": social_metrics.get("source_url", ""),
+                        "author": social_metrics.get("author", ""),
+                        "platform": social_metrics.get("platform") or "local",
+                        "analyzed": bool(job_id),
+                        "job_id": job_id,
+                        "scene_count": scene_count,
+                        "social_metrics": social_metrics,
+                    })
+                else:
+                    imgs = rec[4]
+                    embedded_sm = read_video_social_metrics(entry)
+                    items.append({
+                        "id": f"imgdir_{abs(hash(str(entry))) & 0xffffffff:08x}",
+                        "kind": "images",
+                        "status": "images",
+                        "filename": entry.name,
+                        "title": entry.name,
+                        "file_path": str(entry),
+                        "cover_path": str(imgs[0]),
+                        "image_paths": [str(p) for p in imgs[:12]],
+                        "image_count": len(imgs),
+                        "file_size": size_bytes,
+                        "duration": 0,
+                        "mtime": mtime,
+                        "created_at": time.strftime("%m-%d %H:%M", time.localtime(mtime)),
+                        "source_url": embedded_sm.get("source_url", ""),
+                        "author": embedded_sm.get("author", ""),
+                        "platform": embedded_sm.get("platform") or "local",
+                        "analyzed": False,
+                        "job_id": "",
+                        "scene_count": 0,
+                        "social_metrics": embedded_sm,
+                    })
+
+            counts = {
+                "total": len(items),
+                "downloading": sum(1 for x in items if x["status"] == "downloading"),
+                "pending": sum(1 for x in items if x["status"] == "pending"),
+                "analyzed": sum(1 for x in items if x["status"] == "analyzed"),
+                "images": sum(1 for x in items if x["kind"] == "images"),
+            }
+            self.send_json(200, {
+                "ok": True,
+                "downloads_dir": dl_dir_str,
+                "items": items,
+                "counts": counts,
             })
             return
 
@@ -495,7 +763,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if scenes and not any(s.get("tags") for s in scenes):
                     try:
                         if tag_scenes_batch(scenes, force=False) > 0:
-                            save_job_to_disk(job_id)
+                            save_job_to_disk(job_id, job_data=job)
                     except Exception:
                         pass
                 video_filename = (
@@ -505,6 +773,43 @@ class RequestHandler(BaseHTTPRequestHandler):
                     or (Path(job.get("video_path")).name if job.get("video_path") else "视频分镜")
                 )
                 video_path_resolved = _resolve_job_video_path(job, video_filename)
+                wb_metrics = dict(job.get("social_metrics") or {})
+                candidate_meta_paths = []
+                if video_path_resolved:
+                    candidate_meta_paths.append(video_path_resolved)
+                try:
+                    from backend.url_downloader import get_standalone_downloads_dir
+                    dl_cand = get_standalone_downloads_dir(UPLOADS_DIR.parent / "downloads") / video_filename
+                    if dl_cand.is_file() and str(dl_cand) not in candidate_meta_paths:
+                        candidate_meta_paths.append(str(dl_cand))
+                except Exception:
+                    pass
+                for mp in candidate_meta_paths:
+                    emb = read_video_social_metrics(mp)
+                    if emb:
+                        for mk, mv in emb.items():
+                            if mv and not wb_metrics.get(mk):
+                                wb_metrics[mk] = mv
+
+                # Fallback snapshot timestamp: recorded_at -> video file mtime -> job created_at
+                recorded_at = str(wb_metrics.get("recorded_at") or "").strip()
+                if not recorded_at:
+                    from backend.video_meta import format_recorded_at_ts
+                    for mp in candidate_meta_paths:
+                        try:
+                            if mp and os.path.isfile(mp):
+                                recorded_at = format_recorded_at_ts(os.path.getmtime(mp))
+                                if recorded_at:
+                                    break
+                        except Exception:
+                            pass
+                if not recorded_at:
+                    raw_created = str(job.get("created_at") or "").strip()
+                    if len(raw_created) >= 16:
+                        recorded_at = raw_created[:16].replace("T", " ")
+                if recorded_at:
+                    wb_metrics["recorded_at"] = recorded_at
+
                 self.send_json(200, {
                     "job_id": job_id,
                     "video_filename": video_filename,
@@ -512,6 +817,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "output_dir": job.get("output_dir", ""),
                     "scenes": scenes,
                     "scene_count": len(scenes),
+                    "social_metrics": wb_metrics,
+                    "created_at": job.get("created_at") or "",
                     "status": job.get("status")
                 })
                 return
@@ -861,6 +1168,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 title = (req.get("title") or "").strip()
                 referer = (req.get("referer") or page_url).strip()
                 auto_process = bool(req.get("auto_process", True))
+                social_metrics = normalize_social_metrics(req.get("social_metrics"), fallback_url=page_url)
                 if not page_url and not media_url:
                     self.send_json(400, {"ok": False, "detail": "未提供视频链接"})
                     return
@@ -878,13 +1186,14 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "file_size": 0,
                     "playable_path": "",
                     "downloads_dir": "",
+                    "social_metrics": social_metrics,
                     "error": "",
                     "created_at": time.strftime("%H:%M:%S"),
                 }
                 with _EXT_PUSH_LOCK:
                     _EXT_PUSH_ITEMS.insert(0, entry)
                     del _EXT_PUSH_ITEMS[30:]
-                _start_extension_push_worker(push_id, page_url, media_url, title, referer, auto_process)
+                _start_extension_push_worker(push_id, page_url, media_url, title, referer, auto_process, social_metrics=social_metrics)
                 self.send_json(200, {"ok": True, "push_id": push_id, "status": "downloading"})
                 return
 
@@ -897,6 +1206,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 image_urls = req.get("image_urls") if isinstance(req.get("image_urls"), list) else []
                 title = (req.get("title") or "").strip()
                 referer = (req.get("referer") or page_url).strip()
+                social_metrics = normalize_social_metrics(req.get("social_metrics"), fallback_url=page_url)
                 if not page_url and not media_url and not image_urls:
                     self.send_json(400, {"ok": False, "detail": "未提供可下载的视频或图片链接"})
                     return
@@ -919,13 +1229,15 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "file_size": 0,
                     "saved_path": "",
                     "downloads_dir": dl_dir,
+                    "social_metrics": social_metrics,
                     "error": "",
                     "created_at": time.strftime("%H:%M:%S"),
                 }
                 with _EXT_PUSH_LOCK:
                     _EXT_PUSH_ITEMS.insert(0, entry)
                     del _EXT_PUSH_ITEMS[30:]
-                _start_extension_download_only_worker(push_id, page_url, media_url, image_urls, title, referer)
+                    _bump_download_only_seq()
+                _start_extension_download_only_worker(push_id, page_url, media_url, image_urls, title, referer, social_metrics=social_metrics)
                 self.send_json(200, {"ok": True, "push_id": push_id, "status": "downloading", "downloads_dir": dl_dir})
                 return
 
@@ -1001,6 +1313,35 @@ class RequestHandler(BaseHTTPRequestHandler):
                         if it.get("status") == "downloading"
                     ]
                 self.send_json(200, {"ok": True})
+                return
+
+            if path == "/api/downloads/send-to-queue":
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                req = json.loads(body.decode("utf-8")) if body else {}
+                raw_paths = req.get("file_paths") or []
+                if isinstance(raw_paths, str):
+                    raw_paths = [raw_paths]
+                queued = []
+                for fp in raw_paths:
+                    p = Path(str(fp or "").strip())
+                    if not p.is_file():
+                        continue
+                    video_id = uuid.uuid4().hex[:12]
+                    safe_ext = p.suffix.lower() or ".mp4"
+                    dst = UPLOADS_DIR / f"{video_id}{safe_ext}"
+                    try:
+                        os.link(str(p), str(dst))
+                    except Exception:
+                        shutil.copy2(str(p), str(dst))
+                    queued.append({
+                        "video_id": video_id,
+                        "filename": p.name,
+                        "file_size": p.stat().st_size,
+                        "playable_path": str(p),
+                        "downloads_dir": str(p.parent),
+                    })
+                self.send_json(200, {"ok": True, "queued": queued})
                 return
 
             if path == "/api/download-url":
@@ -1236,15 +1577,12 @@ class RequestHandler(BaseHTTPRequestHandler):
                         self.send_json(400, {"success": False, "detail": "本地 Qwen3.5-0.8B 视觉模型未就绪"})
                         return
                     from backend.visual_tagger import analyze_scenes_visual_batch
-                    from backend.job_manager import JOBS_DIR, _schedule_bg_report_sync
+                    from backend.job_manager import _schedule_bg_report_sync
                     scenes = job["scenes"]
                     updated = analyze_scenes_visual_batch(scenes, force=force)
-                    # Persist directly so historical jobs not in _jobs memory also save permanently
+                    # Persist directly into SQLite so historical jobs save permanently
                     try:
-                        job_file = JOBS_DIR / f"{job_id}.json"
-                        if job_file.exists():
-                            with open(job_file, "w", encoding="utf-8") as jf:
-                                json.dump(job, jf, ensure_ascii=False, indent=2)
+                        save_job_to_disk(job_id, job_data=job)
                         _schedule_bg_report_sync(job_id)
                     except Exception as save_err:
                         logger.warning(f"Failed to persist visual analysis for {job_id}: {save_err}")
@@ -1260,6 +1598,116 @@ class RequestHandler(BaseHTTPRequestHandler):
                 except Exception as va_err:
                     logger.error(f"Visual analysis error for {job_id}: {va_err}")
                     self.send_json(500, {"success": False, "detail": str(va_err)})
+                return
+
+            if path == "/api/open-url":
+                import webbrowser
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                req = json.loads(body.decode("utf-8")) if body else {}
+                target_url = str(req.get("url") or "").strip()
+                parsed_target = urllib.parse.urlparse(target_url)
+                if parsed_target.scheme not in ("http", "https") or not parsed_target.netloc:
+                    self.send_json(400, {"ok": False, "detail": "无效的原视频链接"})
+                    return
+                try:
+                    webbrowser.open(target_url, new=2)
+                    self.send_json(200, {"ok": True, "url": target_url})
+                except Exception as open_err:
+                    self.send_json(500, {"ok": False, "detail": f"无法打开浏览器: {open_err}"})
+                return
+
+            if path.startswith("/api/jobs/") and path.endswith("/metrics/refresh"):
+                parts = path.split("/")
+                job_id = parts[3] if len(parts) >= 6 else ""
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                req = json.loads(body.decode("utf-8")) if body else {}
+                job = get_job(job_id)
+                if not job:
+                    self.send_json(404, {"success": False, "detail": "未找到对应视频记录"})
+                    return
+                prev = dict(job.get("social_metrics") or {})
+                video_filename = str(job.get("video_filename") or "")
+                vpath = _resolve_job_video_path(job, video_filename)
+                dl_vpath = ""
+                try:
+                    from backend.url_downloader import get_standalone_downloads_dir, fetch_live_social_metrics
+                    cand = get_standalone_downloads_dir(UPLOADS_DIR.parent / "downloads") / video_filename
+                    if cand.is_file():
+                        dl_vpath = str(cand)
+                except Exception:
+                    from backend.url_downloader import fetch_live_social_metrics
+
+                for p_chk in (vpath, dl_vpath):
+                    if p_chk and os.path.isfile(p_chk):
+                        emb = read_video_social_metrics(p_chk)
+                        for mk, mv in emb.items():
+                            if mv and not prev.get(mk):
+                                prev[mk] = mv
+
+                source_url = str(req.get("source_url") or prev.get("source_url") or "").strip()
+                if not source_url:
+                    self.send_json(400, {"success": False, "detail": "该视频暂无来源链接，无法在线更新实时数据"})
+                    return
+
+                fresh = fetch_live_social_metrics(source_url)
+                if not fresh or not any(fresh.get(k) for k in ("likes", "comments", "collects", "shares")):
+                    self.send_json(400, {"success": False, "detail": "暂未能拉取到最新互动数据（该平台可能需要浏览器登录态或原视频已删除）"})
+                    return
+
+                from backend.video_meta import now_recorded_at
+                updated = {**prev, **fresh, "source_url": fresh.get("source_url") or source_url, "recorded_at": now_recorded_at()}
+                job["social_metrics"] = updated
+                save_job_to_disk(job_id, job_data=job)
+
+                # Background-sync refreshed metrics + new recorded_at into video MP4(s)
+                sync_paths = []
+                for sp in (vpath, dl_vpath):
+                    if sp and os.path.isfile(sp) and sp not in sync_paths:
+                        sync_paths.append(sp)
+                if sync_paths:
+                    def _sync_mp4s(paths_to_sync, payload_m):
+                        for sp_item in paths_to_sync:
+                            try:
+                                embed_video_social_metrics(sp_item, payload_m)
+                            except Exception:
+                                pass
+                    threading.Thread(target=_sync_mp4s, args=(sync_paths, updated), daemon=True).start()
+
+                self.send_json(200, {"success": True, "social_metrics": updated, "recorded_at": updated["recorded_at"]})
+                return
+
+            if path.startswith("/api/jobs/") and path.endswith("/metrics"):
+                parts = path.split("/")
+                job_id = parts[3] if len(parts) >= 5 else ""
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                req = json.loads(body.decode("utf-8")) if body else {}
+                job = get_job(job_id)
+                if not job:
+                    self.send_json(404, {"success": False, "detail": "未找到对应视频记录"})
+                    return
+                prev = job.get("social_metrics") if isinstance(job.get("social_metrics"), dict) else {}
+                metrics = {
+                    **prev,
+                    "likes": str(req.get("likes") or "").strip()[:32],
+                    "comments": str(req.get("comments") or "").strip()[:32],
+                    "collects": str(req.get("collects") or "").strip()[:32],
+                    "shares": str(req.get("shares") or "").strip()[:32],
+                    "source": str(req.get("source") or prev.get("source") or "").strip()[:32] or "manual",
+                }
+                job["social_metrics"] = metrics
+                save_job_to_disk(job_id, job_data=job)
+                # Also sync-embed updated metrics into the video file in the background
+                vpath = _resolve_job_video_path(job, job.get("video_filename") or "")
+                if vpath and os.path.isfile(vpath):
+                    threading.Thread(
+                        target=embed_video_social_metrics,
+                        args=(vpath, metrics),
+                        daemon=True,
+                    ).start()
+                self.send_json(200, {"success": True, "social_metrics": metrics})
                 return
 
             if path == "/api/scenes/merge":
@@ -1328,13 +1776,6 @@ class RequestHandler(BaseHTTPRequestHandler):
                 # 100% local Qwen3.5-0.8B combined image + script tagging (offline, zero cloud dependency)
                 updated_job = auto_tag_job_scenes(job_id, force=True)
                 if updated_job:
-                    try:
-                        from backend.job_manager import JOBS_DIR
-                        jf = JOBS_DIR / f"{job_id}.json"
-                        if jf.is_file():
-                            jf.write_text(json.dumps(updated_job, ensure_ascii=False, indent=2), encoding="utf-8")
-                    except Exception:
-                        pass
                     self.send_json(200, {"success": True, "engine": "qwen3.5-local", "job": updated_job})
                 else:
                     self.send_json(400, {"success": False, "detail": "自动打标失败"})
@@ -1373,14 +1814,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                         text_model=text_model,
                     )
                     job_obj["script_analysis"] = res["report"]
-                    save_job_to_disk(job_id)
-                    try:
-                        from backend.job_manager import JOBS_DIR
-                        jf = JOBS_DIR / f"{job_id}.json"
-                        if jf.is_file():
-                            jf.write_text(json.dumps(job_obj, ensure_ascii=False, indent=2), encoding="utf-8")
-                    except Exception:
-                        pass
+                    save_job_to_disk(job_id, job_data=job_obj)
                     self.send_json(200, res)
                 except Exception as sa_err:
                     self.send_json(400, {"ok": False, "error": str(sa_err)})
@@ -1402,6 +1836,99 @@ class RequestHandler(BaseHTTPRequestHandler):
                 job_ids = req.get("job_ids") or []
                 summary = batch_auto_tag_jobs(job_ids)
                 self.send_json(200, {"success": True, **summary})
+                return
+
+            if path == "/api/jobs/script-export/preview":
+                from backend.excel_report import build_script_export_rows
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                req = json.loads(body.decode("utf-8")) if body else {}
+                job_ids = [str(x).strip() for x in (req.get("job_ids") or []) if str(x).strip()]
+                if not job_ids:
+                    self.send_json(400, {"ok": False, "detail": "请先选择至少一个历史视频"})
+                    return
+                jobs_loaded = []
+                for jid in job_ids:
+                    j = get_job(jid)
+                    if j:
+                        jobs_loaded.append(j)
+                if not jobs_loaded:
+                    self.send_json(404, {"ok": False, "detail": "未找到所选视频的历史记录"})
+                    return
+                rows = build_script_export_rows(jobs_loaded)
+                self.send_json(200, {"ok": True, "rows": rows, "count": len(rows)})
+                return
+
+            if path == "/api/jobs/script-export/excel":
+                from backend.excel_report import (
+                    build_script_export_rows,
+                    generate_batch_script_excel,
+                    generate_multi_video_storyboard_excel,
+                )
+                from backend.url_downloader import get_standalone_downloads_dir
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                req = json.loads(body.decode("utf-8")) if body else {}
+                export_kind = str(req.get("export_kind") or "script").strip().lower()
+                rows = req.get("rows")
+                out_dir = str(get_standalone_downloads_dir(UPLOADS_DIR.parent / "downloads"))
+
+                if export_kind == "storyboard":
+                    ordered_rows = rows if isinstance(rows, list) and len(rows) > 0 else [
+                        {"job_id": str(x).strip()} for x in (req.get("job_ids") or []) if str(x).strip()
+                    ]
+                    jobs_ordered = []
+                    matched_overrides = []
+                    for r in ordered_rows:
+                        jid = str((r.get("job_id") if isinstance(r, dict) else r) or "").strip()
+                        if not jid:
+                            continue
+                        j = get_job(jid)
+                        if j:
+                            jobs_ordered.append(j)
+                            matched_overrides.append(r if isinstance(r, dict) else {})
+                    if not jobs_ordered:
+                        self.send_json(400, {"ok": False, "detail": "没有可导出的分镜视频记录"})
+                        return
+                    out_path, sheet_count, exported_scenes = generate_multi_video_storyboard_excel(
+                        jobs_ordered,
+                        out_dir,
+                        row_overrides=matched_overrides,
+                    )
+                    exported_count = sheet_count
+                else:
+                    if not rows and req.get("job_ids"):
+                        jobs_loaded = [j for j in (get_job(str(x).strip()) for x in req.get("job_ids")) if j]
+                        rows = build_script_export_rows(jobs_loaded)
+                    if not isinstance(rows, list) or len(rows) == 0:
+                        self.send_json(400, {"ok": False, "detail": "没有可导出的视频脚本"})
+                        return
+                    out_path = generate_batch_script_excel(rows, out_dir)
+                    exported_count = len(rows)
+                    sheet_count = 1
+                    exported_scenes = 0
+
+                open_after = req.get("open", True)
+                if open_after and os.path.exists(out_path):
+                    try:
+                        if sys.platform == "win32":
+                            os.startfile(out_path)
+                        elif sys.platform == "darwin":
+                            subprocess.run(["open", out_path], check=False)
+                        else:
+                            subprocess.run(["xdg-open", out_path], check=False)
+                    except Exception:
+                        pass
+                self.send_json(200, {
+                    "ok": True,
+                    "export_kind": export_kind,
+                    "path": out_path,
+                    "dir": os.path.dirname(out_path),
+                    "filename": os.path.basename(out_path),
+                    "count": exported_count,
+                    "sheet_count": sheet_count,
+                    "scene_count": exported_scenes,
+                })
                 return
 
             if path == "/api/storage/cleanup-downloads":

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SceneGIF Lite</title>
   <link rel="icon" type="image/png" href="/frontend/icon.png">
-  <link rel="stylesheet" href="/frontend/style.css?v=20261206_v82">
+  <link rel="stylesheet" href="/frontend/style.css?v=20261220_v127">
 </head>
 <body>
   <div class="mac-window">
@@ -40,6 +40,15 @@
             </svg>
             <span>视频分镜拆解</span>
           </button>
+          <button class="nav-item" id="navDownloads" data-view="downloads">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>素材下载箱</span>
+            <span class="nav-badge" id="dlBadge">0</span>
+          </button>
           <button class="nav-item" id="navFavorites" data-view="favorites">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
@@ -49,97 +58,163 @@
           </button>
         </div>
 
-        <!-- Section 1: Video Extraction Settings -->
+        <!-- Section 1: Video Extraction Settings (3 Clean Grouped Modules) -->
         <div id="extractorSettingsSection">
-          <div class="sidebar-section-title">参数设置</div>
           <input type="hidden" id="sensitivity" value="0.3">
 
-          <div class="form-group">
-            <div class="param-label-row">
-              <label>GIF 最大分辨率</label>
-              <span class="param-hint-text" data-hint-for="max_width">标准画质</span>
+          <!-- Group 1: GIF Settings -->
+          <div class="sidebar-group-card">
+            <div class="sidebar-group-head">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+              <span>动图 GIF 设置</span>
             </div>
-            <input type="hidden" id="max_width" value="480">
-            <div class="param-seg-group" data-target="max_width" role="radiogroup" aria-label="GIF 最大分辨率">
-              <button type="button" class="param-seg-btn" data-value="240" data-hint="极速省流" title="240px：极速省流，推荐表格导出">240</button>
-              <button type="button" class="param-seg-btn" data-value="320" data-hint="小尺寸" title="320px：小尺寸轻量化">320</button>
-              <button type="button" class="param-seg-btn active" data-value="480" data-hint="标准画质" title="480px：标准清晰画质（推荐）">480</button>
-              <button type="button" class="param-seg-btn" data-value="640" data-hint="高画质" title="640px：更高清晰度">640</button>
-            </div>
-          </div>
 
-          <div class="form-group">
-            <div class="param-label-row">
-              <label>GIF 动图帧率</label>
-              <span class="param-hint-text" data-hint-for="fps">标准</span>
-            </div>
-            <input type="hidden" id="fps" value="10">
-            <div class="param-seg-group" data-target="fps" role="radiogroup" aria-label="GIF 动图帧率">
-              <button type="button" class="param-seg-btn" data-value="6" data-hint="极限压缩" title="6 FPS：极限压缩体积">6</button>
-              <button type="button" class="param-seg-btn" data-value="8" data-hint="均衡" title="8 FPS：流畅与体积均衡">8</button>
-              <button type="button" class="param-seg-btn active" data-value="10" data-hint="标准" title="10 FPS：标准流畅（推荐）">10</button>
-              <button type="button" class="param-seg-btn" data-value="12" data-hint="丝滑" title="12 FPS：更丝滑动态效果">12</button>
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label>输出文件夹</label>
-            <div class="folder-picker-row">
-              <input type="text" id="output_root" class="form-control" placeholder="视频同级目录" readonly title="如果为空则保存在默认路径">
-              <button id="selectFolderBtn" class="form-control folder-picker-btn">更改</button>
-              <button id="clearFolderBtn" class="form-control folder-clear-btn" style="display: none;" title="清除自定义路径，恢复默认">✖</button>
-            </div>
-          </div>
-
-          <div class="sidebar-switch-row">
-            <span class="sidebar-switch-label">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent);"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-              <span>合并为单个报告</span>
-            </span>
-            <label class="switch">
-                <input type="checkbox" id="mergeReports">
-                <span class="slider round"></span>
-            </label>
-          </div>
-
-          <div class="sidebar-switch-row">
-            <span class="sidebar-switch-label">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-secondary);"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
-              <span>提取口播文案</span>
-              <span class="sidebar-mini-badge">AI协同</span>
-            </span>
-            <label class="switch">
-                <input type="checkbox" id="enableAsr" onchange="document.getElementById('asrPromptContainer').style.display = this.checked ? 'flex' : 'none'">
-                <span class="slider round"></span>
-            </label>
-          </div>
-          <div id="asrPromptContainer" class="asr-subpanel" style="display: none;">
-            <div class="asr-subrow">
+            <div class="form-group">
               <div class="param-label-row">
-                <span class="asr-sublabel">语音引擎</span>
-                <span class="param-hint-text" data-hint-for="asrModelSelect">高精度·推荐</span>
+                <label>最大分辨率</label>
+                <span class="param-hint-text" data-hint-for="max_width">标准画质</span>
               </div>
-              <input type="hidden" id="asrModelSelect" value="qwen3_asr">
-              <div class="param-seg-group param-seg-compact" data-target="asrModelSelect" role="radiogroup" aria-label="语音引擎">
-                <button type="button" class="param-seg-btn active" data-value="qwen3_asr" data-hint="高精度·推荐" title="Qwen3-ASR：高精度 AI 协同识别（推荐）">Qwen3-ASR</button>
-                <button type="button" class="param-seg-btn" data-value="paraformer" data-hint="极速轻量" title="Paraformer：极速轻量语音识别">Paraformer</button>
+              <input type="hidden" id="max_width" value="480">
+              <div class="param-seg-group" data-target="max_width" role="radiogroup" aria-label="最大分辨率">
+                <button type="button" class="param-seg-btn" data-value="240" data-hint="极速省流" title="240px：极速省流，推荐表格导出">240</button>
+                <button type="button" class="param-seg-btn" data-value="320" data-hint="小尺寸" title="320px：小尺寸轻量化">320</button>
+                <button type="button" class="param-seg-btn active" data-value="480" data-hint="标准画质" title="480px：标准清晰画质（推荐）">480</button>
+                <button type="button" class="param-seg-btn" data-value="640" data-hint="高画质" title="640px：更高清晰度">640</button>
               </div>
             </div>
-            <div class="asr-subrow">
+
+            <div class="form-group">
               <div class="param-label-row">
-                <span class="asr-sublabel">字幕校对</span>
-                <span class="param-hint-text" data-hint-for="ocrModeSelect">默认稳妥</span>
+                <label>动图帧率</label>
+                <span class="param-hint-text" data-hint-for="fps">标准</span>
               </div>
-              <input type="hidden" id="ocrModeSelect" value="phonetic">
-              <div class="param-seg-group param-seg-compact" data-target="ocrModeSelect" role="radiogroup" aria-label="字幕校对">
-                <button type="button" class="param-seg-btn active" data-value="phonetic" data-hint="默认稳妥" title="同音安全纠错（默认）">同音纠错</button>
-                <button type="button" class="param-seg-btn" data-value="ocr_first" data-hint="自带字幕推荐" title="自带清晰口播字幕的视频推荐选“字幕优先”">字幕优先</button>
+              <input type="hidden" id="fps" value="10">
+              <div class="param-seg-group" data-target="fps" role="radiogroup" aria-label="动图帧率">
+                <button type="button" class="param-seg-btn" data-value="6" data-hint="极限压缩" title="6 FPS：极限压缩体积">6</button>
+                <button type="button" class="param-seg-btn" data-value="8" data-hint="均衡" title="8 FPS：流畅与体积均衡">8</button>
+                <button type="button" class="param-seg-btn active" data-value="10" data-hint="标准" title="10 FPS：标准流畅（推荐）">10</button>
+                <button type="button" class="param-seg-btn" data-value="12" data-hint="丝滑" title="12 FPS：更丝滑动态效果">12</button>
               </div>
             </div>
           </div>
 
-          <button id="startBtn" class="btn-primary" style="margin-top: 10px;">开始处理</button>
-          <button id="resetBtn" class="btn-primary" style="display: none; background: transparent; color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.35); margin-top: 7px;">清空列表</button>
+          <!-- Group 2: Speech Recognition Settings -->
+          <div class="sidebar-group-card">
+            <div class="sidebar-group-head">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+              <span>语音识别设置</span>
+            </div>
+
+            <div class="sidebar-switch-row">
+              <span class="sidebar-switch-label">
+                <span>提取口播文案</span>
+                <span class="sidebar-mini-badge">AI协同</span>
+              </span>
+              <label class="switch">
+                <input type="checkbox" id="enableAsr">
+                <span class="slider round"></span>
+              </label>
+            </div>
+
+            <div id="asrPromptContainer" class="asr-subpanel-collapse">
+              <div class="asr-subpanel-inner">
+                <div class="asr-subpanel-content">
+                  <div class="param-label-row">
+                    <span class="asr-sublabel">语音引擎</span>
+                    <span class="param-hint-text" data-hint-for="asrModelSelect">高精度·推荐</span>
+                  </div>
+                  <input type="hidden" id="asrModelSelect" value="qwen3_asr">
+                  <div class="param-seg-group param-seg-compact" data-target="asrModelSelect" role="radiogroup" aria-label="语音引擎">
+                    <button type="button" class="param-seg-btn active" data-value="qwen3_asr" data-hint="高精度·推荐" title="Qwen3-ASR：高精度 AI 协同识别，自动结合字幕与上下文纠错">Qwen3-ASR</button>
+                    <button type="button" class="param-seg-btn" data-value="paraformer" data-hint="极速轻量" title="Paraformer：极速轻量语音识别">Paraformer</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Group 3: Export Location Settings -->
+          <div class="sidebar-group-card">
+            <div class="sidebar-group-head">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+              <span>导出位置设置</span>
+            </div>
+
+            <div class="form-group">
+              <label>输出目录</label>
+              <div class="folder-picker-row">
+                <input type="text" id="output_root" class="form-control" placeholder="视频同级目录" readonly title="如果为空则保存在默认路径">
+                <button type="button" id="selectFolderBtn" class="form-control folder-picker-btn">更改</button>
+                <button type="button" id="clearFolderBtn" class="form-control folder-clear-btn" style="display: none;" title="清除自定义路径，恢复默认">✕</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="sidebar-cta-group">
+            <button type="button" id="startBtn" class="btn-primary">开始处理</button>
+            <button type="button" id="resetBtn" class="btn-primary btn-sidebar-danger" style="display: none;">清空列表</button>
+          </div>
+        </div>
+
+        <!-- Section 1.5: Downloads Inbox Sidebar Options -->
+        <div id="downloadsSettingsSection" style="display: none;">
+          <div class="sidebar-group-card">
+            <div class="sidebar-group-head">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+              <span>素材筛选</span>
+            </div>
+            <div class="dl-sidebar-filters" id="dlSidebarFilters">
+              <button type="button" class="dl-side-filter-btn active" data-dl-filter="all">
+                <span>全部下载素材</span>
+                <span class="dl-side-count" id="dlCountAll">0</span>
+              </button>
+              <button type="button" class="dl-side-filter-btn" data-dl-filter="pending">
+                <span>待拆解原片</span>
+                <span class="dl-side-count" id="dlCountPending">0</span>
+              </button>
+              <button type="button" class="dl-side-filter-btn" data-dl-filter="analyzed">
+                <span>已拆解（通工作台）</span>
+                <span class="dl-side-count" id="dlCountAnalyzed">0</span>
+              </button>
+              <button type="button" class="dl-side-filter-btn" data-dl-filter="images">
+                <span>小红书 / 图文集</span>
+                <span class="dl-side-count" id="dlCountImages">0</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="sidebar-group-card">
+            <div class="sidebar-group-head">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+              <span>流向分工说明</span>
+            </div>
+            <div class="dl-flow-guide">
+              <div class="dl-flow-row">
+                <span class="dl-flow-dot is-inbox"></span>
+                <div><strong>插件「仅下载」</strong><br>存进这里（待拆解），囤片初筛不占算力</div>
+              </div>
+              <div class="dl-flow-row">
+                <span class="dl-flow-dot is-extract"></span>
+                <div><strong>插件「推送拆解」</strong><br>直接进首页拆解，同时在此留「已拆解」归档</div>
+              </div>
+              <div class="dl-flow-row">
+                <span class="dl-flow-dot is-fav"></span>
+                <div><strong>爆款灵感库</strong><br>只放从工作台摘出来的精选单镜与文案</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sidebar-group-card">
+            <div class="sidebar-group-head">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+              <span>下载保存目录</span>
+            </div>
+            <div class="dl-dir-path" id="dlDirPathDisplay" title="">正在读取...</div>
+            <div class="dl-dir-actions">
+              <button type="button" class="secondary-btn dl-dir-btn" onclick="pickDownloadsBoxFolder()">修改目录</button>
+              <button type="button" class="secondary-btn dl-dir-btn" onclick="openDownloadsBoxFolder()">打开目录</button>
+            </div>
+          </div>
         </div>
 
         <!-- Section 2: Favorites Sidebar Options -->
@@ -222,6 +297,13 @@
           </button>
           <button type="button" id="langToggleBtn" class="sidebar-theme-btn sidebar-footer-pill sidebar-lang-pill" onclick="toggleAppLanguage()" title="切换界面语言 / Switch Language">
             <span class="sidebar-footer-text" id="langToggleText">EN</span>
+          </button>
+          <button type="button" id="onboardingHelpBtn" class="sidebar-theme-btn sidebar-footer-pill sidebar-help-pill" onclick="startOnboardingTour(true)" title="新手使用引导" aria-label="新手使用引导">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;">
+              <circle cx="12" cy="12" r="10"></circle>
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
           </button>
         </div>
       </div>
@@ -316,6 +398,10 @@
                 <button class="secondary-btn" id="cleanDownloadsCacheBtn" style="display: none; padding: 4px 10px; font-size: 11px;" title="清理 data/downloads 中重复的原始下载缓存（不影响已生成的分镜与灵感库）">
                   <span>清理下载缓存</span>
                 </button>
+                <button class="secondary-btn history-script-export-btn" id="historyScriptExportToggleBtn" style="padding: 4px 10px; font-size: 11px;" title="勾选历史视频，生成一行一个视频的图文脚本总表并导出 Excel">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/></svg>
+                  <span>脚本导出</span>
+                </button>
                 <button class="secondary-btn" id="historyBatchToggleBtn" style="padding: 4px 10px; font-size: 11px;" title="批量勾选历史视频进行 AI 重打标或删除">
                   <span>批量管理</span>
                 </button>
@@ -332,6 +418,10 @@
               </label>
               <span class="history-batch-count" id="historyBatchCount">已选 0 个</span>
               <div class="history-batch-actions">
+                <button class="workbench-btn" id="historyBatchScriptExportBtn" style="padding: 4px 12px; font-size: 11.5px;" title="预览并编辑选中视频的一行一视频脚本总表，再导出 Excel">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/></svg>
+                  <span>生成脚本总表</span>
+                </button>
                 <button class="secondary-btn" id="historyBatchRetagBtn" style="padding: 4px 10px; font-size: 11px;" title="使用最新优化的 AI 模型重新为选中视频打标">
                   <span>✨ AI 批量重打标</span>
                 </button>
@@ -422,22 +512,107 @@
           </div>
         </div>
 
+        <!-- View 2.5: Downloads Inbox View (素材下载箱) -->
+        <div id="viewDownloads" class="app-view dl-view" style="display: none;">
+          <div class="dl-header">
+            <div class="dl-header-left">
+              <div class="dl-title-row">
+                <h1 class="dl-page-title">素材下载箱</h1>
+              </div>
+              <div class="dl-page-sub" id="dlHeaderSummary">正在扫描本地下载素材...</div>
+            </div>
+
+            <div class="dl-header-right">
+              <div class="search-box dl-search-box">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="text" id="dlSearchInput" placeholder="搜索标题 / 博主 / 平台..." oninput="renderDownloadsBox()">
+              </div>
+
+              <button class="secondary-btn audio-toggle-btn is-on" id="dlHoverAudioToggleBtn" type="button" onclick="toggleHoverVideoAudio()" title="切换悬停预览原声/静音">
+                <svg class="audio-icon-on" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                <svg class="audio-icon-off" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
+                <span class="audio-toggle-text">原声</span>
+              </button>
+
+              <input type="hidden" id="dlViewModeInput" value="grid">
+              <div class="param-seg-group param-seg-compact dl-view-switcher" data-target="dlViewModeInput" role="radiogroup" aria-label="视图模式">
+                <button type="button" class="param-seg-btn active" data-value="grid" onclick="setDownloadsViewMode('grid')">卡片</button>
+                <button type="button" class="param-seg-btn" data-value="list" onclick="setDownloadsViewMode('list')">列表</button>
+              </div>
+
+              <button type="button" class="dl-primary-btn" onclick="toggleDownloadsUrlBar()">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                <span>链接下载</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Collapsible Quick Link Download Bar (direct download into inbox) -->
+          <div class="dl-url-bar" id="dlQuickUrlBar" style="display: none;">
+            <input type="text" id="dlQuickUrlInput" class="dl-url-input" placeholder="粘贴抖音 / 小红书 / B站视频链接，仅下载保存到素材箱（不自动拆解）..." onkeydown="if(event.key==='Enter') submitDownloadsQuickUrl()">
+            <button type="button" class="dl-primary-btn" id="dlQuickUrlSubmitBtn" onclick="submitDownloadsQuickUrl()">开始下载</button>
+            <button type="button" class="secondary-btn" onclick="toggleDownloadsUrlBar(false)">收起</button>
+          </div>
+
+          <!-- Multi-Select Batch Action Bar -->
+          <div class="dl-batch-bar" id="dlBatchBar" style="display: none;">
+            <div class="dl-batch-left">
+              <span class="dl-batch-count" id="dlBatchCountText">已选 0 条素材</span>
+              <button type="button" class="dl-text-link" onclick="toggleSelectAllDownloads()">全选当前</button>
+              <button type="button" class="dl-text-link" onclick="clearDownloadsSelection()">取消选择</button>
+            </div>
+            <div class="dl-batch-right">
+              <button type="button" class="dl-primary-btn" onclick="sendSelectedDownloadsToQueue()">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                <span>批量立即拆解</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Scrollable Content Canvas (Card Grid or Compact Data List) -->
+          <div class="dl-scroll-canvas" id="dlScrollCanvas">
+            <div class="dl-grid" id="dlCardGrid"></div>
+            <div class="dl-list-wrap" id="dlListWrap" style="display: none;">
+              <div class="dl-list-head">
+                <div></div>
+                <div>视频素材</div>
+                <div>来源 / 博主</div>
+                <div>点赞</div>
+                <div>评论</div>
+                <div>收藏</div>
+                <div>转发</div>
+                <div>状态</div>
+                <div style="text-align: right;">操作</div>
+              </div>
+              <div class="dl-list-body" id="dlListBody"></div>
+            </div>
+            <div class="empty-state" id="dlEmptyState" style="display: none;">
+              <div class="empty-icon">
+                <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-tertiary); margin: 0 auto;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              </div>
+              <h3>暂无匹配的下载素材</h3>
+              <p>用浏览器插件点「仅下载」或点右上角「链接下载」，原片都会先汇聚在这里，挑完再一键送去拆解。</p>
+            </div>
+          </div>
+        </div>
+
         <!-- View 3: Storyboard Workbench View -->
         <div id="viewWorkbench" class="app-view" style="display: none;">
           <div class="workbench-header">
-            <button class="back-btn" id="workbenchBackBtn">
+            <button class="back-btn" id="workbenchBackBtn" title="返回上一页（快捷键 Esc）">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <line x1="19" y1="12" x2="5" y2="12"></line>
                 <polyline points="12 19 5 12 12 5"></polyline>
               </svg>
-              <span>返回列表</span>
+              <span id="workbenchBackLabel">返回列表</span>
+              <kbd class="back-kbd">Esc</kbd>
             </button>
             <div class="workbench-meta">
               <span class="video-name" id="wbVideoName">视频分镜工作台</span>
               <span class="meta-stats" id="wbStats">正在加载分镜数据...</span>
             </div>
             <div class="workbench-actions">
-              <button class="secondary-btn audio-toggle-btn is-on" id="wbHoverAudioToggleBtn" type="button" onclick="toggleHoverVideoAudio()" title="切换悬停播放视频时的声音开关（与灵感库同步）">
+              <button class="secondary-btn audio-toggle-btn is-on" id="wbHoverAudioToggleBtn" type="button" onclick="toggleHoverVideoAudio()" title="切换视频播放时的声音开关（与灵感库同步）">
                 <svg class="audio-icon-on" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
                 <svg class="audio-icon-off" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
                 <span class="audio-toggle-text">原声</span>
@@ -482,84 +657,256 @@
             </div>
           </div>
 
-          <!-- Top Full Script Banner (完整口播文案 & 独立收藏) -->
-          <div id="wbFullScriptSection" class="wb-full-script-banner" style="display: none;">
-            <div class="wb-full-script-header">
-              <div class="wb-full-script-title" style="display: flex; align-items: center; gap: 6px;">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-                <span>视频完整文案 (全文口播逐字稿)</span>
-                <span id="wbFullWordCount" class="count-tag" style="background: var(--accent-soft); color: var(--text-secondary); border: 1px solid var(--border-color); font-size: 11px;">共 0 字</span>
-              </div>
-              <div class="wb-full-script-actions">
-                <button class="secondary-btn" id="wbCopyFullTextBtn" style="padding: 4px 10px; font-size: 11px;">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
-                  <span>复制全文</span>
-                </button>
-                <button class="text-fav-btn" id="wbFavFullTextBtn">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
-                  <span>单独收藏完整文案</span>
-                </button>
-                <button class="secondary-btn" id="wbToggleFullTextCollapseBtn" style="padding: 4px 8px; font-size: 11px;" title="收起/展开">展开 ▾</button>
-              </div>
-            </div>
-            <div id="wbFullScriptBody" style="display: none;">
-              <textarea id="wbFullScriptText" class="wb-full-script-textarea" placeholder="视频完整口播文案，支持自由编辑与校对..." rows="3"></textarea>
-            </div>
-          </div>
-
-          <div id="wbFormulaBanner" class="wb-formula-banner" style="display: none;" onclick="openScriptAnalysisModal()" title="点击查看完整爆款脚本拆解报告">
-            <span class="wb-formula-badge">🔥 爆款公式</span>
-            <span class="wb-formula-text" id="wbFormulaText"></span>
-            <span class="wb-formula-link">完整拆解 ↗</span>
-          </div>
-
-          <!-- Cut-Density / Shot-Rhythm Timeline (100% Factual, Collapsible) -->
-          <div id="wbTimelinePanel" class="wb-timeline-panel" style="display: none;">
-            <div class="wb-tl-head">
-              <div class="wb-tl-head-left">
-                <span class="wb-tl-title">全片切镜节奏轨</span>
-                <span id="wbTlSummary" class="wb-tl-summary"></span>
-              </div>
-              <div class="wb-tl-head-right">
-                <span id="wbTlHoverReadout" class="wb-tl-hover-readout">悬停查看分镜时长</span>
-                <span id="wbTlActiveBadge" class="wb-tl-active-badge" style="display: none;"></span>
-                <button id="wbTlResetBtn" type="button" class="wb-tl-link-btn" style="display: none;">清除筛选</button>
-                <button id="wbTlCollapseBtn" type="button" class="wb-tl-collapse-btn">收起 ▴</button>
-              </div>
-            </div>
-            <div id="wbTlBody" class="wb-tl-body">
-              <div class="wb-tl-section">
-                <div class="wb-tl-track wb-tl-cuts-wrap">
-                  <div id="wbTlCutsBar" class="wb-tl-cuts-bar"></div>
-                  <div class="wb-tl-ruler">
-                    <span>0:00</span>
-                    <span id="wbTlRuler1"></span>
-                    <span id="wbTlRuler2"></span>
-                    <span id="wbTlRulerEnd"></span>
+          <!-- Two-Column Studio Workbench: Left Full Video + Rhythm/Metrics Boxes | Right Storyboard -->
+          <div class="wb-studio-grid">
+            <!-- Left Column: Full Video Player + Box 1 (Unified Progress & Rhythm Track) + Box 2 (Social Metrics) -->
+            <aside class="wb-left-stage">
+              <div class="wb-player-stage" id="wbPlayerStage">
+                <div class="wb-player-frame" id="wbPlayerFrame">
+                  <video id="wbFullVideoPlayer" class="wb-full-video" playsinline preload="metadata"></video>
+                  <div class="wb-player-scene-pill" id="wbPlayerScenePill" style="display: none;">#01 · 00:00 / 00:00</div>
+                  <button type="button" class="wb-player-center-play" id="wbPlayerCenterPlay" onclick="toggleWorkbenchVideoPlay()" aria-label="播放 / 暂停">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4 20 12 7 20 7 4"/></svg>
+                  </button>
+                  <div class="wb-player-fallback" id="wbPlayerFallback" style="display: none;">
+                    <img id="wbPlayerFallbackImg" class="wb-player-fallback-img" alt="" style="display: none;">
+                    <div class="wb-player-fallback-note">当前记录未保留原视频文件（右侧仍可悬停预览动图）</div>
                   </div>
                 </div>
-                <div id="wbTlSpeedLegend" class="wb-tl-speed-legend">
-                  <button type="button" class="wb-tl-speed-btn" data-speed="fast">
-                    <span class="wb-tl-swatch" style="background: #4f8df9;"></span>
-                    <span>快切 (&lt;2.5s)</span>
-                  </button>
-                  <button type="button" class="wb-tl-speed-btn" data-speed="normal">
-                    <span class="wb-tl-swatch" style="background: #10b981;"></span>
-                    <span>常规 (2.5~10s)</span>
-                  </button>
-                  <button type="button" class="wb-tl-speed-btn" data-speed="long">
-                    <span class="wb-tl-swatch" style="background: #fb7185;"></span>
-                    <span>长镜头 (&gt;10s，点击筛选)</span>
-                  </button>
+              </div>
+
+              <!-- Box 1: Unified Playback Scrubber + Synchronized Cut-Density Rhythm Track -->
+              <div id="wbTimelinePanel" class="wb-left-box wb-rhythm-box">
+                <div class="wb-player-controls">
+                  <div class="wb-player-ctrl-left">
+                    <button type="button" class="wb-ctrl-icon-btn is-play" id="wbPlayPauseBtn" onclick="toggleWorkbenchVideoPlay()" title="播放 / 暂停 (空格键)" aria-label="播放 / 暂停">
+                      <svg class="wb-icon-play" width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                      <svg class="wb-icon-pause" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" style="display: none;"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+                    </button>
+                    <button type="button" class="wb-ctrl-icon-btn" id="wbPrevSceneBtn" onclick="stepWorkbenchPlayerScene(-1)" title="上一分镜" aria-label="上一分镜">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+                    </button>
+                    <button type="button" class="wb-ctrl-icon-btn" id="wbNextSceneBtn" onclick="stepWorkbenchPlayerScene(1)" title="下一分镜" aria-label="下一分镜">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+                    </button>
+                    <span class="wb-time-readout" id="wbTimeReadout">0:00 / 0:00</span>
+                  </div>
+                  <div class="wb-player-ctrl-right">
+                    <span class="wb-tl-hover-readout" id="wbTlHoverReadout">点击或拖动进度与节奏轨</span>
+                    <button type="button" class="wb-ctrl-pill-btn" id="wbSpeedBtn" onclick="cycleWorkbenchPlaybackRate()" title="切换倍速">1x</button>
+                    <button type="button" class="wb-ctrl-icon-btn" id="wbPlayerMuteBtn" onclick="toggleHoverVideoAudio()" title="静音 / 原声" aria-label="静音 / 原声">
+                      <svg class="wb-mute-on" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                      <svg class="wb-mute-off" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
+                    </button>
+                  </div>
                 </div>
+
+                <!-- Unified Interactive Timeline: Top Playback Progress Bar + Directly Underneath Rhythm Track -->
+                <div class="wb-unified-timeline" id="wbUnifiedTimeline">
+                  <div class="wb-scrub-bar" id="wbScrubBar">
+                    <div class="wb-scrub-fill" id="wbScrubFill" style="width: 0%;"></div>
+                    <div class="wb-scrub-knob" id="wbScrubKnob" style="left: 0%;"></div>
+                  </div>
+                  <div id="wbTlCutsBar" class="wb-rhythm-bar"></div>
+                  <div class="wb-unified-playhead" id="wbUnifiedPlayhead"></div>
+                </div>
+
+                <div class="wb-rhythm-footer">
+                  <div id="wbTlSpeedLegend" class="wb-tl-speed-legend">
+                    <button type="button" class="wb-tl-speed-btn" data-speed="fast" title="点击筛选快切分镜">
+                      <span class="wb-tl-swatch" style="background: #4f8df9;"></span>
+                      <span class="wb-tl-speed-label">快切</span>
+                    </button>
+                    <button type="button" class="wb-tl-speed-btn" data-speed="brisk" title="点击筛选偏快分镜">
+                      <span class="wb-tl-swatch" style="background: #10b981;"></span>
+                      <span class="wb-tl-speed-label">偏快</span>
+                    </button>
+                    <button type="button" class="wb-tl-speed-btn" data-speed="normal" title="点击筛选常规分镜">
+                      <span class="wb-tl-swatch" style="background: #f59e0b;"></span>
+                      <span class="wb-tl-speed-label">常规</span>
+                    </button>
+                    <button type="button" class="wb-tl-speed-btn" data-speed="long" title="点击筛选长镜头分镜">
+                      <span class="wb-tl-swatch" style="background: #fb7185;"></span>
+                      <span class="wb-tl-speed-label">长镜</span>
+                    </button>
+                  </div>
+                  <button id="wbTlResetBtn" type="button" class="wb-tl-link-btn" style="display: none;">清除筛选</button>
+                </div>
+              </div>
+
+              <!-- Box 2: Social Engagement Metrics (Likes / Comments / Collects / Shares — auto-embedded in MP4) -->
+              <div id="wbMetricsBox" class="wb-left-box wb-metrics-box">
+                <div class="wb-metrics-head">
+                  <span class="wb-metrics-title" id="wbMetricsTitle">互动数据</span>
+                  <div class="wb-metrics-head-right">
+                    <span class="wb-metrics-time" id="wbMetricsRecordedAt" style="display: none;" title="互动数据记录时间"></span>
+                    <button type="button" class="wb-metrics-action-btn wb-metrics-link-btn" id="wbMetricsSourceLink" onclick="openWorkbenchSourceUrl()" style="display: none;" title="在浏览器中打开原视频">
+                      <span>原视频</span>
+                      <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                    </button>
+                    <button type="button" class="wb-metrics-action-btn wb-metrics-refresh-btn" id="wbMetricsRefreshBtn" onclick="refreshWorkbenchMetrics()" style="display: none;" title="一键拉取最新实时互动数据">
+                      <svg class="wb-refresh-icon" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+                      <span>更新</span>
+                    </button>
+                  </div>
+                </div>
+                <div class="wb-metrics-grid" id="wbMetricsDisplayGrid">
+                  <div class="wb-metric-item">
+                    <div class="wb-metric-label">
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+                      <span>点赞</span>
+                    </div>
+                    <div class="wb-metric-val" id="wbMetricLikesVal">—</div>
+                  </div>
+                  <div class="wb-metric-item">
+                    <div class="wb-metric-label">
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                      <span>评论</span>
+                    </div>
+                    <div class="wb-metric-val" id="wbMetricCommentsVal">—</div>
+                  </div>
+                  <div class="wb-metric-item">
+                    <div class="wb-metric-label">
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                      <span>收藏</span>
+                    </div>
+                    <div class="wb-metric-val" id="wbMetricCollectsVal">—</div>
+                  </div>
+                  <div class="wb-metric-item">
+                    <div class="wb-metric-label">
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+                      <span>转发</span>
+                    </div>
+                    <div class="wb-metric-val" id="wbMetricSharesVal">—</div>
+                  </div>
+                </div>
+              </div>
+            </aside>
+
+            <!-- Right Column: Existing Full Storyboard Workbench -->
+            <div class="wb-right-stage">
+              <!-- Top Full Script Banner (完整口播文案 & 独立收藏) -->
+              <div id="wbFullScriptSection" class="wb-full-script-banner" style="display: none;">
+                <div class="wb-full-script-header">
+                  <div class="wb-full-script-title" style="display: flex; align-items: center; gap: 6px;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                    <span>视频完整文案 (全文口播逐字稿)</span>
+                    <span id="wbFullWordCount" class="count-tag" style="background: var(--accent-soft); color: var(--text-secondary); border: 1px solid var(--border-color); font-size: 11px;">共 0 字</span>
+                  </div>
+                  <div class="wb-full-script-actions">
+                    <button class="secondary-btn" id="wbCopyFullTextBtn" style="padding: 4px 10px; font-size: 11px;">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                      <span>复制全文</span>
+                    </button>
+                    <button class="text-fav-btn" id="wbFavFullTextBtn">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
+                      <span>单独收藏完整文案</span>
+                    </button>
+                    <button class="secondary-btn" id="wbToggleFullTextCollapseBtn" style="padding: 4px 8px; font-size: 11px;" title="收起/展开">展开 ▾</button>
+                  </div>
+                </div>
+                <div id="wbFullScriptBody" style="display: none;">
+                  <textarea id="wbFullScriptText" class="wb-full-script-textarea" placeholder="视频完整口播文案，支持自由编辑与校对..." rows="3"></textarea>
+                </div>
+              </div>
+
+              <div id="wbFormulaBanner" class="wb-formula-banner" style="display: none;" onclick="openScriptAnalysisModal()" title="点击查看完整爆款脚本拆解报告">
+                <span class="wb-formula-badge">🔥 爆款公式</span>
+                <span class="wb-formula-text" id="wbFormulaText"></span>
+                <span class="wb-formula-link">完整拆解 ↗</span>
+              </div>
+
+              <div id="wbTagFilterBar" class="wb-tag-filter-bar" style="display: none;"></div>
+
+              <div class="workbench-content" id="wbContentList">
+                <!-- Scene cards injected here -->
               </div>
             </div>
           </div>
+        </div>
 
-          <div id="wbTagFilterBar" class="wb-tag-filter-bar" style="display: none;"></div>
+        <!-- View 5: Full-Window Unified Script & Storyboard Export View -->
+        <div id="viewScriptExport" class="app-view script-export-full-view" style="display: none;">
+          <div class="script-export-page-header">
+            <div class="script-export-header-left">
+              <button type="button" class="back-btn" onclick="closeScriptExportModal()" title="返回列表（快捷键 Esc）">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="19" y1="12" x2="5" y2="12"></line>
+                  <polyline points="12 19 5 12 12 5"></polyline>
+                </svg>
+                <span>返回列表</span>
+                <kbd class="back-kbd">Esc</kbd>
+              </button>
+              <span class="script-export-modal-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/></svg>
+              </span>
+              <div style="text-align: left; min-width: 0;">
+                <div class="update-modal-title" id="scriptExportModalTitle">脚本与分镜导出</div>
+                <div class="update-modal-sub" id="scriptExportModalSub">一行一个视频（序号 / 产品 / 视频封面 / 视频名称 / 完整口播脚本）</div>
+              </div>
+            </div>
 
-          <div class="workbench-content" id="wbContentList">
-            <!-- Scene cards injected here -->
+            <!-- Dual Export Mode Switcher: Left = Complete Script | Right = Multi-Sheet Storyboard -->
+            <div class="param-seg-group se-kind-tabs" id="scriptExportKindGroup" role="tablist" aria-label="导出模式">
+              <button type="button" class="param-seg-btn active" id="seKindBtnScript" role="tab" aria-selected="true" onclick="setScriptExportKind('script')">完整脚本导出</button>
+              <button type="button" class="param-seg-btn" id="seKindBtnStoryboard" role="tab" aria-selected="false" onclick="setScriptExportKind('storyboard')">分镜脚本导出</button>
+            </div>
+
+            <div class="script-export-footer-actions">
+              <button type="button" class="app-dialog-btn primary" id="scriptExportExcelBtn" onclick="runBatchScriptExcelExport()">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span id="scriptExportExcelBtnText">导出 Excel (.xlsx)</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Left Tab: Complete Script Table (1 Row = 1 Video) -->
+          <div id="sePanelScript" class="se-export-panel">
+            <div class="script-export-toolbar">
+              <div class="script-export-toolbar-left">
+                <div class="script-export-mode-group" role="group" aria-label="脚本文本排版">
+                  <button type="button" class="script-export-mode-btn is-active" data-script-mode="paragraph" onclick="setScriptExportTextMode('paragraph')">连贯整段</button>
+                  <button type="button" class="script-export-mode-btn" data-script-mode="lines" onclick="setScriptExportTextMode('lines')">按镜换行</button>
+                </div>
+                <span class="script-export-hint">可直接修改产品、名称与台词，点击封面可切换同视频其他分镜帧</span>
+              </div>
+              <div class="script-export-toolbar-right">
+                <div class="se-batch-product-box">
+                  <input type="text" id="seBatchProductInput" class="se-batch-product-input" placeholder="批量填产品名..." autocomplete="off">
+                  <button type="button" class="secondary-btn" onclick="applyBatchProductToScriptRows()" style="padding: 4px 9px; font-size: 11.5px;">批量填入</button>
+                </div>
+                <button type="button" class="secondary-btn" id="scriptExportCopyAllBtn" onclick="copyAllScriptExportRows()" style="padding: 5px 10px; font-size: 12px;">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                  <span>复制全部脚本</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="script-export-table-wrap" id="scriptExportTableWrap">
+              <div class="script-export-table-head">
+                <div class="se-col-idx">序号</div>
+                <div class="se-col-product">产品</div>
+                <div class="se-col-cover">视频封面</div>
+                <div class="se-col-name">视频名称</div>
+                <div class="se-col-script">完整口播脚本</div>
+                <div class="se-col-ops">操作</div>
+              </div>
+              <div class="script-export-table-body" id="scriptExportTableBody"></div>
+            </div>
+          </div>
+
+          <!-- Right Tab: Multi-Sheet Storyboard Preview (1 Video = 1 Sub-Sheet) -->
+          <div id="sePanelStoryboard" class="se-export-panel" style="display: none;">
+            <div class="script-export-toolbar se-sb-toolbar">
+              <div class="se-sheet-tabs" id="seSheetTabsBar" role="tablist" aria-label="Excel 子工作表预览"></div>
+              <span class="se-sb-summary-badge" id="seStoryboardSummaryBadge"></span>
+            </div>
+
+            <div class="script-export-table-wrap se-sb-stage" id="seStoryboardStage"></div>
+          </div>
+
+          <div class="script-export-footer">
+            <div class="script-export-result-info" id="scriptExportResultInfo"></div>
           </div>
         </div>
 
@@ -629,7 +976,7 @@
 
   <!-- Unified Hot-Update & Local AI Model Center Modal -->
   <div id="updateModalOverlay" class="app-dialog-overlay" style="display: none;" onclick="if(event.target===this) closeUpdateModal()">
-    <div class="app-dialog-box update-modal-box" style="max-width: 600px; width: 92vw; max-height: 86vh; display: flex; flex-direction: column;">
+    <div class="app-dialog-box update-modal-box">
       <div class="update-modal-header" style="margin-bottom: 10px;">
         <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
           <img src="/frontend/icon.png" alt="SceneGIF" style="width: 30px; height: 30px; border-radius: 7px; flex-shrink: 0;">
@@ -647,87 +994,87 @@
       </div>
 
       <!-- Segmented Tab Switcher: Software Update vs Local AI Models -->
-      <div class="param-seg-group" style="margin-bottom: 12px; width: 100%;" role="tablist">
-        <button type="button" class="param-seg-btn active" id="updateTabBtnApp" onclick="switchUpdateCenterTab('app')" style="flex: 1;">软件热更新</button>
-        <button type="button" class="param-seg-btn" id="updateTabBtnModels" onclick="switchUpdateCenterTab('models')" style="flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
+      <div class="param-seg-group update-center-tabs" id="updateCenterTabGroup" role="tablist">
+        <button type="button" class="param-seg-btn active" id="updateTabBtnApp" role="tab" aria-selected="true" onclick="switchUpdateCenterTab('app')">软件热更新</button>
+        <button type="button" class="param-seg-btn" id="updateTabBtnModels" role="tab" aria-selected="false" onclick="switchUpdateCenterTab('models')">
           <span>AI 模型管理</span>
-          <span id="sidebarModelBadge" style="font-size: 10.5px; padding: 1px 6px; border-radius: 999px; background: rgba(52,199,89,0.14); color: #22c55e; font-weight: 600;">检测中</span>
+          <span id="sidebarModelBadge" class="update-tab-count-pill"></span>
         </button>
       </div>
 
-      <!-- Tab 1: Software Hot-Update -->
-      <div id="updateTabPanelApp" style="overflow-y: auto;">
-      <div class="update-source-picker" id="updateSourcePicker">
-        <button type="button" class="update-source-card active" id="updateSourceBtnGitee" data-source="gitee" onclick="selectUpdateSource('gitee')">
-          <span class="update-source-left">
-            <span class="update-source-dot" id="updateDotGitee"></span>
-            <span class="update-source-name">Gitee 国内源</span>
-          </span>
-          <span class="update-source-latency" id="updateLatencyGitee">测速中...</span>
-        </button>
-        <button type="button" class="update-source-card" id="updateSourceBtnGithub" data-source="github" onclick="selectUpdateSource('github')">
-          <span class="update-source-left">
-            <span class="update-source-dot" id="updateDotGithub"></span>
-            <span class="update-source-name">GitHub 镜像源</span>
-          </span>
-          <span class="update-source-latency" id="updateLatencyGithub">测速中...</span>
-        </button>
-      </div>
+      <div class="update-tabs-viewport">
+        <!-- Tab 1: Software Hot-Update -->
+        <div id="updateTabPanelApp" class="update-tab-panel">
+          <div class="update-tab-scroll">
+            <div class="update-status-card" id="updateStatusCard">
+              <div class="update-status-row">
+                <span class="update-status-headline" id="updateStatusHeadline">当前已是最新版本</span>
+              </div>
+              <div class="update-notes-box" id="updateNotesBox">仅下载约 300KB 纯代码增量补丁，绝不改动你的模型、历史任务和灵感库，支持异常自动回滚。</div>
+              <div class="update-progress-wrap" id="updateProgressWrap" style="display: none;">
+                <div class="update-progress-track">
+                  <div class="update-progress-bar" id="updateProgressBar" style="width: 0%;"></div>
+                </div>
+                <span class="update-progress-text" id="updateProgressText">准备中...</span>
+              </div>
+              <div class="update-card-footer-meta" id="updateCardFooterMeta">
+                <span class="update-meta-dot" id="updateActiveDot"></span>
+                <span class="update-meta-sources" role="group" aria-label="更新源">
+                  <button type="button" class="update-meta-src-btn active" id="updateSourceBtnGitee" data-source="gitee" onclick="selectUpdateSource('gitee')">Gitee 国内源</button>
+                  <span class="update-meta-sep">/</span>
+                  <button type="button" class="update-meta-src-btn" id="updateSourceBtnGithub" data-source="github" onclick="selectUpdateSource('github')">GitHub 镜像源</button>
+                </span>
+                <span class="update-meta-latency" id="updateActiveLatency"></span>
+              </div>
+            </div>
 
-      <div class="update-status-card" id="updateStatusCard">
-        <div class="update-status-row">
-          <span class="update-status-headline" id="updateStatusHeadline">点击「检查更新」获取最新补丁</span>
-          <span class="update-channel-tag" id="updateChannelTag">Gitee 国内源</span>
-        </div>
-        <div class="update-notes-box" id="updateNotesBox">仅下载约 300KB 纯代码增量补丁，绝不改动你的模型、历史任务和灵感库，支持异常自动回滚。</div>
-        <div class="update-progress-wrap" id="updateProgressWrap" style="display: none;">
-          <div class="update-progress-track">
-            <div class="update-progress-bar" id="updateProgressBar" style="width: 0%;"></div>
+            <div class="update-ext-guide" id="updateExtGuide">
+              <div class="update-ext-guide-header">
+                <span class="update-ext-guide-title">浏览器插件同步更新</span>
+                <span class="update-ext-ver-tag" id="updateExtVerTag">当前内置 v1.0.13</span>
+              </div>
+              <div class="update-ext-guide-steps">
+                热更新会自动同步最新插件；打开 <code>chrome://extensions</code> → 开启「开发者模式」→ 点下方按钮，直接把高亮选中的 <code>browser_extension</code> <b>整个文件夹</b>拖入浏览器（已安装过的点插件 <b>刷新</b> 即可）。
+              </div>
+              <div class="update-ext-guide-actions">
+                <button type="button" class="update-ext-btn" onclick="openExtensionFolderFromUpdate()">定位插件文件夹</button>
+                <button type="button" class="update-ext-btn" onclick="copyExtensionsUrlFromUpdate()">复制扩展页地址</button>
+              </div>
+            </div>
           </div>
-          <span class="update-progress-text" id="updateProgressText">准备中...</span>
-        </div>
-      </div>
 
-      <div class="update-ext-guide" id="updateExtGuide">
-        <div class="update-ext-guide-header">
-          <span class="update-ext-guide-title">浏览器插件同步更新</span>
-          <span class="update-ext-ver-tag" id="updateExtVerTag">当前内置 v1.0.13</span>
-        </div>
-        <div class="update-ext-guide-steps">
-          热更新会自动同步最新插件；打开 <code>chrome://extensions</code> → 开启「开发者模式」→ 点下方按钮，直接把高亮选中的 <code>browser_extension</code> <b>整个文件夹</b>拖入浏览器（已安装过的点插件 <b>刷新</b> 即可）。
-        </div>
-        <div class="update-ext-guide-actions">
-          <button type="button" class="update-ext-btn" onclick="openExtensionFolderFromUpdate()">定位插件文件夹</button>
-          <button type="button" class="update-ext-btn" onclick="copyExtensionsUrlFromUpdate()">复制扩展页地址</button>
-        </div>
-      </div>
+          <input type="file" id="offlinePatchFileInput" accept=".zip" style="display: none;">
 
-      <input type="file" id="offlinePatchFileInput" accept=".zip" style="display: none;">
-
-      <div class="update-modal-actions">
-        <button type="button" id="updateOfflineBtn" class="app-dialog-btn secondary" onclick="triggerOfflinePatchPicker()">导入离线补丁 (.zip)</button>
-        <button type="button" id="updateCheckNowBtn" class="app-dialog-btn secondary" onclick="runUpdateCheck(false)">重新检查</button>
-        <button type="button" id="updateApplyBtn" class="app-dialog-btn primary" onclick="runOnlineHotUpdate()" style="display: none;">一键热更新并重启</button>
-      </div>
-      </div>
-
-      <!-- Tab 2: Local AI Model Manager (Domestic Mirrors) -->
-      <div id="updateTabPanelModels" style="display: none; flex-direction: column; min-height: 0; flex: 1;">
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border-radius: 10px; background: var(--bg-secondary, rgba(128,128,128,0.08)); margin-bottom: 10px; font-size: 12px;">
-          <span id="modelManagerDiskSummary" style="color: var(--text-secondary);">正在检测本地模型...</span>
-          <div style="display: flex; align-items: center; gap: 6px;">
-            <button type="button" class="mini-tool-btn" onclick="handleOpenModelsDir()" title="在文件管理器中打开本地 models 文件夹">打开模型目录</button>
-            <button type="button" class="app-dialog-btn primary" id="modelDownloadAllBtn" onclick="handleDownloadAllModels()" style="padding: 5px 12px; font-size: 12px;">一键下载全部推荐模型</button>
+          <div class="update-modal-footer">
+            <span class="update-footer-summary">增量补丁 · 不改动本地数据</span>
+            <div class="update-modal-actions">
+              <button type="button" id="updateOfflineBtn" class="app-dialog-btn secondary" onclick="triggerOfflinePatchPicker()">导入离线补丁 (.zip)</button>
+              <button type="button" id="updateCheckNowBtn" class="app-dialog-btn secondary" onclick="runUpdateCheck(false)">检查更新</button>
+              <button type="button" id="updateApplyBtn" class="app-dialog-btn primary" onclick="runOnlineHotUpdate()" style="display: none;">一键热更新并重启</button>
+            </div>
           </div>
         </div>
 
-        <div id="modelLegacyBanner" style="display: none; padding: 8px 12px; border-radius: 9px; background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.3); margin-bottom: 10px; font-size: 12px; align-items: center; justify-content: space-between; gap: 8px;">
-          <span id="modelLegacyText" style="color: var(--text-primary);">检测到旧版遗留模型，可一键清理释放空间</span>
-          <button type="button" class="mini-tool-btn" onclick="handleCleanLegacyModels()">一键清理旧模型</button>
-        </div>
+        <!-- Tab 2: Local AI Model Manager (Domestic Mirrors) -->
+        <div id="updateTabPanelModels" class="update-tab-panel" style="display: none;">
+          <div class="update-tab-scroll">
+            <div id="modelLegacyBanner" class="model-legacy-bar">
+              <span id="modelLegacyText">检测到旧版遗留模型，可一键清理释放空间</span>
+              <button type="button" class="model-card-btn" onclick="handleCleanLegacyModels()">一键清理旧模型</button>
+            </div>
 
-        <div id="modelManagerList" style="overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 2px;">
-          <div style="text-align: center; padding: 24px; color: var(--text-secondary); font-size: 13px;">正在读取本地模型状态...</div>
+            <div id="modelManagerList" class="model-card-list">
+              <div class="model-card-empty">正在读取本地模型状态...</div>
+            </div>
+          </div>
+
+          <div class="update-modal-footer">
+            <span id="modelManagerDiskSummary" class="update-footer-summary">本地模型状态</span>
+            <div class="update-modal-actions">
+              <button type="button" class="app-dialog-btn secondary" onclick="handleOpenModelsDir()" title="在文件管理器中打开本地 models 文件夹">打开模型目录</button>
+              <button type="button" class="app-dialog-btn primary" id="modelDownloadAllBtn" onclick="handleDownloadAllModels()" style="display: none;">一键下载全部推荐模型</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -867,10 +1214,81 @@
     </div>
   </div>
 
+  <!-- Cross-Platform (macOS & Windows) Full-Screen Welcome + Spotlight Onboarding -->
+  <div id="onboardingWelcome" class="onboarding-welcome" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="obWelcomeTitle">
+    <div class="ob-welcome-ambient" aria-hidden="true"></div>
+    <div class="ob-welcome-stage">
+      <div class="ob-welcome-logo-wrap">
+        <img src="/frontend/icon.png" alt="SceneGIF" class="ob-welcome-logo">
+      </div>
+      <div class="ob-welcome-eyebrow" id="obWelcomeEyebrow">SceneGIF · 本地 AI 视频分镜与脚本工作室</div>
+      <h1 class="ob-welcome-title" id="obWelcomeTitle">欢迎使用 SceneGIF</h1>
+      <p class="ob-welcome-lead" id="obWelcomeLead">把爆款短视频一键拆解为可复用的分镜动图、精准口播脚本与多维度结构标签，全程本地离线处理。</p>
+
+      <div class="ob-welcome-pillars">
+        <div class="ob-pillar-card">
+          <div class="ob-pillar-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/></svg>
+          </div>
+          <div class="ob-pillar-title" id="obPillarTitle1">智能切镜与动图提取</div>
+          <div class="ob-pillar-desc" id="obPillarDesc1">精准识别画面切换点，批量生成高清 GIF 与关键静帧</div>
+        </div>
+        <div class="ob-pillar-card">
+          <div class="ob-pillar-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+          </div>
+          <div class="ob-pillar-title" id="obPillarTitle2">本地多模态 AI 打标与纠错</div>
+          <div class="ob-pillar-desc" id="obPillarDesc2">画面 + 台词双维度打标，自动融合字幕校对口播错字</div>
+        </div>
+        <div class="ob-pillar-card">
+          <div class="ob-pillar-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
+          </div>
+          <div class="ob-pillar-title" id="obPillarTitle3">全画幅拉片与多表导出</div>
+          <div class="ob-pillar-desc" id="obPillarDesc3">左大屏视频同步节奏轨拉片，一键导出脚本总表与多分镜子表</div>
+        </div>
+      </div>
+
+      <div class="ob-welcome-actions">
+        <button type="button" class="ob-welcome-btn-primary" id="obWelcomeStartBtn" onclick="beginSpotlightFromWelcome()">
+          <span id="obWelcomeStartText">开始快速引导</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+        </button>
+        <button type="button" class="ob-welcome-btn-secondary" id="obWelcomeSkipBtn" onclick="finishOnboardingTour(true)">直接进入软件</button>
+      </div>
+
+      <div class="ob-welcome-footnote" id="obWelcomeFootnote">纯本地离线运行 · 数据仅保存在本机 · 随时可点左下角「?」重看引导</div>
+    </div>
+  </div>
+
+  <!-- Cross-Platform (macOS & Windows) Interactive Spotlight Onboarding Overlay -->
+  <div id="onboardingOverlay" class="onboarding-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
+    <div id="onboardingSpotlight" class="onboarding-spotlight"></div>
+    <div id="onboardingPopover" class="onboarding-popover">
+      <div class="onboarding-popover-head">
+        <div class="onboarding-step-meta">
+          <span class="onboarding-step-icon" id="onboardingStepIcon"></span>
+          <span class="onboarding-step-badge" id="onboardingStepBadge">步骤 1 / 6</span>
+        </div>
+        <button type="button" class="onboarding-skip-btn" id="onboardingSkipBtn" onclick="finishOnboardingTour(true)">跳过</button>
+      </div>
+      <div class="onboarding-title" id="onboardingTitle"></div>
+      <div class="onboarding-desc" id="onboardingDesc"></div>
+      <div class="onboarding-tip" id="onboardingTip" style="display: none;"></div>
+      <div class="onboarding-popover-footer">
+        <div class="onboarding-dots" id="onboardingDots"></div>
+        <div class="onboarding-actions">
+          <button type="button" class="app-dialog-btn secondary onboarding-nav-btn" id="onboardingPrevBtn" onclick="stepOnboardingTour(-1)">上一步</button>
+          <button type="button" class="app-dialog-btn primary onboarding-nav-btn" id="onboardingNextBtn" onclick="stepOnboardingTour(1)">下一步</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Global Toast -->
   <div id="toast" class="toast"></div>
 
-  <script src="/frontend/i18n.js?v=20261206_v84"></script>
-  <script src="/frontend/app.js?v=20261209_v92"></script>
+  <script src="/frontend/i18n.js?v=20261220_v127"></script>
+  <script src="/frontend/app.js?v=20261220_v127"></script>
 </body>
 </html>

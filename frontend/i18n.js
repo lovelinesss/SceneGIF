@@ -16,6 +16,16 @@
     '视频分镜拆解': 'Storyboard Extractor',
     '爆款灵感库': 'Inspiration Library',
     '参数设置': 'Parameters',
+    '动图 GIF 设置': 'GIF Settings',
+    '语音识别设置': 'Speech Recognition',
+    '导出位置设置': 'Export Settings',
+    '最大分辨率': 'Max Resolution',
+    '动图帧率': 'Frame Rate',
+    '输出目录': 'Output Folder',
+    '脚本与分镜导出': 'Script & Storyboard Export',
+    '完整脚本导出': 'Full Script Export',
+    '分镜脚本导出': 'Storyboard Sheets',
+    '总览目录': 'Directory',
 
     // Parameter labels & segmented pills
     '画质与敏感度': 'Scene Sensitivity',
@@ -115,6 +125,9 @@
 
     // Workbench
     '返回列表': 'Back',
+    '返回下载箱': 'Back to Inbox',
+    '返回灵感库': 'Back to Library',
+    '素材下载箱': 'Downloads Inbox',
     '视频分镜工作台': 'Storyboard Workbench',
     '正在加载分镜数据...': 'Loading scenes...',
     '收藏画质': 'Clip Quality',
@@ -222,6 +235,8 @@
     '记录此镜头的亮点、构图或话术技巧（自动同步至表格备注列）...': 'Add shot notes, framing tips, or hook insights (synced to Excel)...',
     '补充画面与文案配合亮点...': 'Add notes on shot & script synergy...',
     '输入或编辑此分镜口播台词...': 'Edit spoken script for this scene...',
+    '画面+台词收藏': 'Save Scene & Script',
+    '此分镜台词，修改后实时自动同步到 Excel 表格与报告...': 'Scene speech text — edits auto-sync to Excel & reports...',
     '标签名称，如：🌿 植物原料': 'Tag name, e.g. 🌿 Botanical',
     '(选填) AI 画面特征描述或台词关键词，如：绿色植物鲜花天然成分特写': '(Optional) Visual description or keywords for AI matching',
   };
@@ -235,7 +250,8 @@
     [/^全部\s*\((\d+)\)$/, 'All ($1)'],
     [/^⚡\s*黄金前3秒\s*\((\d+)\)$/, '⚡ First 3s Hook ($1)'],
     [/^清理缓存\s*\(([^)]+)\)$/, 'Clean Cache ($1)'],
-    [/^分镜\s*#(\d+)\s*台词\s*\/\s*爆款金句$/, 'Scene #$1 Script / Hook'],
+    [/^分镜\s*#(\d+)\s*台词$/, 'Scene #$1 Script'],
+    [/^分镜\s*#(\d+)\s*台词\s*\/\s*爆款金句$/, 'Scene #$1 Script'],
     [/^向下合并\s*\(([^)]+)\)$/, 'Merge Next ($1)'],
     [/^⚡\s*以上为黄金前\s*3\s*秒（共\s*(\d+)\s*镜\s*·\s*完播钩子区）$/, '⚡ Golden First 3s Hook Zone ($1 Scenes)'],
     [/^当前版本[：:]\s*(.+)$/, 'Current Version: $1'],

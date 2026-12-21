@@ -583,6 +583,137 @@ class LocalQwen35Engine:
             order = np.argsort(-probs)
             return [(valid_pairs[i][0], float(probs[i])) for i in order]
 
+    def encode_video_frames(
+        self,
+        frames: List,
+        max_side: int = 224,
+    ) -> Tuple[np.ndarray, int, int, int]:
+        """
+        Encode a sequence of PIL frames into native Qwen3.5 3D video visual embeddings.
+        Returns `(vid_features, grid_t, llm_h, llm_w)` so multiple classification passes
+        (e.g., main visual tag + usage-action body-part refinement) reuse the same features
+        without re-running the vision encoder.
+        """
+        if Image is None:
+            raise RuntimeError("Pillow is required for encode_video_frames")
+        if not frames:
+            raise ValueError("frames must be a non-empty list of PIL Images")
+        rgb_frames = [fr.convert("RGB") for fr in frames]
+        w, h = rgb_frames[0].size
+        scale = min(1.0, max_side / max(1, max(w, h)))
+        nw = max(32, int(round((w * scale) / 32)) * 32)
+        nh = max(32, int(round((h * scale) / 32)) * 32)
+
+        arrs: List[np.ndarray] = []
+        for fr in rgb_frames:
+            fr_r = fr.resize((nw, nh), Image.Resampling.BICUBIC)
+            a = np.asarray(fr_r, dtype=np.float32) / 255.0
+            a = (a - 0.5) / 0.5
+            arrs.append(a.transpose(2, 0, 1))
+        if len(arrs) % 2 == 1:
+            arrs.append(arrs[-1])
+
+        stacked = np.stack(arrs, axis=0)  # [T, 3, H, W]
+        p = 16
+        m = 2
+        grid_t = len(arrs) // 2
+        grid_h = nh // p
+        grid_w = nw // p
+        patches = stacked.reshape(grid_t, 2, 3, grid_h // m, m, p, grid_w // m, m, p)
+        patches = patches.transpose(0, 3, 6, 4, 7, 2, 1, 5, 8)
+        pixel_values = patches.reshape(grid_t * grid_h * grid_w, 3 * 2 * p * p).astype(np.float32)
+        grid_thw = np.array([[grid_t, grid_h, grid_w]], dtype=np.int64)
+
+        with self._infer_lock:
+            vision_sess = self._get_vision_sess()
+            vid_features = vision_sess.run(
+                None, {"pixel_values": pixel_values, "image_grid_thw": grid_thw}
+            )[0]
+        return vid_features, grid_t, grid_h // 2, grid_w // 2
+
+    def classify_encoded_video_choices(
+        self,
+        vid_features: np.ndarray,
+        grid_t: int,
+        llm_h: int,
+        llm_w: int,
+        user_prompt: str,
+        choices: List[str],
+        assistant_prefix: str = "答案：",
+    ) -> List[Tuple[str, float]]:
+        """
+        Single-pass multimodal classification over pre-encoded 3D video features using
+        native temporal MRoPE (`pos_t = img_start + t_i`).
+        """
+        if not choices or vid_features is None or vid_features.shape[0] == 0:
+            return []
+        with self._infer_lock:
+            num_vid_tokens = vid_features.shape[0]
+            cache_key = (user_prompt, assistant_prefix)
+            tok_cached = self._vision_prefix_cache.get(cache_key)
+            if tok_cached is None:
+                pre_txt = "<|im_start|>user\n<|vision_start|>"
+                post_txt = (
+                    f"<|vision_end|>{user_prompt}<|im_end|>\n"
+                    f"<|im_start|>assistant\n<think>\n\n</think>\n{assistant_prefix}"
+                )
+                pre_ids = self.tokenizer.encode(pre_txt)
+                post_ids = self.tokenizer.encode(post_txt)
+                pre_emb = self.embed_sess.run(None, {"input_ids": np.array([pre_ids], dtype=np.int64)})[0]
+                post_emb = self.embed_sess.run(None, {"input_ids": np.array([post_ids], dtype=np.int64)})[0]
+                if len(self._vision_prefix_cache) >= 12:
+                    self._vision_prefix_cache.clear()
+                tok_cached = (len(pre_ids), {"pre": pre_emb}, post_emb)
+                self._vision_prefix_cache[cache_key] = tok_cached
+
+            img_start, pre_map, post_emb = tok_cached
+            pre_emb = pre_map["pre"]
+            post_len = post_emb.shape[1]
+            seq_len = img_start + num_vid_tokens + post_len
+            inputs_embeds = np.concatenate([pre_emb, vid_features[None, :, :], post_emb], axis=1)
+
+            pos_t = np.zeros(seq_len, dtype=np.int64)
+            pos_h = np.zeros(seq_len, dtype=np.int64)
+            pos_w = np.zeros(seq_len, dtype=np.int64)
+            for i in range(img_start):
+                pos_t[i] = pos_h[i] = pos_w[i] = i
+            idx = img_start
+            for t_i in range(grid_t):
+                for h_i in range(llm_h):
+                    for w_i in range(llm_w):
+                        pos_t[idx] = img_start + t_i
+                        pos_h[idx] = img_start + h_i
+                        pos_w[idx] = img_start + w_i
+                        idx += 1
+            next_pos = img_start + max(grid_t, llm_h, llm_w)
+            for i in range(img_start + num_vid_tokens, seq_len):
+                pos_t[i] = pos_h[i] = pos_w[i] = next_pos
+                next_pos += 1
+
+            feeds = {
+                "inputs_embeds": inputs_embeds,
+                "attention_mask": np.ones((1, seq_len), dtype=np.int64),
+                "position_ids": np.stack([pos_t[None, :], pos_h[None, :], pos_w[None, :]], axis=0),
+                "num_logits_to_keep": np.array(1, dtype=np.int64),
+            }
+            feeds.update(self._empty_cache(1))
+            logits = self.decoder_sess.run(["logits"], feeds)[0][0, -1, :]
+
+            valid_pairs: List[Tuple[str, int]] = []
+            for ch in choices:
+                enc = self.tokenizer.encode(ch)
+                if enc:
+                    valid_pairs.append((ch, int(enc[0])))
+            if not valid_pairs:
+                return []
+
+            scores = np.array([float(logits[tid]) for _, tid in valid_pairs], dtype=np.float64)
+            scores -= np.max(scores)
+            probs = np.exp(scores)
+            probs /= np.sum(probs)
+            order = np.argsort(-probs)
+            return [(valid_pairs[i][0], float(probs[i])) for i in order]
+
 
 _ENGINE: Optional[LocalQwen35Engine] = None
 _ENGINE_LOCK = threading.Lock()

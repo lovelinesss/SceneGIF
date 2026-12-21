@@ -125,6 +125,122 @@
     return /^https?:\/\//i.test(s) ? s : '';
   };
 
+  function cleanMetricVal(v) {
+    if (v === null || v === undefined || typeof v === 'boolean') return '';
+    if (typeof v === 'number') {
+      if (!Number.isFinite(v) || v <= 0) return '';
+      if (v >= 10000) return `${(v / 10000).toFixed(v >= 1000000 ? 0 : 1).replace(/\.0$/, '')}万`;
+      return String(Math.round(v));
+    }
+    const s = String(v).replace(/\s+/g, '').trim();
+    if (!s || /^(赞|点赞|喜欢|评论|抢首评|收藏|转发|分享|like|comment|share|save|—|-|--)$/i.test(s)) return '';
+    return /\d/.test(s) ? s.slice(0, 24) : '';
+  }
+
+  function mergeMetrics(a, b) {
+    const out = { ...(a || {}) };
+    if (b && typeof b === 'object') {
+      for (const k of ['likes', 'comments', 'collects', 'shares', 'author', 'platform', 'source_url']) {
+        if (!out[k] && b[k]) out[k] = b[k];
+      }
+    }
+    return out;
+  }
+
+  function detectPlatformFromHost(host) {
+    const h = String(host || window.location.hostname || '').toLowerCase();
+    if (h.includes('douyin.com')) return 'douyin';
+    if (h.includes('xiaohongshu.com')) return 'xhs';
+    if (h.includes('tiktok.com')) return 'tiktok';
+    if (h.includes('bilibili.com')) return 'bilibili';
+    if (h.includes('oceanengine.com')) return 'oceanengine';
+    if (h.includes('chanmama.com')) return 'chanmama';
+    if (h.includes('kaogujia.com')) return 'kaogujia';
+    return 'web';
+  }
+
+  function extractMetricsFromObj(o) {
+    if (!o || typeof o !== 'object') return null;
+    const out = {};
+    const stats = o.stats || o.statistics || o.statsV2 || o.interactInfo || o.interact_info || o.stat
+      || (o.noteCard && (o.noteCard.interactInfo || o.noteCard.interact_info))
+      || (o.awemeInfo && (o.awemeInfo.stats || o.awemeInfo.statistics))
+      || null;
+    if (stats && typeof stats === 'object') {
+      const likes = cleanMetricVal(stats.diggCount ?? stats.digg_count ?? stats.likedCount ?? stats.liked_count ?? stats.like ?? stats.likeCount ?? stats.like_cnt);
+      const comments = cleanMetricVal(stats.commentCount ?? stats.comment_count ?? stats.reply ?? stats.comment_cnt);
+      const collects = cleanMetricVal(stats.collectCount ?? stats.collect_count ?? stats.collectedCount ?? stats.collected_count ?? stats.favorite ?? stats.collect_cnt);
+      const shares = cleanMetricVal(stats.shareCount ?? stats.share_count ?? stats.share ?? stats.share_cnt ?? stats.forwardCount);
+      if (likes) out.likes = likes;
+      if (comments) out.comments = comments;
+      if (collects) out.collects = collects;
+      if (shares) out.shares = shares;
+    }
+    if (!out.likes) {
+      const l = cleanMetricVal(o.diggCount ?? o.digg_count ?? o.likedCount ?? o.likeCount ?? o.like_cnt);
+      if (l) out.likes = l;
+    }
+    if (!out.comments) {
+      const c = cleanMetricVal(o.commentCount ?? o.comment_count ?? o.comment_cnt);
+      if (c) out.comments = c;
+    }
+    if (!out.collects) {
+      const col = cleanMetricVal(o.collectCount ?? o.collect_count ?? o.collectedCount ?? o.collect_cnt);
+      if (col) out.collects = col;
+    }
+    if (!out.shares) {
+      const sh = cleanMetricVal(o.shareCount ?? o.share_count ?? o.share_cnt);
+      if (sh) out.shares = sh;
+    }
+    const authorObj = o.authorInfo || o.author || o.user || o.owner || (o.noteCard && o.noteCard.user) || null;
+    if (authorObj && typeof authorObj === 'object') {
+      const nick = String(authorObj.nickname || authorObj.nickName || authorObj.name || authorObj.uniqueId || '').replace(/\s+/g, ' ').trim().slice(0, 48);
+      if (nick) out.author = nick;
+    } else if (typeof o.authorName === 'string' && o.authorName.trim()) {
+      out.author = o.authorName.trim().slice(0, 48);
+    }
+    return Object.keys(out).length ? out : null;
+  }
+
+  function extractMetricsFromCardDom(cardHost, host) {
+    if (!cardHost || typeof cardHost.querySelector !== 'function') return {};
+    const out = {};
+    const pickTxt = (sels) => {
+      for (const s of sels) {
+        const el = cardHost.querySelector(s);
+        if (el && el.innerText) {
+          const v = cleanMetricVal(el.innerText);
+          if (v) return v;
+        }
+      }
+      return '';
+    };
+    if (host.includes('douyin.com')) {
+      out.likes = pickTxt(['[data-e2e="video-player-digg"]', '[class*="digg" i]', '[class*="likeCount" i]', '[class*="like-count" i]']);
+      out.comments = pickTxt(['[data-e2e="video-player-comment"]', '[class*="commentCount" i]']);
+      out.collects = pickTxt(['[data-e2e="video-player-collect"]', '[class*="collectCount" i]']);
+      out.shares = pickTxt(['[data-e2e="video-player-share"]', '[class*="shareCount" i]']);
+      const aEl = cardHost.querySelector('[data-e2e="feed-video-nickname"], [class*="author-name" i], [class*="authorName" i], [class*="nickname" i]');
+      if (aEl && aEl.innerText) out.author = aEl.innerText.replace(/^@+/, '').trim().slice(0, 48);
+    } else if (host.includes('xiaohongshu.com')) {
+      out.likes = pickTxt(['.like-wrapper .count', '.count', '[class*="like" i] span']);
+      const aEl = cardHost.querySelector('.author .name, .name, [class*="author" i]');
+      if (aEl && aEl.innerText) out.author = aEl.innerText.trim().slice(0, 48);
+    } else if (host.includes('tiktok.com')) {
+      out.likes = pickTxt(['[data-e2e="like-count"]', 'strong[data-e2e="video-views"]']);
+      out.comments = pickTxt(['[data-e2e="comment-count"]']);
+      out.collects = pickTxt(['[data-e2e="undefined-count"]']);
+      out.shares = pickTxt(['[data-e2e="share-count"]']);
+      const aEl = cardHost.querySelector('[data-e2e="search-card-user-unique-id"], [data-e2e="explore-card-user-unique-id"]');
+      if (aEl && aEl.innerText) out.author = aEl.innerText.trim().slice(0, 48);
+    }
+    const clean = {};
+    for (const k of Object.keys(out)) {
+      if (out[k]) clean[k] = out[k];
+    }
+    return clean;
+  }
+
   function normalizeXhsNoteHref(rawHref) {
     if (!rawHref || typeof rawHref !== 'string') return '';
     let abs = '';
@@ -322,6 +438,7 @@
       const validId = /^\d{15,22}$/.test(id) ? id : '';
       const mediaUrl = pickMedia(o);
       const desc = cleanText(o.desc || o.title || o.displayTitle || o.itemTitle || o.materialTitle || '');
+      const metrics = extractMetricsFromObj(o);
 
       let xhsHref = '';
       if (isXhsHost) {
@@ -335,11 +452,23 @@
       }
 
       if (validId || mediaUrl || xhsHref) {
-        const sc = (mediaUrl ? 300 : 0) + (validId ? 150 : 0) + (xhsHref ? 140 : 0) + (desc ? 40 : 0);
-        if (!best || sc > best.sc) best = { awemeId: validId, mediaUrl, anchorHref: xhsHref, desc, sc };
-        if (validId && mediaUrl && desc) return;
+        const hasMet = Boolean(metrics && (metrics.likes || metrics.comments || metrics.collects || metrics.shares));
+        const sc = (mediaUrl ? 300 : 0) + (validId ? 150 : 0) + (xhsHref ? 140 : 0) + (desc ? 40 : 0) + (hasMet ? 25 : 0);
+        if (!best || sc > best.sc) {
+          best = {
+            awemeId: validId || (best && best.awemeId) || '',
+            mediaUrl: mediaUrl || (best && best.mediaUrl) || '',
+            anchorHref: xhsHref || (best && best.anchorHref) || '',
+            desc: desc || (best && best.desc) || '',
+            socialMetrics: mergeMetrics(best && best.socialMetrics, metrics),
+            sc,
+          };
+        } else if (hasMet || (metrics && metrics.author)) {
+          best.socialMetrics = mergeMetrics(best.socialMetrics, metrics);
+        }
+        if (validId && mediaUrl && desc && hasMet) return;
       }
-      const keys = Array.isArray(o) ? [0, 1, 2, 3].filter(i => i < o.length) : Object.keys(o).slice(0, 24);
+      const keys = Array.isArray(o) ? [0, 1, 2, 3].filter(i => i < o.length) : Object.keys(o).slice(0, 80);
       for (const k of keys) {
         if (typeof k === 'string' && (k.startsWith('_') || k === 'children' || k === 'return' || k === 'stateNode')) continue;
         try { walk(o[k], d + 1); } catch (_) {}
@@ -393,8 +522,10 @@
               for (const bag of [f.memoizedProps, f.memoizedState]) {
                 const r = deepFind(bag, 4);
                 if (r && (!best || r.sc > best.sc)) {
-                  best = { ...(best || {}), ...r };
-                  if (best.awemeId && best.mediaUrl && best.desc) return best;
+                  best = { ...(best || {}), ...r, socialMetrics: mergeMetrics(best && best.socialMetrics, r.socialMetrics) };
+                  if (best.awemeId && best.mediaUrl && best.desc && best.socialMetrics && best.socialMetrics.likes) return best;
+                } else if (r && r.socialMetrics && best) {
+                  best.socialMetrics = mergeMetrics(best.socialMetrics, r.socialMetrics);
                 }
               }
             }
@@ -570,6 +701,7 @@
 
       const noteType = String(noteObj.type || '').toLowerCase();
       const title = cleanText(noteObj.title || noteObj.desc || '', 52);
+      const xhsMetrics = mergeMetrics(extractMetricsFromObj(noteObj), { platform: 'xhs', source_url: noteUrl });
 
       // Video note -> extract watermark-free originVideoKey (NEVER fall through to imageList cover photo!)
       if (noteType === 'video') {
@@ -580,12 +712,13 @@
               mediaUrl: `https://sns-video-bd.xhscdn.com/${ok.trim().replace(/^\/+/, '')}`,
               imageUrls: [],
               title,
+              socialMetrics: xhsMetrics,
             };
           }
           const stream = noteObj.video.media && noteObj.video.media.stream;
           const h264 = stream && Array.isArray(stream.h264) && stream.h264[0] && stream.h264[0].masterUrl;
           if (typeof h264 === 'string' && h264.startsWith('http')) {
-            return { mediaUrl: h264, imageUrls: [], title };
+            return { mediaUrl: h264, imageUrls: [], title, socialMetrics: xhsMetrics };
           }
         }
         return null;
@@ -613,7 +746,7 @@
         }
       }
       if (imgUrls.length > 0) {
-        return { mediaUrl: '', imageUrls: imgUrls, title };
+        return { mediaUrl: '', imageUrls: imgUrls, title, socialMetrics: xhsMetrics };
       }
       return null;
     } catch (_) {
@@ -713,7 +846,18 @@
         cardHost.innerText ||
         fallbackLabel
       );
-      const payload = { awemeId: finalId, mediaUrl: finalMedia, pageUrl, title };
+      const buildFreshSocialMetrics = () => {
+        const snifferMet = (typeof window.__SCENEGIF_LOOKUP_METRICS__ === 'function')
+          ? (window.__SCENEGIF_LOOKUP_METRICS__(finalId) || window.__SCENEGIF_LOOKUP_METRICS__(pageUrl) || null)
+          : null;
+        const freshInfo = findPayloadUp(el, cardHost) || {};
+        const freshDom = extractMetricsFromCardDom(cardHost, host);
+        return mergeMetrics(
+          mergeMetrics(snifferMet, mergeMetrics(freshInfo.socialMetrics || info.socialMetrics, freshDom)),
+          { platform: detectPlatformFromHost(host), source_url: pageUrl }
+        );
+      };
+      const payload = { awemeId: finalId, mediaUrl: finalMedia, pageUrl, title, socialMetrics: buildFreshSocialMetrics() };
 
       const cs = window.getComputedStyle(cardHost);
       if (cs.position === 'static') cardHost.style.position = 'relative';
@@ -753,8 +897,9 @@
             }, 2200);
           }
         };
+        const sendPayload = { ...payload, socialMetrics: buildFreshSocialMetrics() };
         window.addEventListener('message', onReply);
-        window.postMessage({ type: 'SCENEGIF_CARD_PUSH_REQ', reqId, payload }, '*');
+        window.postMessage({ type: 'SCENEGIF_CARD_PUSH_REQ', reqId, payload: sendPayload }, '*');
       }, true);
 
       const dlBtn = document.createElement('button');
@@ -769,7 +914,7 @@
         dlBtn.disabled = true;
         dlBtn.textContent = '⏳';
 
-        const sendPayload = { ...payload };
+        const sendPayload = { ...payload, socialMetrics: buildFreshSocialMetrics() };
         if (host.includes('xiaohongshu.com') && sendPayload.pageUrl) {
           const resolved = await fetchXhsNoteInTab(sendPayload.pageUrl);
           if (resolved) {
@@ -780,6 +925,9 @@
               sendPayload.mediaUrl = resolved.mediaUrl;
             }
             if (resolved.title) sendPayload.title = resolved.title;
+            if (resolved.socialMetrics) {
+              sendPayload.socialMetrics = mergeMetrics(resolved.socialMetrics, sendPayload.socialMetrics);
+            }
           }
         }
 

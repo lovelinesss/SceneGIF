@@ -67,6 +67,7 @@ jobs:
             --hidden-import "server" ^
             --hidden-import "backend" ^
             --hidden-import "backend.job_manager" ^
+            --hidden-import "backend.job_store" ^
             --hidden-import "backend.favorites_db" ^
             --hidden-import "backend.speech_recognition" ^
             --hidden-import "backend.subtitle_ocr" ^
@@ -157,6 +158,7 @@ jobs:
             --hidden-import "server" \
             --hidden-import "backend" \
             --hidden-import "backend.job_manager" \
+            --hidden-import "backend.job_store" \
             --hidden-import "backend.favorites_db" \
             --hidden-import "backend.speech_recognition" \
             --hidden-import "backend.subtitle_ocr" \

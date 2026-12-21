@@ -25,14 +25,15 @@ elif getattr(sys, "frozen", False):
 else:
     BASE_DIR = Path(__file__).parent.parent
 
+from . import job_store
+
 DATA_DIR = BASE_DIR / "data"
-JOBS_DIR = DATA_DIR / "jobs"
+JOBS_DIR = DATA_DIR / "jobs"  # Legacy directory kept as constant for compatibility only
 OUTPUTS_DIR = DATA_DIR / "outputs"
 DOWNLOADS_DIR = DATA_DIR / "downloads"
 LOGS_DIR = DATA_DIR / "logs"
-DELETED_JOBS_FILE = DATA_DIR / "deleted_jobs.json"
-JOBS_DIR.mkdir(parents=True, exist_ok=True)
 OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
+job_store.init_job_store()
 
 _idle_unload_timer: Optional[threading.Timer] = None
 _idle_unload_lock = threading.Lock()
@@ -141,50 +142,7 @@ def _schedule_idle_model_unload(delay_sec: Optional[float] = None):
         t.start()
         _idle_unload_timer = t
 
-def _load_deleted_keys() -> set:
-    """Load blacklist of deleted job IDs and folder names."""
-    if not DELETED_JOBS_FILE.exists():
-        return set()
-    try:
-        with open(DELETED_JOBS_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            if isinstance(data, list):
-                return set(data)
-    except Exception:
-        pass
-    return set()
-
-def _add_deleted_keys(keys: List[str]):
-    """Add job IDs and folder paths to persistent blacklist."""
-    existing = _load_deleted_keys()
-    for k in keys:
-        if k:
-            existing.add(str(k).strip())
-    try:
-        with open(DELETED_JOBS_FILE, "w", encoding="utf-8") as f:
-            json.dump(list(existing), f, ensure_ascii=False, indent=2)
-    except Exception as e:
-        logger.error(f"Failed to save deleted jobs: {e}")
-
-
-def _remove_deleted_keys(keys: List[str]):
-    """Remove folder paths/names from blacklist when a video with the same name is re-analyzed."""
-    existing = _load_deleted_keys()
-    changed = False
-    for k in keys:
-        s = str(k).strip()
-        if s in existing:
-            existing.discard(s)
-            changed = True
-    if changed:
-        try:
-            with open(DELETED_JOBS_FILE, "w", encoding="utf-8") as f:
-                json.dump(list(existing), f, ensure_ascii=False, indent=2)
-        except Exception as e:
-            logger.error(f"Failed to update deleted jobs: {e}")
-
-
-# In-memory job store: job_id -> job_dict
+# In-memory job store for active/cached jobs: job_id -> job_dict
 _jobs: Dict[str, Dict] = {}
 _lock = threading.Lock()
 
@@ -196,165 +154,41 @@ class JobStatus:
     FAILED = "failed"
 
 
-def save_job_to_disk(job_id: str):
-    """Save job data to disk in data/jobs/ and output_dir/scenes.json."""
+def save_job_to_disk(job_id: str, job_data: Optional[Dict] = None):
+    """Persist job metadata and scenes atomically into SQLite (`data/jobs.db`)."""
     with _lock:
-        job = _jobs.get(job_id)
-        if not job:
-            return
-        job_data = dict(job)
+        if job_data is not None:
+            payload = dict(job_data)
+            payload.setdefault("job_id", job_id)
+            _jobs[job_id] = payload
+        else:
+            job = _jobs.get(job_id)
+            if not job:
+                return
+            payload = dict(job)
 
-    # 1. Save to data/jobs/{job_id}.json
     try:
-        job_file = JOBS_DIR / f"{job_id}.json"
-        with open(job_file, "w", encoding="utf-8") as f:
-            json.dump(job_data, f, ensure_ascii=False, indent=2)
+        job_store.save_job(payload)
     except Exception as e:
-        logger.error(f"Failed to save job {job_id} to disk: {e}")
+        logger.error(f"Failed to save job {job_id} to SQLite: {e}")
 
-    # 2. Save scenes.json inside output_dir
-    output_dir = job_data.get("output_dir")
-    if output_dir:
-        out_p = Path(output_dir).resolve()
-        _remove_deleted_keys([job_id, str(output_dir), str(out_p), out_p.name])
-    if output_dir and os.path.exists(output_dir):
-        try:
-            scenes_file = Path(output_dir) / "scenes.json"
-            with open(scenes_file, "w", encoding="utf-8") as f:
-                json.dump({
-                    "job_id": job_id,
-                    "video_filename": job_data.get("video_filename", ""),
-                    "output_dir": output_dir,
-                    "scene_count": job_data.get("scene_count", len(job_data.get("scenes", []))),
-                    "scenes": job_data.get("scenes", []),
-                    "created_at": job_data.get("created_at", datetime.now().isoformat())
-                }, f, ensure_ascii=False, indent=2)
-        except Exception as e:
-            logger.error(f"Failed to save scenes.json in {output_dir}: {e}")
     global _history_cache
     _history_cache = None
 
 
-def scan_output_folder_to_job(folder_path: Path) -> Optional[Dict]:
-    """Reconstruct a job from an existing output folder if scenes.json is missing."""
-    scenes_json_path = folder_path / "scenes.json"
-    if scenes_json_path.exists():
-        try:
-            with open(scenes_json_path, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            pass
-
-    gifs_dir = folder_path / "gifs"
-    frames_dir = folder_path / "frames"
-    
-    gif_files = sorted(list(gifs_dir.glob("*.gif"))) if gifs_dir.exists() else sorted(list(folder_path.glob("*.gif")))
-    if not gif_files:
-        return None
-
-    video_name = folder_path.name.replace("_分镜GIF", "")
-    scenes = []
-    for idx, gif_p in enumerate(gif_files):
-        scene_idx = idx + 1
-        frame_p = ""
-        for ext in [".jpg", ".png", ".jpeg"]:
-            if frames_dir.exists():
-                candidate = frames_dir / f"{gif_p.stem}{ext}"
-                if candidate.exists():
-                    frame_p = str(candidate)
-                    break
-            if not frame_p:
-                candidate = folder_path / f"{gif_p.stem}{ext}"
-                if candidate.exists():
-                    frame_p = str(candidate)
-                    break
-
-        webp_p = ""
-        if gifs_dir.exists():
-            candidate_webp = gifs_dir / f"{gif_p.stem}.webp"
-            if candidate_webp.exists():
-                webp_p = str(candidate_webp)
-        if not webp_p:
-            candidate_webp = folder_path / f"{gif_p.stem}.webp"
-            if candidate_webp.exists():
-                webp_p = str(candidate_webp)
-
-        scenes.append({
-            "index": scene_idx,
-            "start": round(idx * 3.0, 1),
-            "end": round((idx + 1) * 3.0, 1),
-            "duration": 3.0,
-            "gif_path": str(gif_p),
-            "webp_path": webp_p or str(gif_p),
-            "frame_path": frame_p or str(gif_p),
-            "text": "",
-            "golden_quote": ""
-        })
-
-    job_id = f"hist_{abs(hash(str(folder_path)))}"
-    created_time = datetime.fromtimestamp(folder_path.stat().st_mtime).isoformat()
-    
-    job_data = {
-        "job_id": job_id,
-        "video_filename": video_name + ".mp4",
-        "output_dir": str(folder_path),
-        "scene_count": len(scenes),
-        "scenes": scenes,
-        "status": JobStatus.COMPLETED,
-        "progress": 100,
-        "progress_message": "完成",
-        "created_at": created_time
-    }
-    
-    try:
-        with open(scenes_json_path, "w", encoding="utf-8") as f:
-            json.dump(job_data, f, ensure_ascii=False, indent=2)
-    except Exception:
-        pass
-
-    return job_data
-
-
 def get_job(job_id: str) -> Optional[Dict]:
-    """Get job by ID, falling back to disk or output scan."""
+    """Get job by ID from active memory cache or SQLite (`data/jobs.db`)."""
+    if not job_id:
+        return None
     with _lock:
         if job_id in _jobs:
             return dict(_jobs[job_id])
-    
-    # Try data/jobs/{job_id}.json
-    job_file = JOBS_DIR / f"{job_id}.json"
-    if job_file.exists():
-        try:
-            with open(job_file, "r", encoding="utf-8") as f:
-                job_data = json.load(f)
-                with _lock:
-                    _jobs[job_id] = job_data
-                return dict(job_data)
-        except Exception as e:
-            logger.error(f"Failed to read {job_file}: {e}")
 
-    # Try scanning output directories
-    if OUTPUTS_DIR.exists():
-        for d in OUTPUTS_DIR.iterdir():
-            if d.is_dir():
-                sj = d / "scenes.json"
-                if sj.exists():
-                    try:
-                        with open(sj, "r", encoding="utf-8") as f:
-                            data = json.load(f)
-                            if data.get("job_id") == job_id:
-                                with _lock:
-                                    _jobs[job_id] = data
-                                return dict(data)
-                    except Exception:
-                        pass
-                elif f"hist_{abs(hash(str(d)))}" == job_id:
-                    data = scan_output_folder_to_job(d)
-                    if data:
-                        with _lock:
-                            _jobs[job_id] = data
-                        return dict(data)
-
+    job_data = job_store.get_job(job_id)
+    if job_data:
+        with _lock:
+            _jobs[job_id] = job_data
+        return dict(job_data)
     return None
 
 
@@ -382,167 +216,55 @@ def _build_job_search_text(scenes: List[Dict]) -> str:
 
 
 def list_completed_jobs() -> List[Dict]:
-    """Return all completed jobs summary sorted by created_at desc."""
+    """Return all completed jobs summary from SQLite (`data/jobs.db`) sorted by created_at desc."""
     global _history_cache
     if _history_cache is not None:
         return list(_history_cache)
-    deleted_keys = _load_deleted_keys()
-    jobs_map = {}
 
-    # 1. Memory jobs
-    with _lock:
-        for jid, job in _jobs.items():
-            if jid in deleted_keys:
-                continue
-            if job.get("status") == JobStatus.COMPLETED and job.get("scenes"):
-                out_dir = job.get("output_dir", "")
-                if out_dir in deleted_keys or Path(out_dir).name in deleted_keys:
-                    continue
-                jobs_map[jid] = {
-                    "job_id": jid,
-                    "video_filename": job.get("video_filename") or "视频",
-                    "scene_count": job.get("scene_count", len(job.get("scenes", []))),
-                    "output_dir": out_dir,
-                    "created_at": job.get("created_at", ""),
-                    "search_text": _build_job_search_text(job.get("scenes", [])),
-                }
-
-    # 2. Disk jobs in data/jobs/
-    if JOBS_DIR.exists():
-        for f in JOBS_DIR.glob("*.json"):
-            try:
-                jid = f.stem
-                if jid in deleted_keys:
-                    continue
-                with open(f, "r", encoding="utf-8") as fp:
-                    data = json.load(fp)
-                    actual_jid = data.get("job_id") or jid
-                    if actual_jid in deleted_keys:
-                        continue
-                    out_dir = data.get("output_dir", "")
-                    if out_dir in deleted_keys or Path(out_dir).name in deleted_keys:
-                        continue
-                    if data.get("status") == JobStatus.COMPLETED and data.get("scenes"):
-                        if actual_jid not in jobs_map:
-                            jobs_map[actual_jid] = {
-                                "job_id": actual_jid,
-                                "video_filename": data.get("video_filename") or "视频",
-                                "scene_count": data.get("scene_count", len(data.get("scenes", []))),
-                                "output_dir": out_dir,
-                                "created_at": data.get("created_at", ""),
-                                "search_text": _build_job_search_text(data.get("scenes", [])),
-                            }
-            except Exception:
-                pass
-
-    # 3. Output directories scan
-    if OUTPUTS_DIR.exists():
-        for d in OUTPUTS_DIR.iterdir():
-            if not d.is_dir():
-                continue
-            if str(d) in deleted_keys or d.name in deleted_keys:
-                continue
-            sj = d / "scenes.json"
-            if sj.exists():
-                try:
-                    with open(sj, "r", encoding="utf-8") as fp:
-                        data = json.load(fp)
-                        jid = data.get("job_id")
-                        if jid and jid in deleted_keys:
-                            continue
-                        if jid and jid not in jobs_map and data.get("scenes"):
-                            jobs_map[jid] = {
-                                "job_id": jid,
-                                "video_filename": data.get("video_filename") or d.name.replace("_分镜GIF", ""),
-                                "scene_count": data.get("scene_count", len(data.get("scenes", []))),
-                                "output_dir": str(d),
-                                "created_at": data.get("created_at", ""),
-                                "search_text": _build_job_search_text(data.get("scenes", [])),
-                            }
-                except Exception:
-                    pass
-            else:
-                data = scan_output_folder_to_job(d)
-                if data:
-                    jid = data.get("job_id")
-                    if jid and jid not in deleted_keys and jid not in jobs_map:
-                        jobs_map[jid] = {
-                            "job_id": jid,
-                            "video_filename": data.get("video_filename", ""),
-                            "scene_count": data.get("scene_count", 0),
-                            "output_dir": str(d),
-                            "created_at": data.get("created_at", ""),
-                            "search_text": _build_job_search_text(data.get("scenes", [])),
-                        }
-
-    # Sort by created_at desc and deduplicate by output_dir (keep newest run when same video is re-analyzed)
-    sorted_jobs = sorted(jobs_map.values(), key=lambda x: x.get("created_at", ""), reverse=True)
-    deduped_jobs = []
-    seen_dirs = set()
-    for j in sorted_jobs:
-        od = j.get("output_dir", "")
-        if od:
-            if not os.path.exists(od):
-                continue
-            norm_od = str(Path(od).resolve())
-            if norm_od in seen_dirs:
-                continue
-            seen_dirs.add(norm_od)
-        deduped_jobs.append(j)
-    _history_cache = deduped_jobs
-    return list(deduped_jobs)
+    rows = job_store.list_completed_jobs()
+    _history_cache = rows
+    return list(rows)
 
 
 def delete_job(job_id: str, delete_files: bool = True) -> bool:
-    """Delete a job record from memory, disk, and output directory."""
+    """Delete a job record from memory, SQLite (`data/jobs.db`), and output directory."""
     global _history_cache
     _history_cache = None
     job_data = get_job(job_id)
     out_dir = job_data.get("output_dir") if job_data else None
+    norm_out = str(Path(out_dir).resolve()) if out_dir else ""
 
-    deleted_keys = [str(job_id)]
-
-    # 1. Remove from in-memory cache
+    # 1. Remove job (and any sibling cached entry sharing the same output_dir) from memory
     with _lock:
-        if job_id in _jobs:
-            del _jobs[job_id]
+        _jobs.pop(job_id, None)
+        if norm_out:
+            stale_ids = [
+                jid for jid, j in _jobs.items()
+                if j.get("output_dir") and str(Path(j["output_dir"]).resolve()) == norm_out
+            ]
+            for jid in stale_ids:
+                _jobs.pop(jid, None)
 
-    # 2. Delete job JSON in data/jobs/
-    job_file = JOBS_DIR / f"{job_id}.json"
-    if job_file.exists():
+    # 2. Remove from SQLite (cascades scenes + cleans sibling rows for the same output_dir)
+    job_store.delete_job_record(job_id, output_dir=out_dir)
+
+    # 3. Clean up any legacy JSON file if it still exists on disk
+    legacy_file = JOBS_DIR / f"{job_id}.json"
+    if legacy_file.exists():
         try:
-            job_file.unlink()
-        except Exception as e:
-            logger.error(f"Failed to delete job file {job_file}: {e}")
+            legacy_file.unlink()
+        except Exception:
+            pass
 
-    # 3. Output directory & files
+    # 4. Output directory & media files
     if out_dir:
         out_p = Path(out_dir).resolve()
-        deleted_keys.append(out_p.name)
-        deleted_keys.append(str(out_p))
-        if out_p.exists() and out_p.is_dir():
-            if delete_files:
-                try:
-                    shutil.rmtree(out_p)
-                except Exception as e:
-                    logger.error(f"Failed to rmtree {out_p}: {e}")
-                    # Fallback: at least remove scenes.json
-                    sj = out_p / "scenes.json"
-                    if sj.exists():
-                        try:
-                            sj.unlink()
-                        except Exception:
-                            pass
-            else:
-                sj = out_p / "scenes.json"
-                if sj.exists():
-                    try:
-                        sj.unlink()
-                    except Exception:
-                        pass
+        if out_p.exists() and out_p.is_dir() and delete_files:
+            try:
+                shutil.rmtree(out_p)
+            except Exception as e:
+                logger.error(f"Failed to rmtree {out_p}: {e}")
 
-    # 4. Record to persistent deleted blacklist
-    _add_deleted_keys(deleted_keys)
     return True
 
 
@@ -555,11 +277,26 @@ def create_job(video_id: str, video_path: str, params: Dict) -> str:
     if not video_filename:
         video_filename = Path(video_path).name
 
+    embedded_metrics = {}
+    try:
+        from backend.video_meta import read_video_social_metrics, format_recorded_at_ts
+        embedded_metrics = read_video_social_metrics(video_path)
+        if embedded_metrics and not embedded_metrics.get("recorded_at"):
+            try:
+                vp = Path(video_path)
+                if vp.is_file():
+                    embedded_metrics["recorded_at"] = format_recorded_at_ts(vp.stat().st_mtime)
+            except Exception:
+                pass
+    except Exception:
+        embedded_metrics = {}
+
     with _lock:
         _jobs[job_id] = {
             "job_id": job_id,
             "video_id": video_id,
             "video_path": video_path,
+            "video_fingerprint": job_store.compute_file_fingerprint(video_path),
             "video_filename": video_filename,
             "params": params,
             "status": JobStatus.PENDING,
@@ -572,6 +309,7 @@ def create_job(video_id: str, video_path: str, params: Dict) -> str:
             "zip_url": None,
             "created_at": datetime.now().isoformat(),
             "error": None,
+            "social_metrics": embedded_metrics if embedded_metrics else {},
         }
     return job_id
 
@@ -1445,9 +1183,10 @@ def run_job(job_id: str):
                 if os.path.exists(webp_path):
                     shutil.move(webp_path, new_webp_path)
             
-            # Inject video name for merging
-            for s in scene_results:
+            # Inject video name & per-video scene index for multi-sheet merging
+            for local_si, s in enumerate(scene_results, start=1):
                 s["_video_name"] = safe_name
+                s["_video_scene_index"] = s.get("index") or local_si
                 
             all_scenes_master.extend(scene_results)
 
@@ -1474,16 +1213,20 @@ def run_job(job_id: str):
                 v_job_id = job_id if len(videos) == 1 else str(uuid.uuid4())
                 video_jobs_map[v.get("video_id", f"v_{v_idx}")] = v_job_id
 
+                final_v_path = saved_video_copy or video_path
                 v_job_payload = {
                     "job_id": v_job_id,
                     "parent_job_id": job_id,
                     "video_id": v.get("video_id"),
                     "video_filename": video_filename,
+                    "video_path": final_v_path,
+                    "video_fingerprint": job_store.compute_file_fingerprint(final_v_path),
                     "output_dir": output_dir,
                     "scenes": scene_results,
                     "scene_count": len(scene_results),
                     "audio_type": audio_type,
                     "audio_info": audio_cls_info,
+                    "social_metrics": v.get("social_metrics") or {},
                     "status": JobStatus.COMPLETED,
                     "progress": 100,
                     "progress_message": "完成",
@@ -1509,11 +1252,10 @@ def run_job(job_id: str):
             )
             save_job_to_disk(job_id)
 
-        # If Merging, generate one master Excel report at the end
+        # If Merging, generate one master multi-sheet Excel report at the end (1 video = 1 worksheet)
         if merge_reports and all_scenes_master:
-            set_progress(96, "📊 正在把全部视频装订成一份总分镜表格...", stage_text="📊 正在把全部视频装订成一份总分镜表格...")
+            set_progress(96, "📊 正在装订多工作表总分镜表格（每视频独立子表）...", stage_text="📊 正在装订多工作表总分镜表格（每视频独立子表）...")
             from backend.excel_report import generate_excel_report
-            # generate_excel_report needs to handle the "_video_name" key to add a title row
             generate_excel_report("全部视频合并报告", all_scenes_master, batch_output_dir, is_merged=True)
             
             update_payload = {

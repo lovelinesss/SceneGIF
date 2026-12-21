@@ -317,7 +317,7 @@ def add_favorite(
         from .visual_tagger import predict_tags_for_scene, get_tag_dictionary
         visual_tag_names = {t["tag"] for t in get_tag_dictionary() if t.get("category") == "visual"}
         existing_tag_list = [t.strip() for t in tags.split(",") if t.strip()]
-        has_visual_tag = any(t in visual_tag_names for t in existing_tag_list)
+        has_visual_tag = any(t in visual_tag_names or t.endswith("使用动作") for t in existing_tag_list)
 
         if not tags or (fav_type == "visual" and not has_visual_tag) or (fav_type in ("all", "combo") and not has_visual_tag and (perm_frame or perm_gif)):
             ai_tags = predict_tags_for_scene(

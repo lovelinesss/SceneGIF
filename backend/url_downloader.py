@@ -998,6 +998,7 @@ def download_video_from_url(raw_input: str, uploads_dir: Path, task_id: Optional
             "file_size": size,
             "save_path": str(dest_path),
         }, uploads_dir)
+        res = _embed_result_metrics(res, page_url=norm_url)
         set_download_progress(task_id, 100, "下载完成！", size, size)
         return res
 
@@ -1042,6 +1043,7 @@ def download_video_from_url(raw_input: str, uploads_dir: Path, task_id: Optional
             "file_size": size,
             "save_path": str(dest_path),
         }, uploads_dir)
+        res = _embed_result_metrics(res, page_url=url)
         set_download_progress(task_id, 100, "下载完成！", size, size)
         return res
 
@@ -1099,7 +1101,272 @@ def _looks_like_html_file(path: Path) -> bool:
         return False
 
 
+def _fetch_douyin_metrics_fallback(page_url: str) -> Dict[str, Any]:
+    """
+    Lightweight ~0.5s backend safety net for Douyin videos when browser metrics were empty
+    (e.g. direct URL paste inside SceneGIF or an unrefreshed tab):
+    Fetches mobile share SSR https://www.iesdouyin.com/share/video/{aweme_id}/ and extracts
+    digg_count / comment_count / collect_count / share_count / author.nickname from _ROUTER_DATA.
+    """
+    raw_url = str(page_url or "").strip()
+    if not raw_url or ("douyin.com" not in raw_url.lower() and "iesdouyin.com" not in raw_url.lower()):
+        return {}
+    m = re.search(r"/(?:video|note)/(\d{15,22})", raw_url) or re.search(r"[?&]modal_id=(\d{15,22})", raw_url)
+    if not m and "v.douyin.com" in raw_url.lower():
+        resolved = _resolve_redirect_url(raw_url)
+        m = re.search(r"/(?:video|note)/(\d{15,22})", resolved) or re.search(r"[?&]modal_id=(\d{15,22})", resolved)
+    if not m:
+        return {}
+    aweme_id = m.group(1)
+    share_url = f"https://www.iesdouyin.com/share/video/{aweme_id}/"
+    try:
+        req = urllib.request.Request(
+            share_url,
+            headers={
+                "User-Agent": _MOBILE_UA,
+                "Accept-Language": "zh-CN,zh;q=0.9",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=4.5, context=_SSL_CTX) as resp:
+            html_text = resp.read().decode("utf-8", errors="ignore")
+        if not html_text or "digg_count" not in html_text:
+            return {}
+        rm = re.search(r"window\._ROUTER_DATA\s*=\s*(\{.*?\})\s*</script>", html_text, re.S)
+        if rm:
+            data = json.loads(rm.group(1))
+            def _find_aweme(o, depth=0):
+                if depth > 8 or not isinstance(o, (dict, list)):
+                    return None
+                if isinstance(o, dict):
+                    st = o.get("statistics")
+                    if isinstance(st, dict) and ("digg_count" in st or "comment_count" in st):
+                        return o
+                    for v in o.values():
+                        hit = _find_aweme(v, depth + 1)
+                        if hit:
+                            return hit
+                else:
+                    for v in o[:10]:
+                        hit = _find_aweme(v, depth + 1)
+                        if hit:
+                            return hit
+                return None
+
+            aw = _find_aweme(data)
+            if isinstance(aw, dict):
+                st = aw.get("statistics") or {}
+                au = aw.get("author") or {}
+                out: Dict[str, Any] = {
+                    "platform": "douyin",
+                    "source_url": f"https://www.douyin.com/video/{aweme_id}",
+                }
+                if st.get("digg_count"):
+                    out["likes"] = st["digg_count"]
+                if st.get("comment_count"):
+                    out["comments"] = st["comment_count"]
+                if st.get("collect_count"):
+                    out["collects"] = st["collect_count"]
+                if st.get("share_count"):
+                    out["shares"] = st["share_count"]
+                nick = str(au.get("nickname") or "").strip()
+                if nick:
+                    out["author"] = nick[:48]
+                out["recorded_at"] = time.strftime("%Y-%m-%d %H:%M")
+                return out
+    except Exception as e:
+        logger.debug(f"Douyin metrics fallback skipped for {aweme_id}: {e}")
+    return {}
+
+
+def _fetch_xhs_metrics_fallback(page_url: str) -> Dict[str, Any]:
+    """Fetch live Xiaohongshu note engagement metrics via Mobile SSR __INITIAL_STATE__."""
+    raw_url = str(page_url or "").strip()
+    if not raw_url or not any(k in raw_url.lower() for k in ("xiaohongshu.com", "xhslink.com", "xhslink.cn")):
+        return {}
+    try:
+        url = _normalize_xhs_url(raw_url)
+        note_id_m = re.search(r"/(?:explore|item)/([0-9a-f]{16,})", url, re.I)
+        target_note_id = note_id_m.group(1) if note_id_m else ""
+        page = _fetch_xhs_html_with_ua(url, _MOBILE_UA)
+        if not page:
+            return {}
+        state = _parse_xhs_initial_state_json(page)
+        if not isinstance(state, dict):
+            return {}
+        note = _extract_xhs_note_obj(state, target_note_id=target_note_id)
+        if not isinstance(note, dict):
+            return {}
+        ii = note.get("interactInfo") or note.get("interact_info") or {}
+        if not isinstance(ii, dict):
+            return {}
+        out: Dict[str, Any] = {
+            "platform": "xhs",
+            "source_url": url,
+            "recorded_at": time.strftime("%Y-%m-%d %H:%M"),
+        }
+        likes = ii.get("likedCount") if "likedCount" in ii else ii.get("liked_count")
+        comments = ii.get("commentCount") if "commentCount" in ii else ii.get("comment_count")
+        collects = ii.get("collectedCount") if "collectedCount" in ii else ii.get("collected_count")
+        shares = ii.get("shareCount") if "shareCount" in ii else ii.get("share_count")
+        if likes:
+            out["likes"] = likes
+        if comments:
+            out["comments"] = comments
+        if collects:
+            out["collects"] = collects
+        if shares:
+            out["shares"] = shares
+        user = note.get("user") or {}
+        if isinstance(user, dict):
+            nick = str(user.get("nickname") or user.get("nickName") or "").strip()
+            if nick:
+                out["author"] = nick[:48]
+        return out if any(out.get(k) for k in ("likes", "comments", "collects", "shares")) else {}
+    except Exception as e:
+        logger.debug(f"XHS metrics fallback skipped: {e}")
+    return {}
+
+
+def _fetch_bilibili_metrics_fallback(page_url: str) -> Dict[str, Any]:
+    """Fetch live Bilibili video engagement metrics from official public view API."""
+    raw_url = str(page_url or "").strip()
+    if not raw_url or ("bilibili.com" not in raw_url.lower() and "b23.tv" not in raw_url.lower()):
+        return {}
+    try:
+        target = _resolve_redirect_url(raw_url) if "b23.tv" in raw_url.lower() else raw_url
+        m = re.search(r"\b(BV[0-9A-Za-z]{8,14})\b", target)
+        if not m:
+            return {}
+        bvid = m.group(1)
+        api_url = f"https://api.bilibili.com/x/web-interface/view?bvid={bvid}"
+        req = urllib.request.Request(api_url, headers={"User-Agent": _DESKTOP_UA, "Referer": "https://www.bilibili.com/"})
+        with urllib.request.urlopen(req, timeout=5, context=_SSL_CTX) as resp:
+            payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
+        data = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(data, dict):
+            return {}
+        st = data.get("stat") or {}
+        owner = data.get("owner") or {}
+        out: Dict[str, Any] = {
+            "platform": "bilibili",
+            "source_url": f"https://www.bilibili.com/video/{bvid}",
+            "recorded_at": time.strftime("%Y-%m-%d %H:%M"),
+        }
+        if st.get("like"):
+            out["likes"] = st["like"]
+        if st.get("reply"):
+            out["comments"] = st["reply"]
+        if st.get("favorite"):
+            out["collects"] = st["favorite"]
+        if st.get("share"):
+            out["shares"] = st["share"]
+        nick = str(owner.get("name") or "").strip()
+        if nick:
+            out["author"] = nick[:48]
+        return out if any(out.get(k) for k in ("likes", "comments", "collects", "shares")) else {}
+    except Exception as e:
+        logger.debug(f"Bilibili metrics fallback skipped: {e}")
+    return {}
+
+
+def fetch_live_social_metrics(page_url: str) -> Dict[str, Any]:
+    """
+    Fetch live engagement metrics (likes / comments / collects / shares / author / recorded_at)
+    for supported platforms (Douyin, Xiaohongshu, Bilibili). Returns normalized dict or {}.
+    """
+    raw = str(page_url or "").strip()
+    if not raw:
+        return {}
+    low = raw.lower()
+    fetched: Dict[str, Any] = {}
+    if "douyin.com" in low or "iesdouyin.com" in low:
+        fetched = _fetch_douyin_metrics_fallback(raw)
+    elif any(k in low for k in ("xiaohongshu.com", "xhslink.com", "xhslink.cn")):
+        fetched = _fetch_xhs_metrics_fallback(raw)
+    elif "bilibili.com" in low or "b23.tv" in low:
+        fetched = _fetch_bilibili_metrics_fallback(raw)
+    if not fetched:
+        return {}
+    from backend.video_meta import normalize_social_metrics
+    return normalize_social_metrics(fetched, fallback_url=raw)
+
+
+def _embed_result_metrics(res: Dict[str, Any], social_metrics: Optional[Dict[str, Any]] = None, page_url: str = "") -> Dict[str, Any]:
+    """Losslessly embed social metrics into downloaded MP4(s) or image folder sidecar."""
+    if not isinstance(res, dict):
+        return res
+    try:
+        from backend.video_meta import embed_video_social_metrics, normalize_social_metrics, has_meaningful_metrics, now_recorded_at
+        merged_in = dict(res.get("social_metrics") or {})
+        if isinstance(social_metrics, dict):
+            for k, v in social_metrics.items():
+                if v is not None and str(v).strip():
+                    merged_in[k] = v
+
+        # Safety net: if engagement counts are still all empty, try fast ~0.5s platform lookup
+        has_any_count = any(
+            str(merged_in.get(k) or "").strip() not in ("", "0")
+            for k in ("likes", "comments", "collects", "shares")
+        )
+        effective_url = str(merged_in.get("source_url") or page_url or "").strip()
+        if not has_any_count and effective_url:
+            fb_metrics = fetch_live_social_metrics(effective_url)
+            for k, v in fb_metrics.items():
+                if v is not None and str(v).strip() and not str(merged_in.get(k) or "").strip():
+                    merged_in[k] = v
+
+        if not str(merged_in.get("recorded_at") or "").strip():
+            merged_in["recorded_at"] = now_recorded_at()
+
+        norm = normalize_social_metrics(merged_in, fallback_url=effective_url)
+        if not has_meaningful_metrics(norm):
+            return res
+        seen_paths = set()
+        for key in ("saved_path", "save_path", "playable_path"):
+            p = res.get(key)
+            if not p:
+                continue
+            rp = str(Path(p).resolve()) if Path(p).exists() else str(p)
+            if rp in seen_paths:
+                continue
+            seen_paths.add(rp)
+            embed_video_social_metrics(p, norm, fallback_url=effective_url)
+        for key in ("saved_path", "save_path"):
+            p = res.get(key)
+            if p and Path(p).is_file():
+                res["file_size"] = Path(p).stat().st_size
+                break
+        res["social_metrics"] = norm
+    except Exception as e:
+        logger.warning(f"Embedding metrics into download result skipped: {e}")
+    return res
+
+
 def download_from_browser_push(
+    page_url: str,
+    uploads_dir: Path,
+    media_url: str = "",
+    title: str = "",
+    referer: str = "",
+    task_id: Optional[str] = None,
+    social_metrics: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Download a video pushed by the SceneGIF browser extension and losslessly embed
+    social engagement metrics (likes/comments/collects/shares/author/platform) into the MP4.
+    """
+    res = _download_from_browser_push_core(
+        page_url=page_url,
+        uploads_dir=uploads_dir,
+        media_url=media_url,
+        title=title,
+        referer=referer,
+        task_id=task_id,
+    )
+    return _embed_result_metrics(res, social_metrics=social_metrics, page_url=page_url)
+
+
+def _download_from_browser_push_core(
     page_url: str,
     uploads_dir: Path,
     media_url: str = "",
@@ -1468,6 +1735,33 @@ def _download_image_batch(
 
 
 def download_only_from_browser(
+    page_url: str,
+    media_url: str = "",
+    image_urls: Optional[list] = None,
+    title: str = "",
+    referer: str = "",
+    task_id: Optional[str] = None,
+    fallback_downloads_dir: Optional[Path] = None,
+    social_metrics: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Download-only mode triggered from browser extension (does NOT enter SceneGIF splitting queue).
+    Saves watermark-free original video (.mp4) or full HD watermark-free image set (.jpg/.png)
+    directly to ~/Downloads/SceneGIF下载/ and embeds social metrics right inside the MP4 / folder.
+    """
+    res = _download_only_from_browser_core(
+        page_url=page_url,
+        media_url=media_url,
+        image_urls=image_urls,
+        title=title,
+        referer=referer,
+        task_id=task_id,
+        fallback_downloads_dir=fallback_downloads_dir,
+    )
+    return _embed_result_metrics(res, social_metrics=social_metrics, page_url=page_url)
+
+
+def _download_only_from_browser_core(
     page_url: str,
     media_url: str = "",
     image_urls: Optional[list] = None,

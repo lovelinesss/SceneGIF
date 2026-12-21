@@ -20,7 +20,7 @@ binaries = []
 hiddenimports = [
     'pywebview', 'jinja2', 'xlsxwriter', 'numpy', 'cv2', 'shapely', 'pyclipper',
     'server', 'backend',
-    'backend.job_manager', 'backend.favorites_db', 'backend.speech_recognition',
+    'backend.job_manager', 'backend.job_store', 'backend.favorites_db', 'backend.speech_recognition',
     'backend.subtitle_ocr', 'backend.local_qwen35', 'backend.text_referee',
     'backend.scene_detector', 'backend.gif_exporter', 'backend.excel_report',
     'backend.html_report', 'backend.html_grid', 'backend.video_info',
