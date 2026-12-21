@@ -64,6 +64,7 @@ jobs:
             --hidden-import "shapely" ^
             --hidden-import "pyclipper" ^
             --hidden-import "yaml" ^
+            --hidden-import "sqlite3" ^
             --hidden-import "server" ^
             --hidden-import "backend" ^
             --hidden-import "backend.job_manager" ^
@@ -79,7 +80,10 @@ jobs:
             --hidden-import "backend.html_report" ^
             --hidden-import "backend.html_grid" ^
             --hidden-import "backend.video_info" ^
+            --hidden-import "backend.video_meta" ^
             --hidden-import "backend.visual_tagger" ^
+            --hidden-import "backend.vlm_analyzer" ^
+            --hidden-import "backend.script_rewriter" ^
             --hidden-import "backend.model_manager" ^
             --hidden-import "backend.audio_classifier" ^
             --hidden-import "backend.url_downloader" ^
@@ -99,6 +103,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "dist/SceneGIF/models" | Out-Null
+          Copy-Item -Recurse -Force "browser_extension" "dist/SceneGIF/browser_extension"
           Compress-Archive -Path "dist/SceneGIF/*" -DestinationPath "dist/SceneGIF-Windows-x64-Lite.zip" -Force
           Get-Item "dist/SceneGIF-Windows-x64-Lite.zip" | Select-Object Name, @{N='SizeMB';E={[math]::Round($_.Length/1MB,1)}}
 
@@ -155,6 +160,7 @@ jobs:
             --hidden-import "shapely" \
             --hidden-import "pyclipper" \
             --hidden-import "yaml" \
+            --hidden-import "sqlite3" \
             --hidden-import "server" \
             --hidden-import "backend" \
             --hidden-import "backend.job_manager" \
@@ -170,7 +176,10 @@ jobs:
             --hidden-import "backend.html_report" \
             --hidden-import "backend.html_grid" \
             --hidden-import "backend.video_info" \
+            --hidden-import "backend.video_meta" \
             --hidden-import "backend.visual_tagger" \
+            --hidden-import "backend.vlm_analyzer" \
+            --hidden-import "backend.script_rewriter" \
             --hidden-import "backend.model_manager" \
             --hidden-import "backend.audio_classifier" \
             --hidden-import "backend.url_downloader" \
@@ -203,6 +212,9 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
       - name: Download all built ZIPs
         uses: actions/download-artifact@v4
         with:
@@ -212,23 +224,50 @@ jobs:
       - name: List Release Assets
         run: ls -lh release_assets
 
+      - name: Generate Release Notes from version.json
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          ver = json.loads(Path("version.json").read_text(encoding="utf-8"))
+          ext = json.loads(Path("browser_extension/manifest.json").read_text(encoding="utf-8"))
+          v_str = ver.get("version", "")
+          build_num = ver.get("build", "")
+          released_at = ver.get("released_at", "")
+          notes = str(ver.get("notes", "") or "常规体验优化与问题修复").strip()
+          ext_ver = ext.get("version", "")
+
+          bullet_lines = [
+              f"- {seg.strip()}"
+              for seg in notes.replace("；", ";").split(";")
+              if seg.strip()
+          ] or [f"- {notes}"]
+
+          lines = [
+              f"## SceneGIF v{v_str} 轻量无模型版（Windows + macOS）",
+              "",
+              f"> 构建号：`{build_num}` ｜ 发布时间：`{released_at}` ｜ 内置浏览器插件：`v{ext_ver}`",
+              "",
+              "### 本次核心更新",
+              *bullet_lines,
+              "",
+              "### 安装与使用说明",
+              "- **Windows**：下载 `SceneGIF-Windows-x64-Lite.zip` 解压后运行 `SceneGIF.exe`（同级目录附带 `browser_extension/` 浏览器插件文件夹）",
+              "- **macOS (Apple Silicon)**：下载 `SceneGIF-macOS-arm64-Lite.zip` 解压后将 `SceneGIF.app` 拖入「应用程序」（若提示安全拦截，右键打开或在终端执行 `xattr -cr /Applications/SceneGIF.app`）",
+              "- **模型下载**：首次打开后，点击左下角版本号 →「AI 模型管理」，即可按需从国内高速源一键下载本地语音与视觉打标模型。",
+              "- **已有旧版用户**：软件内直接点击「检查更新」即可秒级热更新，无需重装。",
+              "",
+          ]
+          body = "\n".join(lines)
+          Path("release_body.md").write_text(body, encoding="utf-8")
+          print(body)
+          PY
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: "SceneGIF ${{ github.ref_name }} (Windows + macOS 轻量无模型版)"
-          body: |
-            ## SceneGIF ${{ github.ref_name }} 轻量无模型版（Windows + macOS）
-
-            ### 本次核心更新
-            - **本地模型升级为 Qwen3.5-0.8B 原生多模态**：单模型平替原 Qwen3-0.6B + Chinese-CLIP，支持字幕纠错裁判与纯本地双维度打标
-            - **14 要素带货脚本标签体系**：严格按 01~14 要素（需求/人群/类型/特征/痛点/场景/品类PK/USP/权威背书/同框/超级效果/符号动作/实验/情绪）纯本地打标
-            - **内置国内源 AI 模型管理中心**：点击左下角版本号 →「AI 模型管理」，通过 `ModelScope / hf-mirror / gh-proxy` 国内高速源一键下载、升级或清理旧模型（支持断点续传）
-            - **浏览器插件 v1.0.16**：新增网页右上角实时推送进度条、修复抖音/小红书无限下滑按钮消失与上下文重载报错
-            - **无水印下载提速与断点续传**：优化抖音下载卡顿与 1MB 截断问题
-
-            ### 使用说明
-            - **Windows**：下载 `SceneGIF-Windows-x64-Lite.zip` 解压后运行 `SceneGIF.exe`
-            - **macOS (Apple Silicon)**：下载 `SceneGIF-macOS-arm64-Lite.zip` 解压后拖入「应用程序」（若提示安全拦截，右键打开或在终端执行 `xattr -cr /Applications/SceneGIF.app`）
-            - 首次打开后，点击左下角版本号 →「AI 模型管理」即可按需从国内源一键下载本地模型。
+          body_path: release_body.md
           files: |
             release_assets/*.zip
