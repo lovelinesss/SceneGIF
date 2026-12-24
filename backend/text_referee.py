@@ -54,6 +54,17 @@ except Exception:
     _is_qwen35_available = None  # type: ignore
     _unload_qwen35_model = None  # type: ignore
 
+try:
+    from .local_qwen35_gpu import (
+        get_qwen35_gpu_engine as _get_qwen35_gpu_engine,
+        is_qwen35_gpu_available as _is_qwen35_gpu_available,
+        shutdown_qwen35_gpu_engine as _shutdown_qwen35_gpu_engine,
+    )
+except Exception:
+    _get_qwen35_gpu_engine = None  # type: ignore
+    _is_qwen35_gpu_available = None  # type: ignore
+    _shutdown_qwen35_gpu_engine = None  # type: ignore
+
 logger = logging.getLogger(__name__)
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
@@ -350,7 +361,7 @@ _ENGINE_FAILED = False
 
 
 def _get_engine():
-    """Lazily initialize the local LLM referee (prefers Qwen3.5-0.8B ONNX, falls back to legacy Qwen3-0.6B)."""
+    """Lazily initialize local LLM referee (prefers Qwen3.5-0.8B GPU -> ONNX CPU -> legacy Qwen3-0.6B)."""
     global _ENGINE, _ENGINE_FAILED
     if _ENGINE is not None:
         return _ENGINE
@@ -361,14 +372,21 @@ def _get_engine():
             return _ENGINE
         if _ENGINE_FAILED:
             return None
-        # 1. Prefer unified Qwen3.5-0.8B native multimodal ONNX
+        # 1. Prefer unified Qwen3.5-0.8B GPU (Metal / Vulkan) so users can safely delete ONNX CPU model
+        if _get_qwen35_gpu_engine is not None and _is_qwen35_gpu_available and _is_qwen35_gpu_available():
+            q35_gpu = _get_qwen35_gpu_engine()
+            if q35_gpu is not None:
+                _ENGINE = _Qwen35RefereeAdapter(q35_gpu)
+                logger.info(f"Using shared local Qwen3.5-0.8B GPU ({q35_gpu.backend_label}) for text referee.")
+                return _ENGINE
+        # 2. Fallback: unified Qwen3.5-0.8B ONNX CPU
         if _get_qwen35_engine is not None and _is_qwen35_available and _is_qwen35_available():
             q35 = _get_qwen35_engine()
             if q35 is not None:
                 _ENGINE = _Qwen35RefereeAdapter(q35)
                 logger.info("Using shared local Qwen3.5-0.8B ONNX engine for text referee.")
                 return _ENGINE
-        # 2. Legacy fallback: Qwen3-0.6B INT4 via onnxruntime-genai
+        # 3. Legacy fallback: Qwen3-0.6B INT4 via onnxruntime-genai
         model_dir = _find_referee_model_dir()
         if model_dir is None or og is None or np is None:
             _ENGINE_FAILED = True
@@ -384,6 +402,8 @@ def _get_engine():
 
 
 def is_referee_available() -> bool:
+    if _is_qwen35_gpu_available is not None and _is_qwen35_gpu_available():
+        return True
     if _is_qwen35_available is not None and _is_qwen35_available():
         return True
     return _find_referee_model_dir() is not None and og is not None and np is not None

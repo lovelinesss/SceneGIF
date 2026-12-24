@@ -8035,7 +8035,7 @@ function _buildModelRenderSignature(data) {
   const leg = data.legacy || { items: [], total_mb: 0 };
   const parts = (data.models || []).map(m => {
     const dl = m.download || {};
-    return `${m.id}|${m.installed ? 1 : 0}|${m.disk_mb || 0}|${dl.status || ''}|${Math.round(Number(dl.percent || 0) * 10)}|${dl.speed_mbps || 0}|${dl.downloaded_mb || 0}|${dl.current_file || ''}|${dl.error || ''}`;
+    return `${m.id}|${m.installed ? 1 : 0}|${m.group_satisfied ? 1 : 0}|${m.disk_mb || 0}|${dl.status || ''}|${Math.round(Number(dl.percent || 0) * 10)}|${dl.speed_mbps || 0}|${dl.downloaded_mb || 0}|${dl.current_file || ''}|${dl.error || ''}`;
   });
   return `${data.total_disk_mb || 0}#${data.missing_recommended || 0}#${(leg.items || []).length}#${leg.total_mb || 0}#${parts.join(';')}`;
 }
@@ -8058,7 +8058,7 @@ function _renderModelManagerModal(data, force = false) {
   const installedCnt = models.filter(m => m.installed).length;
   const missingRec = Number(data.missing_recommended || 0);
   if (diskEl) {
-    diskEl.innerHTML = `已安装 <b>${installedCnt}/${models.length}</b> 个模型 · 占用 <b>${_formatDiskSizeMb(data.total_disk_mb)}</b>`;
+    diskEl.innerHTML = `已安装 <b>${installedCnt}</b> 个本地模型 · 占用 <b>${_formatDiskSizeMb(data.total_disk_mb)}</b>`;
   }
   if (dlAllBtn) {
     dlAllBtn.style.display = missingRec > 0 ? 'inline-flex' : 'none';
@@ -8079,6 +8079,7 @@ function _renderModelManagerModal(data, force = false) {
     const isErr = dl.status === 'error';
     const pct = Math.max(0, Math.min(100, Number(dl.percent || 0)));
 
+    const isOptionalAlt = !m.installed && Boolean(m.group_satisfied);
     const dotClass = m.installed ? 'is-fast' : (isBusy ? 'is-mid' : (isErr ? 'is-err' : ''));
     const statusText = m.installed
       ? `已安装 · ${_formatDiskSizeMb(m.disk_mb || m.size_mb)}`
@@ -8086,13 +8087,15 @@ function _renderModelManagerModal(data, force = false) {
         ? (dl.status === 'extracting' ? '解压校验中...' : `下载中 ${pct.toFixed(1)}% · ${dl.speed_mbps || 0} MB/s`)
         : isErr
           ? '下载中断（支持断点续传）'
-          : `未安装 · 约 ${_formatDiskSizeMb(m.size_mb)}`;
+          : isOptionalAlt
+            ? `无需安装（已装同系列替代版 · 约 ${_formatDiskSizeMb(m.size_mb)}）`
+            : `未安装 · 约 ${_formatDiskSizeMb(m.size_mb)}`;
 
     const actionHtml = isBusy
       ? `<button type="button" class="model-card-btn" onclick="handleCancelModelDownload('${m.id}')">取消</button>`
       : m.installed
         ? `<button type="button" class="model-card-btn" onclick="handleDeleteModel('${m.id}', '${escapeJsString(m.name)}')" title="删除此模型释放磁盘空间">删除</button>`
-        : `<button type="button" class="model-card-btn is-primary" onclick="handleDownloadModel('${m.id}')">${isErr ? '继续下载' : '下载'}</button>`;
+        : `<button type="button" class="model-card-btn${isOptionalAlt ? '' : ' is-primary'}" onclick="handleDownloadModel('${m.id}')">${isErr ? '继续下载' : '下载'}</button>`;
 
     const progressHtml = isBusy ? `
       <div class="update-progress-wrap">

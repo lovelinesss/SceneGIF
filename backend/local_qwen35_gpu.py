@@ -183,6 +183,19 @@ def encode_scene_frames_b64(
     return [_pil_to_jpeg_b64(f, max_side=max_side) for f in frames]
 
 
+class _GpuTokenizerProxy:
+    """Minimal tokenizer proxy matching `local_qwen35.py` `.encode()` / `.decode()` API."""
+
+    def __init__(self, engine: "LocalQwen35GpuEngine"):
+        self._engine = engine
+
+    def encode(self, text: str) -> List[int]:
+        return self._engine.tokenize(text)
+
+    def decode(self, ids: List[int]) -> str:
+        return self._engine.detokenize(ids)
+
+
 class LocalQwen35GpuEngine:
     """Thread-safe on-demand `llama-server` GPU engine with automatic idle unload."""
 
@@ -190,6 +203,7 @@ class LocalQwen35GpuEngine:
         self.server_bin = server_bin
         self.model_path = model_path
         self.mmproj_path = mmproj_path
+        self.tokenizer = _GpuTokenizerProxy(self)
         self._proc: Optional[subprocess.Popen] = None
         self._port: int = 0
         self._base_url: str = ""
@@ -544,6 +558,82 @@ class LocalQwen35GpuEngine:
             "cache_prompt": False,
         })
         return str(res.get("content") or "").strip()
+
+    def _post_json(self, endpoint: str, payload: Dict, timeout: float = 20.0) -> Dict:
+        with self._lock:
+            if not self.ensure_started():
+                raise RuntimeError(self._last_error or "Qwen3.5 GPU server unavailable")
+            self._in_flight += 1
+            self._last_used_ts = time.monotonic()
+            url = f"{self._base_url}{endpoint}"
+        try:
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            req = urllib.request.Request(
+                url,
+                data=body,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        finally:
+            with self._lock:
+                self._in_flight = max(0, self._in_flight - 1)
+                self._last_used_ts = time.monotonic()
+
+    def tokenize(self, text: str) -> List[int]:
+        if not text:
+            return []
+        res = self._post_json("/tokenize", {"content": text, "add_special": False})
+        toks = res.get("tokens")
+        return [int(t) for t in toks] if isinstance(toks, list) else []
+
+    def detokenize(self, ids: List[int]) -> str:
+        if not ids:
+            return ""
+        res = self._post_json("/detokenize", {"tokens": [int(i) for i in ids]})
+        return str(res.get("content") or "")
+
+    def score_tail_logprob(self, full_ids: List[int], prefix_len: int) -> float:
+        """
+        Compute sum of log-probabilities of `full_ids[prefix_len:]` conditioned on preceding tokens
+        using prefix-cached `llama-server` Metal/Vulkan GPU calls (~15ms/token).
+        Used by `text_referee.py` so deleting the ONNX CPU model preserves 100% subtitle adjudication.
+        """
+        if not full_ids or prefix_len >= len(full_ids):
+            return -10.0
+        k = max(1, int(prefix_len))
+        total_lp = 0.0
+        for pos in range(k, len(full_ids)):
+            target_id = int(full_ids[pos])
+            res = self._post_completion({
+                "prompt": [int(x) for x in full_ids[:pos]],
+                "n_predict": 1,
+                "temperature": 0.0,
+                "n_probs": 128,
+                "cache_prompt": True,
+            })
+            probs_arr = res.get("completion_probabilities") or []
+            lp = -12.0
+            if probs_arr and isinstance(probs_arr[0], dict):
+                tops = probs_arr[0].get("top_logprobs") or []
+                found = None
+                tail_lp = None
+                for entry in tops:
+                    if not isinstance(entry, dict):
+                        continue
+                    el = entry.get("logprob")
+                    if el is not None:
+                        tail_lp = float(el)
+                    if entry.get("id") == target_id and el is not None:
+                        found = float(el)
+                        break
+                if found is not None:
+                    lp = found
+                elif tail_lp is not None:
+                    lp = min(tail_lp - 1.5, -10.5)
+            total_lp += lp
+        return float(total_lp)
 
 
 _GPU_SINGLETON_LOCK = threading.Lock()

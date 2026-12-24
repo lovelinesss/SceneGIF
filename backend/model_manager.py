@@ -165,14 +165,15 @@ MODEL_CATALOG: List[Dict[str, Any]] = [
     {
         "id": "qwen3.5-0.8b-gguf",
         "dir_name": "qwen3.5-0.8b-gguf",
-        "name": "Qwen3.5-0.8B 视觉打标 (GPU 加速版)",
-        "badge": "GPU推荐",
+        "group": "qwen35_core",
+        "name": "Qwen3.5-0.8B 视觉与纠错 (GPU 加速版)",
+        "badge": "GPU推荐 · 二选一",
         "category": "vision_gpu",
         "recommended": _is_llama_gpu_supported_host(),
         "requires_llama_bin": True,
         "size_mb": 725,
         "mirror_label": "国内源 (hf-mirror + gh-proxy)",
-        "description": "Mac Metal / Windows Vulkan 通用显卡加速：画面打标提速近 3 倍、CPU 占用直降 16 倍且风扇安静；自动附带便携推理引擎，无需重装安装包。",
+        "description": "一模全包（画面打标 + 字幕纠错）：Mac Metal / Windows Vulkan 显卡加速，提速约 3 倍且风扇安静。与下方 CPU 版二选一，装此版后可直接删除 CPU 版节省 ~700 MB。",
         "required_files": [
             "Qwen3.5-0.8B-Q4_K_M.gguf",
             "mmproj-F16.gguf",
@@ -190,13 +191,14 @@ MODEL_CATALOG: List[Dict[str, Any]] = [
     {
         "id": "qwen3.5-0.8b-onnx",
         "dir_name": "qwen3.5-0.8b-onnx",
-        "name": "Qwen3.5-0.8B 字幕纠错与 CPU 视觉备用",
-        "badge": "必装推荐",
+        "group": "qwen35_core",
+        "name": "Qwen3.5-0.8B 视觉与纠错 (CPU 兼容版)",
+        "badge": "CPU兼容 · 二选一",
         "category": "vision_llm",
-        "recommended": True,
+        "recommended": not _is_llama_gpu_supported_host(),
         "size_mb": 725,
         "mirror_label": "国内源 (hf-mirror)",
-        "description": "负责 ASR/OCR 字幕错别字裁判，并在无显卡环境下自动作为视觉打标的本地 CPU 兜底引擎。",
+        "description": "一模全包（画面打标 + 字幕纠错）：纯 CPU 离线兼容版，适合无独立显卡或老款 Intel Mac。与上方 GPU 版二选一，已装 GPU 版时可安全删除释放空间。",
         "required_files": [
             "tokenizer.json",
             "onnx/embed_tokens_q4.onnx",
@@ -389,10 +391,21 @@ def get_models_status() -> Dict[str, Any]:
     with _STATE_LOCK:
         states_snap = {k: dict(v) for k, v in _DOWNLOAD_STATES.items()}
 
+    # Pre-compute installed status & mutually-satisfying groups (e.g. GPU vs CPU "二选一")
+    installed_map = {spec["id"]: _is_model_installed(spec) for spec in MODEL_CATALOG}
+    satisfied_groups = {
+        spec["group"]
+        for spec in MODEL_CATALOG
+        if spec.get("group") and installed_map.get(spec["id"])
+    }
+    counted_missing_groups = set()
+
     for spec in MODEL_CATALOG:
         mid = spec["id"]
+        grp = spec.get("group") or ""
         mdir = root / spec["dir_name"]
-        installed = _is_model_installed(spec)
+        installed = installed_map[mid]
+        group_satisfied = bool(grp and grp in satisfied_groups)
         disk_bytes = _dir_size_bytes(mdir) if mdir.exists() else 0
         if spec.get("requires_llama_bin"):
             llama_dir = get_llama_bin_dir()
@@ -403,7 +416,12 @@ def get_models_status() -> Dict[str, Any]:
             if spec["category"] == "asr":
                 has_any_asr = True
         elif spec.get("recommended"):
-            missing_recommended += 1
+            if grp:
+                if not group_satisfied and grp not in counted_missing_groups:
+                    missing_recommended += 1
+                    counted_missing_groups.add(grp)
+            else:
+                missing_recommended += 1
 
         dl = states_snap.get(mid, {"status": "idle", "percent": 0})
         if installed and dl.get("status") not in ("downloading", "extracting"):
@@ -411,6 +429,8 @@ def get_models_status() -> Dict[str, Any]:
 
         items.append({
             "id": mid,
+            "group": grp,
+            "group_satisfied": group_satisfied,
             "name": spec["name"],
             "badge": spec["badge"],
             "category": spec["category"],
@@ -667,11 +687,24 @@ def start_model_download(model_id: str) -> Dict[str, Any]:
 
 
 def start_download_all_missing(only_recommended: bool = True) -> Dict[str, Any]:
-    targets = [
-        m["id"]
+    satisfied_groups = {
+        m["group"]
         for m in MODEL_CATALOG
-        if not _is_model_installed(m) and (not only_recommended or m.get("recommended"))
-    ]
+        if m.get("group") and _is_model_installed(m)
+    }
+    queued_groups = set()
+    targets: List[str] = []
+    for m in MODEL_CATALOG:
+        if _is_model_installed(m):
+            continue
+        if only_recommended and not m.get("recommended"):
+            continue
+        grp = m.get("group") or ""
+        if grp and (grp in satisfied_groups or grp in queued_groups):
+            continue
+        if grp:
+            queued_groups.add(grp)
+        targets.append(m["id"])
     if not targets:
         return {"ok": True, "queued": [], "message": "所有推荐模型均已就绪"}
 
@@ -703,6 +736,12 @@ def delete_model(model_id: str) -> Dict[str, Any]:
         try:
             from .local_qwen35_gpu import reset_qwen35_gpu_engine
             reset_qwen35_gpu_engine()
+        except Exception:
+            pass
+    if model_id in ("qwen3.5-0.8b-onnx", "qwen3.5-0.8b-gguf"):
+        try:
+            from .text_referee import unload_referee_model
+            unload_referee_model()
         except Exception:
             pass
     target_dir = get_models_root() / spec["dir_name"]
