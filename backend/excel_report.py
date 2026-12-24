@@ -188,7 +188,12 @@ def _write_storyboard_sheet(
 
         speech_text = scene.get("text") or scene.get("golden_quote") or ""
         visual_desc = scene.get("visual_desc") or ""
-        tags_text = scene.get("tags") or ""
+        raw_tags = scene.get("tags") or ""
+        try:
+            from .visual_tagger import format_tags_for_table
+            tags_text = format_tags_for_table(raw_tags)
+        except Exception:
+            tags_text = raw_tags
         notes_text = scene.get("notes") or ""
         worksheet.write(row_num, 5, speech_text, formats["text_wrap"])
         worksheet.write(row_num, 6, visual_desc, formats["text_wrap"])

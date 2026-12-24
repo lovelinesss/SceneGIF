@@ -855,16 +855,17 @@ def _detect_dual_band_candidates_from_image(
     strong_lock: bool = False,
 ) -> List[Dict]:
     """
-    Detect centered subtitles across BOTH Lower (60%~90%) and Upper/Middle (13%~60%) tracks.
-    Supports videos whose subtitles sit at the top OR bottom (or switch mid-video):
+    Detect centered subtitles across BOTH Lower (60%~90%) and Upper/Middle (4%~60%) tracks.
+    Supports videos whose subtitles sit at the very top (e.g. 7%~12% white-pill captions),
+    upper-middle, or bottom (or switch mid-video):
     - When `locked_track` is provided (either ('upper', cy) or ('lower', cy)), scans a tight
       17%-height strip around `cy` first (~2x faster det + avoids out-of-band bottle/disclaimer text).
-    - When `strong_lock` is True (dominant track firmly established), avoids expensive 47%-height
-      opposite-band scans on brief empty breath frames.
+    - When `strong_lock` is True (dominant track firmly established), avoids expensive opposite-band
+      scans on brief empty breath frames.
     """
     if locked_track is not None:
         band_name, track_cy = locked_track
-        y_lo = max(0.08, track_cy - 0.095)
+        y_lo = max(0.03, track_cy - 0.095)
         y_hi = min(0.93, track_cy + 0.095)
         fast_cands = _scan_band_candidates(img, ocr_engine, y_lo, y_hi, band_name, rec_cache=rec_cache)
         if _has_strong_spoken_subtitle(fast_cands) or strong_lock:
@@ -874,13 +875,13 @@ def _detect_dual_band_candidates_from_image(
             if _has_strong_spoken_subtitle(lower_cands):
                 return lower_cands
             return fast_cands + lower_cands
-        upper_cands = _scan_band_candidates(img, ocr_engine, 0.13, 0.60, "upper", rec_cache=rec_cache)
+        upper_cands = _scan_band_candidates(img, ocr_engine, 0.04, 0.60, "upper", rec_cache=rec_cache)
         if _has_strong_spoken_subtitle(upper_cands):
             return upper_cands
         return fast_cands + upper_cands
 
     if prefer_upper:
-        upper_cands = _scan_band_candidates(img, ocr_engine, 0.13, 0.60, "upper", rec_cache=rec_cache)
+        upper_cands = _scan_band_candidates(img, ocr_engine, 0.04, 0.60, "upper", rec_cache=rec_cache)
         if _has_strong_spoken_subtitle(upper_cands):
             return upper_cands
         lower_cands = _scan_band_candidates(img, ocr_engine, 0.60, 0.90, "lower", rec_cache=rec_cache)
@@ -889,7 +890,7 @@ def _detect_dual_band_candidates_from_image(
     lower_cands = _scan_band_candidates(img, ocr_engine, 0.60, 0.90, "lower", rec_cache=rec_cache)
     if _has_strong_spoken_subtitle(lower_cands):
         return lower_cands
-    upper_cands = _scan_band_candidates(img, ocr_engine, 0.13, 0.60, "upper", rec_cache=rec_cache)
+    upper_cands = _scan_band_candidates(img, ocr_engine, 0.04, 0.60, "upper", rec_cache=rec_cache)
     return lower_cands + upper_cands
 
 
@@ -905,14 +906,14 @@ def _frame_subtitle_fingerprint(
         return None
     if locked_track is not None:
         _, cy = locked_track
-        y0 = max(0, int(h * max(0.05, cy - 0.055)))
+        y0 = max(0, int(h * max(0.03, cy - 0.055)))
         y1 = min(h, int(h * min(0.95, cy + 0.055)))
         roi = img[y0:y1, int(w * 0.12):int(w * 0.88)]
         if roi.shape[0] < 8 or roi.shape[1] < 16:
-            roi = img[int(h * 0.13):int(h * 0.90), int(w * 0.08):int(w * 0.92)]
+            roi = img[int(h * 0.04):int(h * 0.90), int(w * 0.08):int(w * 0.92)]
         gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
         return cv2.resize(gray, (96, 24), interpolation=cv2.INTER_AREA)
-    roi = img[int(h * 0.13):int(h * 0.90), int(w * 0.08):int(w * 0.92)]
+    roi = img[int(h * 0.04):int(h * 0.90), int(w * 0.08):int(w * 0.92)]
     gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
     return cv2.resize(gray, (64, 64), interpolation=cv2.INTER_AREA)
 
@@ -1561,7 +1562,7 @@ def extract_subtitles_for_scenes(
                     c for c in cands
                     if (
                         0.22 <= c["cx"] <= 0.78
-                        and 0.13 <= c["cy"] <= 0.78
+                        and 0.04 <= c["cy"] <= 0.78
                         and c["conf"] >= 0.78
                         and 0.72 * median_bh <= c["bh"] <= 2.80 * median_bh
                         and len(re.findall(r"[\u4e00-\u9fff]", c["text"])) >= 2
@@ -1682,8 +1683,13 @@ _TRAD_TO_SIMP_MAP = str.maketrans({
 })
 
 
+_KEEP_FULLWIDTH_PUNCT = set("，！？：；（）")
 _FULLWIDTH_ASCII_TRANS = str.maketrans(
-    {chr(0xFF01 + i): chr(0x21 + i) for i in range(94)}
+    {
+        chr(0xFF01 + i): chr(0x21 + i)
+        for i in range(94)
+        if chr(0xFF01 + i) not in _KEEP_FULLWIDTH_PUNCT
+    }
 )
 
 
@@ -2585,7 +2591,15 @@ def _clean_final_scene_subtitles(scenes: List[Dict]) -> int:
         raw = s.get("text")
         if not raw:
             continue
-        cleaned = raw.translate(_TRAD_TO_SIMP_MAP).replace("皂甘", "皂苷").replace("亲油不清水", "亲油不亲水")
+        cleaned = (
+            raw.translate(_TRAD_TO_SIMP_MAP)
+            .replace("涼", "凉")
+            .replace("皂甘", "皂苷")
+            .replace("冠肤", "灌肤")
+            .replace("亲油不清水", "亲油不亲水")
+        )
+        # Collapse accidental ASR 2-char function-word stutters (e.g. "会是会是" -> "会是")
+        cleaned = re.sub(r"(会是|就是|都是|还是|也是|可以|真的|这个|那个)\1", r"\1", cleaned)
         # Normalize mixed Chinese-Arabic ASR ITN artifacts (e.g. "三四10" -> "三四十", "10几岁" -> "十几岁")
         cleaned = re.sub(r"(?<=[一二三四五六七八九两])10", "十", cleaned)
         cleaned = re.sub(r"(?<![\d.])10(?=[几来余](?:岁|岁半|年|天|个|块|万)|来岁)", "十", cleaned)
@@ -2601,6 +2615,39 @@ def _clean_final_scene_subtitles(scenes: List[Dict]) -> int:
 
 
 _DEDUP_FORBID_DIFF_CHARS = set("不没无非别莫你我他她它零一二两三四五六七八九十百千万0123456789")
+_DEDUP_PARALLEL_NOUN_CHARS = set("水乳霜油膏液膜粉露胶泥皂精华洁面眼唇颈手")
+
+
+def _is_parallel_distinct_pair(span_a: str, span_b: str) -> bool:
+    """
+    Return True when two high-similarity strings are actually distinct parallel items
+    rather than fuzzy duplicates (e.g. '3瓶一模一样的乳' vs '3瓶一模一样的霜',
+    '1瓶正装精粹水' vs '1瓶正装精粹乳', '第1瓶' vs '第2瓶', '早上用...' vs '晚上用...').
+    """
+    if not span_a or not span_b or span_a == span_b:
+        return False
+    sm = SequenceMatcher(None, span_a, span_b, autojunk=False)
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag != "replace":
+            continue
+        seg_a = span_a[i1:i2]
+        seg_b = span_b[j1:j2]
+        if any(c in _DEDUP_FORBID_DIFF_CHARS for c in seg_a) or any(c in _DEDUP_FORBID_DIFF_CHARS for c in seg_b):
+            return True
+        is_phonetic = (
+            len(seg_a) == len(seg_b)
+            and all(x == y or _char_phonetic_compatible(x, y) for x, y in zip(seg_a, seg_b))
+        )
+        if not is_phonetic:
+            touches_head = (i1 == 0 and j1 == 0)
+            touches_tail = (i2 == len(span_a) and j2 == len(span_b))
+            if touches_head or touches_tail:
+                return True
+            if any(c in _DEDUP_PARALLEL_NOUN_CHARS for c in seg_a) and any(
+                c in _DEDUP_PARALLEL_NOUN_CHARS for c in seg_b
+            ):
+                return True
+    return False
 
 
 def _near_homophone_span_match(span_a: str, span_b: str) -> bool:
@@ -2688,6 +2735,7 @@ def dedup_cross_scene_text(scenes: List[Dict], log_callback=None) -> int:
                     and len(cur_c) >= 8
                     and abs(len(prev_full_c) - len(cur_c)) <= 2
                     and (prev_full_c[:3] == cur_c[:3] or prev_full_c[-3:] == cur_c[-3:])
+                    and not _is_parallel_distinct_pair(prev_full_c, cur_c)
                     and SequenceMatcher(None, prev_full_c, cur_c).ratio() >= 0.80
                 ):
                     dup = True
@@ -2756,7 +2804,25 @@ def dedup_cross_scene_text(scenes: List[Dict], log_callback=None) -> int:
                     and len(raw_cur_c) > len(raw_prev_c)
                     and _near_homophone_span_match(raw_prev_c, raw_cur_c[:len(raw_prev_c)])
                 )
-                if (pref_k >= 4 and pref_k >= 0.75 * eff_prev_len and pref_k < max(len(cur_c), len(al_cur_c))) or near_pref:
+                partial_prefix_ok = pref_k >= 4 and pref_k >= 0.75 * eff_prev_len and pref_k < max(len(cur_c), len(al_cur_c))
+                if partial_prefix_ok:
+                    if _is_parallel_distinct_pair(prev_c, cur_c):
+                        partial_prefix_ok = False
+                    elif pref_k < eff_prev_len:
+                        # When prev_c itself has an unmatched tail (e.g. '3瓶一模一样的乳' vs '3瓶一模一样的霜'
+                        # or '1瓶正装精粹水' vs '1瓶正装精粹乳液'), only strip if cur is genuinely a longer
+                        # continuation and prev's trailing char is a filler or phonetic slip, never a distinct noun.
+                        prev_tail = prev_c[pref_k:]
+                        cur_next = cur_c[pref_k : pref_k + len(prev_tail)]
+                        tail_is_filler = len(prev_tail) == 1 and prev_tail in "的了啊呢吧吗呀哇哦嘛着过"
+                        tail_is_phonetic = bool(
+                            prev_tail
+                            and len(prev_tail) == len(cur_next)
+                            and all(x == y or _char_phonetic_compatible(x, y) for x, y in zip(prev_tail, cur_next))
+                        )
+                        if len(cur_c) < len(prev_c) + 2 or not (tail_is_filler or tail_is_phonetic):
+                            partial_prefix_ok = False
+                if partial_prefix_ok or near_pref:
                     raw_k = len(al_prev_c) if near_pref else _homophone_prefix_len(al_prev_c, al_cur_c)
                     if raw_k < 3:
                         # Non-numeral prefix discrepancy: strip the first clause if cur has a comma
@@ -2775,7 +2841,7 @@ def dedup_cross_scene_text(scenes: List[Dict], log_callback=None) -> int:
                         else:
                             new_txt = cur[c_ends[-1]:].lstrip(" ，。！？、；：:,.!?;\n")
 
-                    if new_txt:
+                    if new_txt and len(_dedup_clean(new_txt)) >= 2:
                         s["text"] = new_txt
                         cur = new_txt
                         cur_c = _normalize_numerals_to_cn(_dedup_clean(cur))
@@ -2790,7 +2856,7 @@ def dedup_cross_scene_text(scenes: List[Dict], log_callback=None) -> int:
                 overlap_k = _homophone_overlap_tail_head(raw_prev_c, raw_cur_c, min_overlap=4)
                 if overlap_k >= 4 and overlap_k < len(raw_cur_c):
                     new_txt = _strip_leading_chars(cur, overlap_k)
-                    if new_txt:
+                    if new_txt and len(_dedup_clean(new_txt)) >= 2:
                         s["text"] = new_txt
                         cur = new_txt
                         cur_c = _normalize_numerals_to_cn(_dedup_clean(cur))
@@ -2929,9 +2995,10 @@ def _subtract_ocr_from_clause(part: str, ocr_txt: str) -> Tuple[bool, str, bool]
     if len(work_part) < len(work_ocr):
         if work_part in work_ocr:
             return True, "", True
-        sim = SequenceMatcher(None, _to_fuzzy_pinyin(work_part), _to_fuzzy_pinyin(work_ocr)).ratio()
-        if sim >= 0.85:
-            return True, "", True
+        if not _is_parallel_distinct_pair(work_part, work_ocr):
+            sim = SequenceMatcher(None, _to_fuzzy_pinyin(work_part), _to_fuzzy_pinyin(work_ocr)).ratio()
+            if sim >= 0.85:
+                return True, "", True
 
     # Case 3: work_part is longer and starts with work_ocr
     n_ocr = len(work_ocr)
@@ -2958,9 +3025,10 @@ def _subtract_ocr_from_clause(part: str, ocr_txt: str) -> Tuple[bool, str, bool]
         return True, remainder, not bool(remainder)
 
     # Fallback near-match for single character OCR variance
-    sim = SequenceMatcher(None, _to_fuzzy_pinyin(work_part), _to_fuzzy_pinyin(work_ocr)).ratio()
-    if sim >= 0.85 and abs(len(work_part) - len(work_ocr)) <= 1:
-        return True, "", True
+    if not _is_parallel_distinct_pair(work_part, work_ocr):
+        sim = SequenceMatcher(None, _to_fuzzy_pinyin(work_part), _to_fuzzy_pinyin(work_ocr)).ratio()
+        if sim >= 0.85 and abs(len(work_part) - len(work_ocr)) <= 1:
+            return True, "", True
 
     return False, part, False
 

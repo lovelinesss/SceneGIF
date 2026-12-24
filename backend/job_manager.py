@@ -412,33 +412,65 @@ def _reindex_and_rename_scenes(scenes: List[Dict], output_dir: str, safe_name: s
     import time
     now_ts = int(time.time() * 1000)
 
-    # Pass 1: rename files that need index changes to temporary names to avoid collisions
+    # Pass 1: rename physical files that need index changes to unique temporary names
     temp_moves = []
+    moved_srcs = set()
+    webp_sync_scenes = []
+
     for new_idx, s in enumerate(scenes, start=1):
         old_idx = s.get("index", new_idx)
         s["index"] = new_idx
         s["updated_at"] = now_ts
 
+        gif_p = s.get("gif_path") or (
+            os.path.join(output_dir, "gifs", s["gif_filename"])
+            if output_dir and s.get("gif_filename")
+            else ""
+        )
+        webp_p = s.get("webp_path") or ""
+        webp_aliases_gif = bool(
+            gif_p
+            and (
+                not webp_p
+                or os.path.abspath(webp_p) == os.path.abspath(gif_p)
+                or Path(webp_p).suffix.lower() == ".gif"
+            )
+        )
+        if webp_aliases_gif:
+            webp_sync_scenes.append(s)
+
         if old_idx != new_idx and output_dir and os.path.exists(output_dir):
-            for key, filename_key, subdir, ext in [
+            media_specs = [
                 ("gif_path", "gif_filename", "gifs", ".gif"),
-                ("webp_path", "webp_filename", "gifs", ".webp"),
                 ("frame_path", "frame_filename", "frames", ".jpg"),
-            ]:
-                old_p = s.get(key)
-                if old_p and os.path.exists(old_p):
-                    old_path_obj = Path(old_p)
-                    actual_ext = old_path_obj.suffix or ext
-                    stem_prefix = s.get("_video_name") or safe_name
-                    new_filename = f"{stem_prefix}_{new_idx:03d}{actual_ext}"
-                    new_path_obj = old_path_obj.parent / new_filename
-                    if old_path_obj != new_path_obj:
-                        tmp_path_obj = old_path_obj.parent / f"_renaming_{now_ts}_{new_idx:03d}{actual_ext}"
-                        try:
-                            os.rename(old_path_obj, tmp_path_obj)
-                            temp_moves.append((s, key, filename_key, tmp_path_obj, new_path_obj, new_filename))
-                        except Exception as e:
-                            logger.warning(f"Failed temp rename {old_path_obj}: {e}")
+            ]
+            if not webp_aliases_gif:
+                media_specs.append(("webp_path", "webp_filename", "webps", ".webp"))
+
+            for key, filename_key, subdir, ext in media_specs:
+                old_p = s.get(key) or (
+                    os.path.join(output_dir, subdir, s[filename_key])
+                    if s.get(filename_key)
+                    else ""
+                )
+                if not old_p or not os.path.exists(old_p):
+                    continue
+                abs_old = os.path.abspath(old_p)
+                if abs_old in moved_srcs:
+                    continue
+                old_path_obj = Path(old_p)
+                actual_ext = old_path_obj.suffix or ext
+                stem_prefix = s.get("_video_name") or safe_name
+                new_filename = f"{stem_prefix}_{new_idx:03d}{actual_ext}"
+                new_path_obj = old_path_obj.parent / new_filename
+                if old_path_obj != new_path_obj:
+                    tmp_path_obj = old_path_obj.parent / f"_renaming_{now_ts}_{key}_{new_idx:03d}{actual_ext}"
+                    try:
+                        os.rename(old_path_obj, tmp_path_obj)
+                        moved_srcs.add(abs_old)
+                        temp_moves.append((s, key, filename_key, tmp_path_obj, new_path_obj, new_filename))
+                    except Exception as e:
+                        logger.warning(f"Failed temp rename {old_path_obj}: {e}")
 
     # Pass 2: move temporary files to their final sequential names
     for s, key, filename_key, tmp_path_obj, new_path_obj, new_filename in temp_moves:
@@ -448,6 +480,13 @@ def _reindex_and_rename_scenes(scenes: List[Dict], output_dir: str, safe_name: s
             s[filename_key] = new_filename
         except Exception as e:
             logger.warning(f"Failed final rename {tmp_path_obj} -> {new_path_obj}: {e}")
+
+    # Keep aliased webp_path / webp_filename strictly synced with gif_path / gif_filename
+    for s in webp_sync_scenes:
+        if s.get("gif_path"):
+            s["webp_path"] = s["gif_path"]
+        if s.get("gif_filename"):
+            s["webp_filename"] = s["gif_filename"]
 
 
 _bg_sync_timers: Dict[str, threading.Timer] = {}
@@ -534,11 +573,16 @@ def merge_scenes(job_id: str, scene_index_a: int, scene_index_b: int) -> Optiona
         scene_a = scenes[idx_a]
         scene_b = scenes[idx_b]
 
-        # 1. Concatenate GIF & WebP animations using FFmpeg
+        # 1. Concatenate GIF (and separate WebP if present) animations using FFmpeg
         gif_a = scene_a.get("gif_path")
         gif_b = scene_b.get("gif_path")
-        webp_a = scene_a.get("webp_path") or gif_a
-        webp_b = scene_b.get("webp_path") or gif_b
+        webp_a = scene_a.get("webp_path") or ""
+        has_separate_webp = bool(
+            webp_a
+            and gif_a
+            and os.path.abspath(webp_a) != os.path.abspath(gif_a)
+            and str(webp_a).lower().endswith(".webp")
+        )
 
         if gif_a and gif_b and os.path.exists(gif_a) and os.path.exists(gif_b):
             try:
@@ -546,15 +590,25 @@ def merge_scenes(job_id: str, scene_index_a: int, scene_index_b: int) -> Optiona
                 with tempfile.TemporaryDirectory() as tmp_dir:
                     tmp_gif = os.path.join(tmp_dir, "merged.gif")
                     tmp_webp = os.path.join(tmp_dir, "merged.webp")
-                    fc = "[0:v][1:v]concat=n=2:v=1:a=0,split=3[v1][v2][v3];[v1]palettegen[pal];[v2][pal]paletteuse[out_gif]"
-                    cmd = [
-                        ffmpeg, "-y",
-                        "-i", str(gif_a),
-                        "-i", str(gif_b),
-                        "-filter_complex", fc,
-                        "-map", "[out_gif]", str(tmp_gif),
-                        "-map", "[v3]", "-vcodec", "libwebp", "-lossless", "0", "-qscale", "75", "-loop", "0", "-an", str(tmp_webp)
-                    ]
+                    if has_separate_webp:
+                        fc = "[0:v][1:v]concat=n=2:v=1:a=0,split=3[v1][v2][v3];[v1]palettegen[pal];[v2][pal]paletteuse[out_gif]"
+                        cmd = [
+                            ffmpeg, "-y",
+                            "-i", str(gif_a),
+                            "-i", str(gif_b),
+                            "-filter_complex", fc,
+                            "-map", "[out_gif]", str(tmp_gif),
+                            "-map", "[v3]", "-vcodec", "libwebp", "-lossless", "0", "-qscale", "75", "-loop", "0", "-an", str(tmp_webp),
+                        ]
+                    else:
+                        fc = "[0:v][1:v]concat=n=2:v=1:a=0,split[v1][v2];[v1]palettegen[pal];[v2][pal]paletteuse[out_gif]"
+                        cmd = [
+                            ffmpeg, "-y",
+                            "-i", str(gif_a),
+                            "-i", str(gif_b),
+                            "-filter_complex", fc,
+                            "-map", "[out_gif]", str(tmp_gif),
+                        ]
                     res = subprocess.run(
                         cmd,
                         capture_output=True,
@@ -566,8 +620,11 @@ def merge_scenes(job_id: str, scene_index_a: int, scene_index_b: int) -> Optiona
                     )
                     if res.returncode == 0 and os.path.exists(tmp_gif):
                         shutil.copy2(tmp_gif, gif_a)
-                        if scene_a.get("webp_path") and os.path.exists(tmp_webp):
-                            shutil.copy2(tmp_webp, scene_a["webp_path"])
+                        if has_separate_webp and os.path.exists(tmp_webp):
+                            shutil.copy2(tmp_webp, webp_a)
+                        else:
+                            scene_a["webp_path"] = gif_a
+                            scene_a["webp_filename"] = scene_a.get("gif_filename") or Path(gif_a).name
                     else:
                         logger.warning(f"FFmpeg concat failed when merging scenes: {res.stderr}")
             except Exception as e:
@@ -598,17 +655,24 @@ def merge_scenes(job_id: str, scene_index_a: int, scene_index_b: int) -> Optiona
         else:
             scene_a["notes"] = notes_a or notes_b
 
-        # 4. Remove scene_b's redundant media files from disk
+        # 4. Remove scene_b from list and clean up only unreferenced media files
+        scenes.pop(idx_b)
+        surviving_paths = {
+            os.path.abspath(p)
+            for sc in scenes
+            for k in ("gif_path", "webp_path", "frame_path")
+            for p in (sc.get(k),)
+            if p
+        }
         for fkey in ("gif_path", "webp_path", "frame_path"):
             fp = scene_b.get(fkey)
-            if fp and os.path.exists(fp) and fp != scene_a.get(fkey):
+            if fp and os.path.exists(fp) and os.path.abspath(fp) not in surviving_paths:
                 try:
                     os.remove(fp)
                 except Exception:
                     pass
 
-        # 5. Remove scene_b from list and re-index/rename sequentially
-        scenes.pop(idx_b)
+        # 5. Re-index and rename remaining scenes sequentially
         output_dir = job.get("output_dir", "")
         video_filename = job.get("video_filename") or "video"
         safe_name = Path(video_filename).stem.replace(" ", "_")
@@ -635,9 +699,16 @@ def delete_single_scene(job_id: str, scene_index: int) -> Optional[Dict]:
             return None
 
         removed_scene = scenes.pop(target_idx)
+        surviving_paths = {
+            os.path.abspath(p)
+            for sc in scenes
+            for k in ("gif_path", "webp_path", "frame_path")
+            for p in (sc.get(k),)
+            if p
+        }
         for fkey in ("gif_path", "webp_path", "frame_path"):
             fp = removed_scene.get(fkey)
-            if fp and os.path.exists(fp):
+            if fp and os.path.exists(fp) and os.path.abspath(fp) not in surviving_paths:
                 try:
                     os.remove(fp)
                 except Exception:
@@ -782,6 +853,7 @@ def run_job(job_id: str):
     output_root = params.get("output_root", "")
     merge_reports = params.get("merge_reports", False)
     enable_asr = params.get("enable_asr", False)
+    enable_visual_tagging = bool(params.get("enable_visual_tagging", True))
     asr_prompt = params.get("asr_prompt", "")
     asr_model = params.get("asr_model", "sensevoice")
     ocr_mode = params.get("ocr_mode", "phonetic")
@@ -1137,31 +1209,65 @@ def run_job(job_id: str):
             else:
                 log(f"[{safe_name}] 未启用语音文案提取。")
 
-            # 3.8 Local AI Visual + Script Auto-Tagging (86% -> 92%, 100% local Qwen3.5-0.8B)
+            # 3.8 Local AI Visual + Script Auto-Tagging (86% -> 92%, GPU Metal/Vulkan preferred -> ONNX CPU fallback)
             try:
-                from .local_qwen35 import get_qwen35_engine, get_qwen35_load_error
                 from .visual_tagger import tag_scenes_batch
 
-                qwen35_eng = get_qwen35_engine()
-                qwen35_err = get_qwen35_load_error()
-                if qwen35_eng is None:
-                    err_hint = f"（原因: {qwen35_err}）" if qwen35_err else ""
-                    log(f"[{safe_name}] 警告：本地 Qwen3.5-0.8B 加载失败{err_hint}，已降级为关键词规则打标")
-                    set_video_pct(86, "本地 Qwen3.5 未就绪，已降级为关键词规则打标...", quiet_log=True)
+                if not enable_visual_tagging:
+                    log(f"[{safe_name}] 已关闭「画面智能打标」，跳过本地 AI 画面标签识别（后续可在首页随时一键重打标）")
+                    if enable_asr:
+                        tagged_cnt = tag_scenes_batch(scene_results, force=True, enable_visual=False)
+                        if tagged_cnt > 0:
+                            log(f"[{safe_name}] 已零耗时补充纯文案标签（{tagged_cnt}/{len(scene_results)} 个分镜）")
                 else:
-                    set_video_pct(86, "本地 Qwen3.5 正在结合画面与文案打标...", quiet_log=False)
+                    from .local_qwen35_gpu import (
+                        get_qwen35_gpu_engine,
+                        get_qwen35_gpu_load_error,
+                        is_qwen35_gpu_available,
+                    )
 
-                def tag_progress(done, total):
-                    local_pct = 86.0 + (done / max(total, 1)) * 4.0
-                    label = "本地 Qwen3.5 正在打标" if qwen35_eng is not None else "关键词规则打标"
-                    set_video_pct(local_pct, f"{label} ({done}/{max(total, 1)})...", quiet_log=True)
+                    active_engine_label = ""
+                    qwen35_ready = False
+                    qwen35_err = ""
 
-                tagged_cnt = tag_scenes_batch(scene_results, force=True, progress_callback=tag_progress)
-                if qwen35_eng is not None:
-                    if tagged_cnt > 0:
-                        log(f"[{safe_name}] 本地 Qwen3.5 自动打标完成（已为 {tagged_cnt}/{len(scene_results)} 个分镜结合画面与文案贴上标签）")
-                else:
-                    log(f"[{safe_name}] 已降级为关键词规则打标（仅匹配 {tagged_cnt}/{len(scene_results)} 个分镜，请检查 Qwen3.5 模型或 onnxruntime 版本）")
+                    if is_qwen35_gpu_available():
+                        gpu_eng = get_qwen35_gpu_engine()
+                        if gpu_eng is not None and gpu_eng.has_vision():
+                            qwen35_ready = True
+                            active_engine_label = f"本地 Qwen3.5 GPU ({gpu_eng.backend_label})"
+                        else:
+                            qwen35_err = get_qwen35_gpu_load_error()
+                            if qwen35_err:
+                                log(f"[{safe_name}] GPU 视觉引擎启动未就绪（{qwen35_err}），自动回退至本地 CPU 模式")
+
+                    if not qwen35_ready:
+                        from .local_qwen35 import get_qwen35_engine, get_qwen35_load_error
+                        qwen35_eng = get_qwen35_engine()
+                        qwen35_err = get_qwen35_load_error() or qwen35_err
+                        if qwen35_eng is not None:
+                            qwen35_ready = True
+                            active_engine_label = "本地 Qwen3.5 (CPU)"
+
+                    if not qwen35_ready:
+                        err_hint = f"（原因: {qwen35_err}）" if qwen35_err else ""
+                        log(f"[{safe_name}] 警告：本地 Qwen3.5-0.8B 加载失败{err_hint}，已降级为关键词规则打标")
+                        set_video_pct(86, "本地 Qwen3.5 未就绪，已降级为关键词规则打标...", quiet_log=True)
+                    else:
+                        set_video_pct(86, f"{active_engine_label} 正在结合画面与文案打标...", quiet_log=False)
+
+                    def tag_progress(done, total):
+                        local_pct = 86.0 + (done / max(total, 1)) * 4.0
+                        label = f"{active_engine_label} 正在打标" if qwen35_ready else "关键词规则打标"
+                        set_video_pct(local_pct, f"{label} ({done}/{max(total, 1)})...", quiet_log=True)
+
+                    tagged_cnt = tag_scenes_batch(scene_results, force=True, progress_callback=tag_progress, enable_visual=True)
+                    if qwen35_ready:
+                        if tagged_cnt > 0:
+                            log(f"[{safe_name}] {active_engine_label} 自动打标完成（已为 {tagged_cnt}/{len(scene_results)} 个分镜结合画面与文案贴上标签）")
+                    else:
+                        log(f"[{safe_name}] 已降级为关键词规则打标（仅匹配 {tagged_cnt}/{len(scene_results)} 个分镜，请检查 Qwen3.5 模型或运行库）")
+            except InterruptedError:
+                raise
             except Exception as tag_err:
                 logger.warning(f"Visual auto-tagging skipped: {tag_err}")
 
@@ -1238,6 +1344,8 @@ def run_job(job_id: str):
 
         # After all videos finish
         if not merge_reports:
+            if is_job_cancelled(job_id):
+                raise InterruptedError("已中止")
             update_job(job_id,
                        status=JobStatus.COMPLETED,
                        progress=100,

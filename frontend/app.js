@@ -176,6 +176,7 @@ const selectFolderBtn = document.getElementById('selectFolderBtn');
 const clearFolderBtn = document.getElementById('clearFolderBtn');
 const enableAsr = document.getElementById('enableAsr');
 const asrModelSelect = document.getElementById('asrModelSelect');
+const enableVisualTag = document.getElementById('enableVisualTag');
 
 function _setAsrSubpanelOpen(isOpen) {
   const container = document.getElementById('asrPromptContainer');
@@ -298,6 +299,9 @@ function _applyPreferencesObject(prefs) {
       _setAsrSubpanelOpen(enableAsr.checked);
     }
     if (prefs.asrModelSelect && asrModelSelect) asrModelSelect.value = prefs.asrModelSelect;
+    if (prefs.enableVisualTag !== undefined && enableVisualTag) {
+      enableVisualTag.checked = Boolean(prefs.enableVisualTag);
+    }
 
     if (prefs.hoverAudioMuted !== undefined && typeof setHoverVideoMuted === 'function') {
       setHoverVideoMuted(Boolean(prefs.hoverAudioMuted), true, false);
@@ -324,6 +328,7 @@ function _collectCurrentPreferences() {
     output_root: outputRoot && outputRoot.value.trim() !== '视频同级目录' ? outputRoot.value.trim() : '',
     enableAsr: enableAsr ? enableAsr.checked : false,
     asrModelSelect: asrModelSelect ? asrModelSelect.value : 'qwen3_asr',
+    enableVisualTag: enableVisualTag ? enableVisualTag.checked : true,
     hoverAudioMuted: typeof _wbHoverUserMuted !== 'undefined' ? Boolean(_wbHoverUserMuted) : false,
     favVideoQuality: typeof getFavVideoQuality === 'function' ? getFavVideoQuality() : '480p',
     lang: window.SceneI18n && typeof window.SceneI18n.getLang === 'function' ? window.SceneI18n.getLang() : 'zh',
@@ -514,6 +519,9 @@ if (enableAsr) {
     savePreferences();
   });
 }
+if (enableVisualTag) {
+  enableVisualTag.addEventListener('change', savePreferences);
+}
 
 // Toast Helper
 function showToast(msg, duration = 2500) {
@@ -677,6 +685,7 @@ function _playViewEnterMotion(el) {
 
 // Navigation View Switching (with native GPU View Transitions push/pop animation)
 function switchView(viewName, opts = {}) {
+  if (viewName === 'downloads') viewName = 'extractor';
   const prevView = _currentViewName;
   const beforeShow = typeof opts.beforeShow === 'function' ? opts.beforeShow : null;
   const animate = opts.animate !== false && prevView !== viewName;
@@ -689,11 +698,10 @@ function switchView(viewName, opts = {}) {
     if (viewName !== 'favorites' && typeof stopFavHoverVideo === 'function') {
       stopFavHoverVideo();
     }
-    if (viewName !== 'downloads' && typeof stopDownloadsHoverVideo === 'function') {
+    if (viewName !== 'extractor' && typeof stopDownloadsHoverVideo === 'function') {
       stopDownloadsHoverVideo();
     }
     if (viewExtractor) viewExtractor.style.display = 'none';
-    if (viewDownloads) viewDownloads.style.display = 'none';
     if (viewFavorites) viewFavorites.style.display = 'none';
     if (viewWorkbench) viewWorkbench.style.display = 'none';
     if (viewScriptExport) viewScriptExport.style.display = 'none';
@@ -706,32 +714,17 @@ function switchView(viewName, opts = {}) {
       activeEl = viewExtractor;
       if (viewExtractor) viewExtractor.style.display = 'flex';
       if (extractorSettingsSection) extractorSettingsSection.style.display = 'flex';
-      if (downloadsSettingsSection) downloadsSettingsSection.style.display = 'none';
       if (favoritesSettingsSection) favoritesSettingsSection.style.display = 'none';
       if (sidebarThemeFooter) sidebarThemeFooter.style.display = 'flex';
       if (navExtractor) navExtractor.classList.add('active');
-      if (navDownloads) navDownloads.classList.remove('active');
       if (navFavorites) navFavorites.classList.remove('active');
-    } else if (viewName === 'downloads') {
-      activeEl = viewDownloads;
-      if (viewDownloads) viewDownloads.style.display = 'flex';
-      if (extractorSettingsSection) extractorSettingsSection.style.display = 'none';
-      if (downloadsSettingsSection) downloadsSettingsSection.style.display = 'flex';
-      if (favoritesSettingsSection) favoritesSettingsSection.style.display = 'none';
-      if (sidebarThemeFooter) sidebarThemeFooter.style.display = 'flex';
-      if (navExtractor) navExtractor.classList.remove('active');
-      if (navDownloads) navDownloads.classList.add('active');
-      if (navFavorites) navFavorites.classList.remove('active');
-      if (typeof loadDownloadsBox === 'function') loadDownloadsBox();
     } else if (viewName === 'favorites') {
       activeEl = viewFavorites;
       if (viewFavorites) viewFavorites.style.display = 'flex';
       if (extractorSettingsSection) extractorSettingsSection.style.display = 'none';
-      if (downloadsSettingsSection) downloadsSettingsSection.style.display = 'none';
       if (favoritesSettingsSection) favoritesSettingsSection.style.display = 'block';
       if (sidebarThemeFooter) sidebarThemeFooter.style.display = 'flex';
       if (navExtractor) navExtractor.classList.remove('active');
-      if (navDownloads) navDownloads.classList.remove('active');
       if (navFavorites) navFavorites.classList.add('active');
       loadFavorites();
     } else if (viewName === 'workbench') {
@@ -789,37 +782,37 @@ let _workbenchReturnView = 'extractor';
 function _updateWorkbenchBackLabel() {
   const lbl = document.getElementById('workbenchBackLabel');
   if (!lbl) return;
-  if (_workbenchReturnView === 'downloads') {
-    lbl.textContent = '返回下载箱';
-  } else if (_workbenchReturnView === 'favorites') {
+  if (_workbenchReturnView === 'favorites') {
     lbl.textContent = '返回灵感库';
   } else {
-    lbl.textContent = '返回列表';
+    lbl.textContent = '返回素材库';
   }
 }
 
 function goBackFromWorkbench() {
   const target = _workbenchReturnView || 'extractor';
-  if (target === 'downloads') {
-    switchView('downloads');
-  } else if (target === 'favorites') {
+  if (target === 'favorites') {
     switchView('favorites');
   } else {
     switchView('extractor');
     fetchHistoryJobs();
+    if (typeof loadDownloadsBox === 'function') loadDownloadsBox(true);
   }
 }
 
 if (navExtractor) navExtractor.addEventListener('click', () => {
   switchView('extractor');
   fetchHistoryJobs();
+  if (typeof loadDownloadsBox === 'function') loadDownloadsBox(true);
 });
-if (navDownloads) navDownloads.addEventListener('click', () => switchView('downloads'));
 if (navFavorites) navFavorites.addEventListener('click', () => switchView('favorites'));
 if (workbenchBackBtn) workbenchBackBtn.addEventListener('click', () => {
   goBackFromWorkbench();
 });
-if (refreshHistoryBtn) refreshHistoryBtn.addEventListener('click', () => fetchHistoryJobs());
+if (refreshHistoryBtn) refreshHistoryBtn.addEventListener('click', () => {
+  fetchHistoryJobs();
+  if (typeof loadDownloadsBox === 'function') loadDownloadsBox(true);
+});
 
 // Main Processing Elements
 const dropzone = document.getElementById('dropzone');
@@ -892,26 +885,72 @@ dropzone.addEventListener('drop', (e) => {
   if (e.dataTransfer.files.length > 0) handleFilesSelected(e.dataTransfer.files);
 });
 
-function handleFilesSelected(files) {
+async function handleFilesSelected(files) {
   const SUPPORTED_EXT = ['.mp4', '.mov', '.mkv', '.avi', '.webm', '.m4v'];
-  let added = 0;
-  
-  for (let file of files) {
-    const ext = file.name.substring(file.name.lastIndexOf('.')).toLowerCase();
-    if (SUPPORTED_EXT.includes(ext)) {
-      file.statusClass = 'waiting';
-      file.statusText = '等待处理';
-      state.selectedFiles.push(file);
-      added++;
+  const validFiles = [];
+  for (const file of files) {
+    const dot = file.name.lastIndexOf('.');
+    const ext = dot >= 0 ? file.name.substring(dot).toLowerCase() : '';
+    if (SUPPORTED_EXT.includes(ext)) validFiles.push(file);
+  }
+  if (!validFiles.length) {
+    showAppAlert('没有支持的视频文件。请选择 mp4, mov, mkv, avi, webm, m4v 格式。');
+    return;
+  }
+
+  let uploaded = 0;
+  for (const file of validFiles) {
+    const tempId = 'up_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+    const cleanTitle = file.name.replace(/\.(mp4|mov|mkv|webm|m4v|avi)$/i, '') || file.name;
+    _extLiveDownloadingMap.set(tempId, {
+      id: tempId,
+      kind: 'video',
+      status: 'downloading',
+      filename: file.name,
+      title: cleanTitle,
+      percent: 25,
+      status_text: '正在导入本地视频...',
+      platform: 'local',
+      created_at: _formatShortDateTime(new Date().toISOString()),
+      mtime: Date.now() / 1000,
+    });
+    renderUnifiedHomeLibrary();
+    try {
+      const resp = await fetch(`/api/upload?filename=${encodeURIComponent(file.name)}`, {
+        method: 'POST',
+        body: file,
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.video_id) {
+        throw new Error(data.detail || '导入失败');
+      }
+      _extLiveDownloadingMap.delete(tempId);
+      _upsertStagedUploadCard({
+        video_id: data.video_id,
+        filename: data.filename || file.name,
+        title: cleanTitle,
+        file_path: data.save_path || '',
+        playable_path: data.save_path || '',
+        file_size: data.file_size || file.size || 0,
+        platform: 'local',
+        mtime: Date.now() / 1000,
+      });
+      uploaded += 1;
+    } catch (err) {
+      _extLiveDownloadingMap.delete(tempId);
+      showToast(`⚠️ 导入《${cleanTitle}》失败：${err.message || '请重试'}`);
     }
   }
 
-  if (added > 0) {
-    queueContainer.style.display = 'block';
-    renderQueue();
-    resetBtn.style.display = 'block';
+  if (uploaded > 0) {
+    renderUnifiedHomeLibrary();
+    showToast(
+      uploaded > 1
+        ? `已导入 ${uploaded} 个本地视频到素材库，点卡片「立即拆解」或勾选「批量立即拆解」即可开始`
+        : `已导入《${validFiles[0].name.replace(/\.[^.]+$/, '')}》，点卡片「立即拆解」即可开始`
+    );
   } else {
-    showAppAlert('没有支持的视频文件。请选择 mp4, mov, mkv, avi, webm, m4v 格式。');
+    renderUnifiedHomeLibrary();
   }
 }
 
@@ -984,21 +1023,12 @@ async function handleFetchVideoFromUrl() {
     videoUrlInput.focus();
     return;
   }
-  if (state.isProcessing) {
-    showToast('当前正在执行拆解任务，请稍后再试');
-    return;
-  }
 
   const urlItems = parseBatchVideoUrls(rawInput);
   const totalUrls = urlItems.length;
-  const progBox = document.getElementById('urlDownloadProgressBox');
-  const progStatus = document.getElementById('urlDownloadStatusText');
-  const progPct = document.getElementById('urlDownloadPercentText');
-  const progBar = document.getElementById('urlDownloadProgressBar');
 
   fetchUrlBtn.disabled = true;
   if (fetchUrlBtnText) fetchUrlBtnText.textContent = totalUrls > 1 ? `下载中 (0/${totalUrls})` : '下载中...';
-  if (progBox) progBox.style.display = 'flex';
 
   let successCount = 0;
   const failedItems = [];
@@ -1007,13 +1037,27 @@ async function handleFetchVideoFromUrl() {
   try {
     for (let idx = 0; idx < totalUrls; idx++) {
       const singleUrl = urlItems[idx];
-      const prefix = totalUrls > 1 ? `[${idx + 1}/${totalUrls}] ` : '';
       const taskId = 'dl_' + Date.now() + '_' + idx + '_' + Math.random().toString(36).slice(2, 6);
+      const lowUrl = singleUrl.toLowerCase();
+      const guessPlatform = lowUrl.includes('douyin') ? 'douyin' : (lowUrl.includes('xiaohongshu') || lowUrl.includes('xhslink') ? 'xhs' : (lowUrl.includes('bilibili') || lowUrl.includes('b23.tv') ? 'bilibili' : 'web'));
 
       if (fetchUrlBtnText) fetchUrlBtnText.textContent = totalUrls > 1 ? `下载中 (${idx + 1}/${totalUrls})` : '下载中...';
-      if (progStatus) progStatus.textContent = `${prefix}正在识别分享链接...`;
-      if (progPct) progPct.textContent = '5%';
-      if (progBar) progBar.style.width = '5%';
+
+      // Show a live downloading video card right inside the unified card grid (zero horizontal progress bar)
+      _extLiveDownloadingMap.set(taskId, {
+        id: taskId,
+        kind: 'video',
+        status: 'downloading',
+        filename: '链接解析视频',
+        title: totalUrls > 1 ? `链接解析视频 (${idx + 1}/${totalUrls})` : '正在解析无水印链接...',
+        percent: 8,
+        status_text: '正在识别分享链接...',
+        platform: guessPlatform,
+        source_url: singleUrl,
+        created_at: _formatShortDateTime(new Date().toISOString()),
+        mtime: Date.now() / 1000,
+      });
+      renderUnifiedHomeLibrary();
 
       const pollTimer = setInterval(async () => {
         try {
@@ -1021,11 +1065,14 @@ async function handleFetchVideoFromUrl() {
           if (!pResp.ok) return;
           const pData = await pResp.json();
           const pct = Math.max(5, Math.min(99, pData.percent || 5));
-          if (progStatus && pData.status_text) progStatus.textContent = `${prefix}${pData.status_text}`;
-          if (progPct) progPct.textContent = `${pct}%`;
-          if (progBar) progBar.style.width = `${pct}%`;
+          const cardObj = _extLiveDownloadingMap.get(taskId);
+          if (cardObj) {
+            cardObj.percent = pct;
+            if (pData.status_text) cardObj.status_text = pData.status_text;
+            _patchLiveDownloadCardDom(taskId);
+          }
         } catch (e) {}
-      }, 220);
+      }, 280);
 
       try {
         const resp = await fetch('/api/download-url', {
@@ -1038,33 +1085,35 @@ async function handleFetchVideoFromUrl() {
           throw new Error(data.detail || '链接解析失败，请确认该链接是否为公开视频');
         }
         clearInterval(pollTimer);
+        _extLiveDownloadingMap.delete(taskId);
 
-        const sizeMB = data.file_size ? (data.file_size / (1024 * 1024)).toFixed(1) : '';
-        const queueFileItem = {
-          name: data.filename || '链接下载视频.mp4',
-          size: data.file_size || 0,
-          preUploadedVideoId: data.video_id,
-          playablePath: data.playable_path || data.save_path || '',
-          folderPath: data.downloads_dir || '',
-          statusClass: 'waiting',
-          statusText: `🔗 已下载${sizeMB ? ` (${sizeMB} MB)` : ''} · 等待拆解`
-        };
-        state.selectedFiles.push(queueFileItem);
-        lastAddedName = queueFileItem.name;
+        const fname = data.filename || '链接下载视频.mp4';
+        const cleanTitle = fname.replace(/\.(mp4|mov|mkv|webm|m4v|avi)$/i, '') || fname;
+        const playable = data.playable_path || data.save_path || '';
+        _upsertStagedUploadCard({
+          video_id: data.video_id,
+          filename: fname,
+          title: cleanTitle,
+          file_path: playable,
+          playable_path: playable,
+          file_size: data.file_size || 0,
+          platform: guessPlatform,
+          source_url: singleUrl,
+          social_metrics: data.social_metrics || {},
+          mtime: Date.now() / 1000,
+        });
+        lastAddedName = cleanTitle;
         successCount += 1;
-        queueContainer.style.display = 'block';
-        renderQueue();
-        resetBtn.style.display = 'block';
+        renderUnifiedHomeLibrary();
       } catch (itemErr) {
         clearInterval(pollTimer);
+        _extLiveDownloadingMap.delete(taskId);
+        renderUnifiedHomeLibrary();
         failedItems.push({ url: singleUrl, reason: itemErr.message || '解析失败' });
       }
     }
 
     if (successCount > 0) {
-      if (progStatus) progStatus.textContent = totalUrls > 1 ? `✅ 批量下载完成（成功 ${successCount}/${totalUrls}）` : '✅ 无水印视频下载完成！';
-      if (progPct) progPct.textContent = '100%';
-      if (progBar) progBar.style.width = '100%';
       if (failedItems.length === 0) {
         videoUrlInput.value = '';
         autoResizeUrlInput();
@@ -1072,19 +1121,16 @@ async function handleFetchVideoFromUrl() {
         videoUrlInput.value = failedItems.map(f => f.url).join('\n');
         autoResizeUrlInput();
       }
+      if (typeof loadDownloadsBox === 'function') loadDownloadsBox(true);
       fetchStorageSummary();
       if (totalUrls === 1) {
-        showToast(`✅ 已成功下载《${lastAddedName}》，可直接悬停「播放视频」预览，或点击左侧「开始处理」拆解分镜！`);
+        showToast(`✅ 《${lastAddedName}》已导入素材库，悬停可预览，点卡片「立即拆解」即可开始`);
       } else if (failedItems.length === 0) {
-        showToast(`✅ 批量解析完成！已导入 ${successCount} 个视频到处理队列`);
+        showToast(`✅ 批量解析完成！已导入 ${successCount} 个视频卡片到素材库`);
       } else {
         showToast(`⚠️ 已导入 ${successCount}/${totalUrls} 个视频，失败链接已保留在输入框`);
       }
-      setTimeout(() => {
-        if (progBox) progBox.style.display = 'none';
-      }, 1200);
     } else {
-      if (progBox) progBox.style.display = 'none';
       const firstErr = failedItems[0] ? failedItems[0].reason : '视频链接解析失败';
       showAppAlert(firstErr);
     }
@@ -1367,32 +1413,36 @@ function showWorkbenchBtn(idx, jobId, videoName = '') {
   }
 }
 
-// Reset / Abort
-resetBtn.addEventListener('click', () => {
-  if (state.isProcessing) {
-    state.stopRequested = true;
-    resetBtn.disabled = true;
-    resetBtn.textContent = '正在中止...';
-    if (state.activeJobId) {
-      fetch(`/api/jobs/${state.activeJobId}/cancel`, { method: 'POST' }).catch(() => {});
+// Reset / Abort (sidebar CTA removed; guard kept safe if element absent)
+if (resetBtn) {
+  resetBtn.addEventListener('click', () => {
+    if (state.isProcessing) {
+      state.stopRequested = true;
+      resetBtn.disabled = true;
+      resetBtn.textContent = '正在中止...';
+      if (state.activeJobId) {
+        fetch(`/api/jobs/${state.activeJobId}/cancel`, { method: 'POST' }).catch(() => {});
+      }
+      if (state.polling) {
+        clearInterval(state.polling);
+        state.polling = null;
+      }
+      if (typeof state._abortReject === 'function') {
+        state._abortReject(new Error("已中止"));
+        state._abortReject = null;
+      }
+    } else {
+      state.selectedFiles = [];
+      if (typeof _stagedUploadCards !== 'undefined') _stagedUploadCards.clear();
+      if (queueContainer) queueContainer.style.display = 'none';
+      resetBtn.style.display = 'none';
+      if (queueList) queueList.innerHTML = '';
+      if (fileInput) fileInput.value = '';
+      fetch('/api/pending-downloads/clear', { method: 'POST' }).catch(() => {});
+      if (typeof renderUnifiedHomeLibrary === 'function') renderUnifiedHomeLibrary();
     }
-    if (state.polling) {
-      clearInterval(state.polling);
-      state.polling = null;
-    }
-    if (typeof state._abortReject === 'function') {
-      state._abortReject(new Error("已中止"));
-      state._abortReject = null;
-    }
-  } else {
-    state.selectedFiles = [];
-    queueContainer.style.display = 'none';
-    resetBtn.style.display = 'none';
-    queueList.innerHTML = '';
-    fileInput.value = '';
-    fetch('/api/pending-downloads/clear', { method: 'POST' }).catch(() => {});
-  }
-});
+  });
+}
 
 async function loadPendingDownloads() {
   try {
@@ -1400,29 +1450,61 @@ async function loadPendingDownloads() {
     if (!resp.ok) return;
     const data = await resp.json();
     const items = data.items || [];
-    if (items.length > 0 && state.selectedFiles.length === 0) {
+    if (items.length > 0) {
       items.forEach(item => {
-        const sizeMB = item.file_size ? (item.file_size / (1024 * 1024)).toFixed(1) : '';
-        state.selectedFiles.push({
-          name: item.filename || '链接下载视频.mp4',
-          size: item.file_size || 0,
-          preUploadedVideoId: item.video_id,
-          playablePath: item.playable_path || item.save_path || '',
-          folderPath: item.downloads_dir || '',
-          statusClass: 'waiting',
-          statusText: `🔗 已下载${sizeMB ? ` (${sizeMB} MB)` : ''} · 等待拆解`
-        });
+        const fname = item.filename || '链接下载视频.mp4';
+        const playable = item.playable_path || item.save_path || '';
+        if (typeof _upsertStagedUploadCard === 'function') {
+          _upsertStagedUploadCard({
+            video_id: item.video_id,
+            filename: fname,
+            title: fname.replace(/\.(mp4|mov|mkv|webm|m4v|avi)$/i, '') || fname,
+            file_path: playable,
+            playable_path: playable,
+            file_size: item.file_size || 0,
+            platform: 'local',
+            mtime: (item.mtime || (Date.now() / 1000)),
+          });
+        }
       });
-      queueContainer.style.display = 'block';
-      renderQueue();
-      resetBtn.style.display = 'block';
+      if (typeof renderUnifiedHomeLibrary === 'function') renderUnifiedHomeLibrary();
     }
   } catch (e) {}
 }
-loadPendingDownloads();
+setTimeout(() => loadPendingDownloads(), 300);
 
-// Processing Logic
-startBtn.addEventListener('click', async () => {
+// Processing Logic (Unified Card-Based In-Place Extraction; sidebar button removed)
+if (startBtn) {
+  startBtn.addEventListener('click', async () => {
+    const all = typeof _getUnifiedVideoLibraryItems === 'function' ? _getUnifiedVideoLibraryItems() : [];
+    let targets = all.filter(x => x.status === 'pending' && x.kind === 'video' && _dlSelectedIds.has(x.id) && !_dlExtractStates.has(x._extractKey || x.file_path || ''));
+    if (!targets.length && typeof _stagedUploadCards !== 'undefined' && _stagedUploadCards.size > 0) {
+      targets = Array.from(_stagedUploadCards.values()).filter(x => !_dlExtractStates.has(x._extractKey || x.file_path || ''));
+    }
+    if (!targets.length) {
+      targets = all.filter(x => x.status === 'pending' && x.kind === 'video' && !_dlExtractStates.has(x._extractKey || x.file_path || ''));
+    }
+    if (!targets.length) {
+      return showToast('暂无待拆解视频，请先拖入本地视频、粘贴链接或用插件下载');
+    }
+    _dlSelectedIds.clear();
+    updateHistoryBatchUI();
+    _enqueueInPlaceDownloadExtract(targets.map(item => ({
+      extractKey: item._extractKey || item.file_path || (item.video_id ? `vid_${item.video_id}` : item.id),
+      file_path: item.file_path || item.playable_path || '',
+      video_id: item.video_id || '',
+      filename: item.filename || `${item.title || '视频'}.mp4`,
+      title: item.title || item.filename || '视频',
+      file_size: item.file_size || 0,
+      platform: item.platform || 'local',
+      social_metrics: item.social_metrics || {},
+      mtime: item.mtime || (Date.now() / 1000),
+    })));
+  });
+}
+
+// Legacy batch processor placeholder kept inactive (replaced by unified card extraction above)
+async function _legacyStartBtnUnused() {
   const pendingFiles = state.selectedFiles.filter(f => f.statusClass !== 'completed' && f.statusClass !== 'error');
   if (pendingFiles.length === 0) return showAppAlert('没有需要处理的文件！');
   if (state.isProcessing) return;
@@ -1456,6 +1538,7 @@ startBtn.addEventListener('click', async () => {
       threshold: threshold,
       min_scene_len: minSceneLen,
       enable_asr: enableAsr.checked,
+      enable_visual_tagging: enableVisualTag ? Boolean(enableVisualTag.checked) : true,
       asr_prompt: "",
       asr_model: asrModelSelect ? asrModelSelect.value : "qwen3_asr",
       ocr_mode: "phonetic",
@@ -1649,7 +1732,7 @@ startBtn.addEventListener('click', async () => {
       resetBtn.style.display = 'none';
     }
   }
-});
+}
 
 async function openPath(path) {
   try {
@@ -1734,11 +1817,32 @@ function getFilteredHistoryJobs() {
 }
 
 function updateHistoryBatchUI() {
-  if (historyBatchBar) {
-    historyBatchBar.style.display = historyBatchMode ? 'flex' : 'none';
-  }
   const isScriptExportMode = historyBatchMode && historySelectionPurpose === 'script_export';
   const isManageMode = historyBatchMode && historySelectionPurpose === 'manage';
+
+  const validJobIds = new Set(historyJobsCache.map(j => j.job_id));
+  for (const id of Array.from(selectedHistoryJobIds)) {
+    if (!validJobIds.has(id)) selectedHistoryJobIds.delete(id);
+  }
+  const allUnified = typeof _getUnifiedVideoLibraryItems === 'function' ? _getUnifiedVideoLibraryItems() : [];
+  const validPendingIds = new Set(
+    allUnified.filter(x => x.status === 'pending' && x.kind === 'video' && (x._extractKey || x.file_path)).map(x => x.id)
+  );
+  if (typeof _dlSelectedIds !== 'undefined') {
+    for (const id of Array.from(_dlSelectedIds)) {
+      if (!validPendingIds.has(id)) _dlSelectedIds.delete(id);
+    }
+  }
+  const pendingSelCount = typeof _dlSelectedIds !== 'undefined' ? _dlSelectedIds.size : 0;
+  const analyzedSelCount = selectedHistoryJobIds.size;
+  const totalSelCount = analyzedSelCount + pendingSelCount;
+
+  if (historyList) {
+    historyList.classList.toggle('is-batch-mode', historyBatchMode || totalSelCount > 0);
+  }
+  if (historyBatchBar) {
+    historyBatchBar.style.display = (historyBatchMode || totalSelCount > 0) ? 'flex' : 'none';
+  }
 
   if (historyScriptExportToggleBtn) {
     historyScriptExportToggleBtn.classList.toggle('is-active', isScriptExportMode);
@@ -1750,33 +1854,51 @@ function updateHistoryBatchUI() {
     historyBatchToggleBtn.classList.toggle('is-active', isManageMode);
     historyBatchToggleBtn.innerHTML = isManageMode ? '<span>完成管理</span>' : '<span>批量管理</span>';
   }
-  const filtered = getFilteredHistoryJobs();
-  const validIds = new Set(historyJobsCache.map(j => j.job_id));
-  for (const id of Array.from(selectedHistoryJobIds)) {
-    if (!validIds.has(id)) selectedHistoryJobIds.delete(id);
-  }
+
   if (historyBatchCount) {
-    historyBatchCount.textContent = isScriptExportMode
-      ? `脚本导出模式 · 已选 ${selectedHistoryJobIds.size} 个视频`
-      : `已选 ${selectedHistoryJobIds.size} 个`;
+    if (isScriptExportMode) {
+      historyBatchCount.textContent = `脚本导出模式 · 已选 ${analyzedSelCount} 个已拆解视频`;
+    } else if (pendingSelCount > 0 && analyzedSelCount > 0) {
+      historyBatchCount.textContent = `已选 ${analyzedSelCount} 个已拆解 + ${pendingSelCount} 个待拆解`;
+    } else if (pendingSelCount > 0) {
+      historyBatchCount.textContent = `已选 ${pendingSelCount} 个待拆解视频`;
+    } else {
+      historyBatchCount.textContent = `已选 ${analyzedSelCount} 个视频`;
+    }
   }
+
+  const visibleItems = typeof _getFilteredUnifiedLibraryItems === 'function' ? _getFilteredUnifiedLibraryItems() : [];
   if (historySelectAllChk) {
-    const filteredIds = filtered.map(j => j.job_id);
-    historySelectAllChk.checked = filteredIds.length > 0 && filteredIds.every(id => selectedHistoryJobIds.has(id));
+    const selectableAnalyzed = visibleItems.filter(x => x.status === 'analyzed' && x.job_id);
+    const selectablePending = isScriptExportMode
+      ? []
+      : visibleItems.filter(x => x.status === 'pending' && x.kind === 'video' && (x._extractKey || x.file_path) && !_dlExtractStates.has(x._extractKey || x.file_path));
+    const totalSelectable = selectableAnalyzed.length + selectablePending.length;
+    const allAnalyzedChecked = selectableAnalyzed.every(x => selectedHistoryJobIds.has(x.job_id));
+    const allPendingChecked = selectablePending.every(x => _dlSelectedIds.has(x.id));
+    historySelectAllChk.checked = totalSelectable > 0 && allAnalyzedChecked && allPendingChecked;
+  }
+
+  const homeBatchExtractBtn = document.getElementById('homeBatchExtractBtn');
+  if (homeBatchExtractBtn) {
+    homeBatchExtractBtn.style.display = (!isScriptExportMode && pendingSelCount > 0) ? 'inline-flex' : 'none';
+    const sp = homeBatchExtractBtn.querySelector('span');
+    if (sp) sp.textContent = `批量立即拆解 (${pendingSelCount})`;
   }
   if (historyBatchScriptExportBtn) {
-    historyBatchScriptExportBtn.disabled = selectedHistoryJobIds.size === 0;
-    const countSuffix = selectedHistoryJobIds.size > 0 ? ` (${selectedHistoryJobIds.size})` : '';
+    historyBatchScriptExportBtn.style.display = (isScriptExportMode || analyzedSelCount > 0 || pendingSelCount === 0) ? '' : 'none';
+    historyBatchScriptExportBtn.disabled = analyzedSelCount === 0;
+    const countSuffix = analyzedSelCount > 0 ? ` (${analyzedSelCount})` : '';
     const span = historyBatchScriptExportBtn.querySelector('span');
     if (span) span.textContent = `生成脚本总表${countSuffix}`;
   }
   if (historyBatchRetagBtn) {
-    historyBatchRetagBtn.style.display = isScriptExportMode ? 'none' : '';
-    historyBatchRetagBtn.disabled = selectedHistoryJobIds.size === 0;
+    historyBatchRetagBtn.style.display = (isScriptExportMode || analyzedSelCount === 0) ? 'none' : '';
+    historyBatchRetagBtn.disabled = analyzedSelCount === 0;
   }
   if (historyBatchDeleteBtn) {
-    historyBatchDeleteBtn.style.display = isScriptExportMode ? 'none' : '';
-    historyBatchDeleteBtn.disabled = selectedHistoryJobIds.size === 0;
+    historyBatchDeleteBtn.style.display = (isScriptExportMode || totalSelCount === 0) ? 'none' : '';
+    historyBatchDeleteBtn.disabled = totalSelCount === 0;
   }
 }
 
@@ -1796,170 +1918,43 @@ async function fetchHistoryJobs(highlightJobIds = null, scrollToHistory = false)
 }
 
 function renderHistoryJobs(jobs, highlightJobIds = null, scrollToHistory = false) {
-  if (!historyList) return;
-  if (historyCountTag) {
-    if (historySearchQuery.trim()) {
-      historyCountTag.textContent = `${jobs.length} / ${historyJobsCache.length} 个视频`;
-    } else {
-      historyCountTag.textContent = `${jobs.length} 个视频`;
-    }
-  }
-  if (!jobs || jobs.length === 0) {
-    const emptyMsg = historySearchQuery.trim()
-      ? `没有找到包含「${escapeHtml(historySearchQuery.trim())}」的历史视频。`
-      : '暂无历史处理记录。处理完成的视频会在此永久保存，方便随时打开工作台。';
-    historyList.innerHTML = `
-      <div style="padding: 24px 16px; text-align: center; color: var(--text-secondary); font-size: 13px; background: var(--control-bg); border-radius: var(--radius-card); border: 1px dashed var(--border-color);">
-        <span>${emptyMsg}</span>
-      </div>
-    `;
-    return;
-  }
-
-  let firstHighlightedEl = null;
-  historyList.innerHTML = '';
-  jobs.forEach(job => {
-    const item = document.createElement('div');
-    const isHighlighted = Boolean(highlightJobIds && highlightJobIds.has(job.job_id));
-    const isSelected = historyBatchMode && selectedHistoryJobIds.has(job.job_id);
-    item.className = `history-item${isHighlighted ? ' is-just-completed' : ''}${isSelected ? ' is-batch-selected' : ''}`;
-    item.dataset.jobId = job.job_id || '';
-    
-    let timeDisplay = '';
-    if (job.created_at) {
-      try {
-        const dt = new Date(job.created_at);
-        timeDisplay = `${dt.getMonth() + 1}月${dt.getDate()}日 ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
-      } catch (e) {
-        timeDisplay = '';
-      }
-    }
-    const metaInfo = [
-      `${job.scene_count || 0} 个分镜`,
-      timeDisplay
-    ].filter(Boolean).join(' · ');
-
-    const checkboxHtml = historyBatchMode
-      ? `<input type="checkbox" class="history-item-chk" ${isSelected ? 'checked' : ''} aria-label="选择视频">`
-      : '';
-
-    item.innerHTML = `
-      ${checkboxHtml}
-      <div class="history-meta">
-        <div class="history-title" title="${escapeHtml(job.video_filename || '视频')}">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent); flex-shrink: 0;"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M17 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></svg>
-          <span>${escapeHtml(job.video_filename || '视频')}</span>
-        </div>
-        <div class="history-desc">${metaInfo}</div>
-      </div>
-      <div class="history-actions">
-        <button class="workbench-btn open-wb-btn" style="padding: 5px 12px; font-size: 12px;" title="在新独立窗口中打开分镜工作台">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M17 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></svg>
-          <span>分镜工作台</span>
-        </button>
-        <button class="secondary-btn folder-wb-btn" style="padding: 5px 8px; font-size: 12px;" title="打开该视频分镜文件夹">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
-        </button>
-        <button class="secondary-btn del-wb-btn" style="padding: 5px 8px; font-size: 12px; color: #ef4444;" title="移除此历史记录">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
-        </button>
-      </div>
-    `;
-
-    if (historyBatchMode) {
-      const chk = item.querySelector('.history-item-chk');
-      const toggleSelect = () => {
-        if (selectedHistoryJobIds.has(job.job_id)) {
-          selectedHistoryJobIds.delete(job.job_id);
-        } else {
-          selectedHistoryJobIds.add(job.job_id);
-        }
-        if (chk) chk.checked = selectedHistoryJobIds.has(job.job_id);
-        item.classList.toggle('is-batch-selected', selectedHistoryJobIds.has(job.job_id));
-        updateHistoryBatchUI();
-      };
-      if (chk) {
-        chk.addEventListener('click', (e) => e.stopPropagation());
-        chk.addEventListener('change', toggleSelect);
-      }
-      item.addEventListener('click', (e) => {
-        if (e.target.closest('button')) return;
-        toggleSelect();
-      });
-    }
-
-    const openBtn = item.querySelector('.open-wb-btn');
-    if (openBtn) {
-      openBtn.onclick = () => openWorkbenchInWindow(job.job_id, job.video_filename);
-    }
-    const folderBtn = item.querySelector('.folder-wb-btn');
-    if (folderBtn) {
-      folderBtn.onclick = () => {
-        if (job.output_dir) openPath(job.output_dir);
-      };
-    }
-    const delBtn = item.querySelector('.del-wb-btn');
-    if (delBtn) {
-      delBtn.onclick = async (e) => {
-        e.stopPropagation();
-        const fname = job.video_filename || '此视频';
-        const confirmed = await showAppConfirm(`确定要删除《${fname}》的历史记录与分镜文件吗？\n（已加入爆款素材库的收藏不受任何影响）`, { confirmText: '确定删除', danger: true });
-        if (!confirmed) return;
-        try {
-          item.style.opacity = '0.35';
-          item.style.pointerEvents = 'none';
-          const res = await fetch(`/api/jobs/${job.job_id}/delete`, { method: 'POST' });
-          if (res.ok) {
-            selectedHistoryJobIds.delete(job.job_id);
-            showToast('已删除记录');
-            await fetchHistoryJobs();
-            fetchStorageSummary();
-          } else {
-            showToast('删除失败，请重试');
-            item.style.opacity = '1';
-            item.style.pointerEvents = 'auto';
-          }
-        } catch (err) {
-          console.error(err);
-          showToast('请求异常，请重试');
-          item.style.opacity = '1';
-          item.style.pointerEvents = 'auto';
-        }
-      };
-    }
-
-    if (isHighlighted && !firstHighlightedEl) {
-      firstHighlightedEl = item;
-    }
-    historyList.appendChild(item);
-  });
-
-  if (scrollToHistory && viewExtractor && viewExtractor.classList.contains('active')) {
-    requestAnimationFrame(() => {
-      const target = firstHighlightedEl || historyContainer;
-      if (target && typeof target.scrollIntoView === 'function') {
-        target.scrollIntoView({ behavior: 'smooth', block: firstHighlightedEl ? 'center' : 'start' });
-      }
-    });
+  if (typeof renderUnifiedHomeLibrary === 'function') {
+    renderUnifiedHomeLibrary(highlightJobIds, scrollToHistory);
   }
 }
 
+let _historySearchDebounceTimer = null;
 if (historySearchInput) {
   historySearchInput.addEventListener('input', () => {
     historySearchQuery = historySearchInput.value || '';
-    renderHistoryJobs(getFilteredHistoryJobs());
-    updateHistoryBatchUI();
+    if (_historySearchDebounceTimer) clearTimeout(_historySearchDebounceTimer);
+    _historySearchDebounceTimer = setTimeout(() => {
+      _historySearchDebounceTimer = null;
+      renderHistoryJobs(getFilteredHistoryJobs());
+      updateHistoryBatchUI();
+    }, 110);
   });
 }
+
+let _preScriptExportFilter = null;
 
 if (historyScriptExportToggleBtn) {
   historyScriptExportToggleBtn.addEventListener('click', () => {
     if (historyBatchMode && historySelectionPurpose === 'script_export') {
       historyBatchMode = false;
       selectedHistoryJobIds.clear();
+      if (_preScriptExportFilter !== null) {
+        if (typeof setHomeLibraryFilter === 'function') setHomeLibraryFilter(_preScriptExportFilter, false);
+        _preScriptExportFilter = null;
+      }
     } else {
       historyBatchMode = true;
       historySelectionPurpose = 'script_export';
+      if (typeof _dlSelectedIds !== 'undefined') _dlSelectedIds.clear();
+      if (typeof _dlFilter !== 'undefined' && _dlFilter !== 'analyzed') {
+        _preScriptExportFilter = _dlFilter;
+        if (typeof setHomeLibraryFilter === 'function') setHomeLibraryFilter('analyzed', false);
+      }
     }
     renderHistoryJobs(getFilteredHistoryJobs());
     updateHistoryBatchUI();
@@ -1971,9 +1966,14 @@ if (historyBatchToggleBtn) {
     if (historyBatchMode && historySelectionPurpose === 'manage') {
       historyBatchMode = false;
       selectedHistoryJobIds.clear();
+      if (typeof _dlSelectedIds !== 'undefined') _dlSelectedIds.clear();
     } else {
       historyBatchMode = true;
       historySelectionPurpose = 'manage';
+      if (_preScriptExportFilter !== null) {
+        if (typeof setHomeLibraryFilter === 'function') setHomeLibraryFilter(_preScriptExportFilter, false);
+        _preScriptExportFilter = null;
+      }
     }
     renderHistoryJobs(getFilteredHistoryJobs());
     updateHistoryBatchUI();
@@ -3042,6 +3042,11 @@ document.addEventListener('keydown', (e) => {
       if (typeof closeUpdateModal === 'function') closeUpdateModal();
       return;
     }
+    if (_isShown('extGuideModalOverlay')) {
+      e.preventDefault();
+      if (typeof closeExtensionGuideModal === 'function') closeExtensionGuideModal();
+      return;
+    }
     if (_isShown('rewriteModalOverlay')) {
       e.preventDefault();
       if (typeof closeRewriteModal === 'function') closeRewriteModal();
@@ -3088,13 +3093,20 @@ document.addEventListener('keydown', (e) => {
 
 if (historySelectAllChk) {
   historySelectAllChk.addEventListener('change', () => {
-    const filtered = getFilteredHistoryJobs();
+    const isScriptExportMode = historyBatchMode && historySelectionPurpose === 'script_export';
+    const visible = typeof _getFilteredUnifiedLibraryItems === 'function' ? _getFilteredUnifiedLibraryItems() : [];
+    const analyzedItems = visible.filter(x => x.status === 'analyzed' && x.job_id);
+    const pendingItems = isScriptExportMode
+      ? []
+      : visible.filter(x => x.status === 'pending' && x.kind === 'video' && (x._extractKey || x.file_path) && !_dlExtractStates.has(x._extractKey || x.file_path));
     if (historySelectAllChk.checked) {
-      filtered.forEach(j => selectedHistoryJobIds.add(j.job_id));
+      analyzedItems.forEach(x => selectedHistoryJobIds.add(x.job_id));
+      pendingItems.forEach(x => _dlSelectedIds.add(x.id));
     } else {
-      filtered.forEach(j => selectedHistoryJobIds.delete(j.job_id));
+      analyzedItems.forEach(x => selectedHistoryJobIds.delete(x.job_id));
+      pendingItems.forEach(x => _dlSelectedIds.delete(x.id));
     }
-    renderHistoryJobs(filtered);
+    renderHistoryJobs(getFilteredHistoryJobs());
     updateHistoryBatchUI();
   });
 }
@@ -3127,22 +3139,78 @@ if (historyBatchRetagBtn) {
 
 if (historyBatchDeleteBtn) {
   historyBatchDeleteBtn.addEventListener('click', async () => {
-    const ids = Array.from(selectedHistoryJobIds);
-    if (ids.length === 0) return;
-    const confirmed = await showAppConfirm(`确定要批量删除选中的 ${ids.length} 个历史视频及其分镜文件吗？\n（已加入爆款素材库的收藏不受影响）`, { confirmText: `删除 ${ids.length} 个`, danger: true });
+    const jobIds = Array.from(selectedHistoryJobIds);
+    const allUnified = typeof _getUnifiedVideoLibraryItems === 'function' ? _getUnifiedVideoLibraryItems() : [];
+    const pendingTargets = allUnified.filter(
+      x => x.status === 'pending' && x.kind === 'video' && _dlSelectedIds.has(x.id) && !_dlExtractStates.has(x._extractKey || x.file_path || '')
+    );
+    const totalCount = jobIds.length + pendingTargets.length;
+    if (totalCount === 0) return;
+
+    let confirmMsg = '';
+    if (jobIds.length > 0 && pendingTargets.length > 0) {
+      confirmMsg = `确定要批量删除选中的 ${jobIds.length} 个已拆解视频与 ${pendingTargets.length} 个待拆解视频吗？\n（本地原片及分镜文件将被移除，已加入爆款灵感库的收藏不受影响）`;
+    } else if (pendingTargets.length > 0) {
+      confirmMsg = `确定要批量删除选中的 ${pendingTargets.length} 个待拆解视频吗？\n（本地对应的待拆解原片文件将被一并删除）`;
+    } else {
+      confirmMsg = `确定要批量删除选中的 ${jobIds.length} 个历史视频及其分镜文件吗？\n（已加入爆款素材库的收藏不受影响）`;
+    }
+    const confirmed = await showAppConfirm(confirmMsg, { confirmText: `删除 ${totalCount} 个`, danger: true });
     if (!confirmed) return;
+
     historyBatchDeleteBtn.disabled = true;
+    stopDownloadsHoverVideo(true);
     try {
-      const res = await fetch('/api/jobs/batch-delete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ job_ids: ids })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) throw new Error(data.detail || '批量删除失败');
-      selectedHistoryJobIds.clear();
-      showToast(`🗑️ 已批量删除 ${data.deleted || ids.length} 个历史视频`);
-      await fetchHistoryJobs();
+      let deletedAnalyzed = 0;
+      let deletedPending = 0;
+      if (jobIds.length > 0) {
+        const res = await fetch('/api/jobs/batch-delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ job_ids: jobIds })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) throw new Error(data.detail || '批量删除拆解记录失败');
+        deletedAnalyzed = data.deleted || jobIds.length;
+        selectedHistoryJobIds.clear();
+      }
+      if (pendingTargets.length > 0) {
+        const filePaths = pendingTargets.map(x => x.file_path).filter(Boolean);
+        const videoIds = pendingTargets.map(x => x.video_id).filter(Boolean);
+        if (filePaths.length > 0 || videoIds.length > 0) {
+          const res = await fetch('/api/downloads/delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ file_paths: filePaths, video_ids: videoIds })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.ok) throw new Error(data.detail || '批量删除待拆解视频失败');
+        }
+        const rmIds = new Set(pendingTargets.map(x => x.id));
+        const rmPaths = new Set(filePaths);
+        const rmVids = new Set(videoIds);
+        for (const t of pendingTargets) {
+          _dlSelectedIds.delete(t.id);
+          if (t._extractKey) _stagedUploadCards.delete(t._extractKey);
+        }
+        for (const [k, stg] of Array.from(_stagedUploadCards.entries())) {
+          if (rmIds.has(stg.id) || (stg.file_path && rmPaths.has(stg.file_path)) || (stg.video_id && rmVids.has(stg.video_id))) {
+            _stagedUploadCards.delete(k);
+          }
+        }
+        if (Array.isArray(_dlRawItems)) {
+          _dlRawItems = _dlRawItems.filter(it => !rmIds.has(it.id) && !(it.file_path && rmPaths.has(it.file_path)));
+        }
+        if (_stagedUploadCards.size === 0 && resetBtn && !state.isProcessing) {
+          resetBtn.style.display = 'none';
+        }
+        deletedPending = pendingTargets.length;
+      }
+      const deletedTotal = deletedAnalyzed + deletedPending;
+      showToast(`🗑️ 已批量删除 ${deletedTotal} 个视频`);
+      if (jobIds.length > 0) await fetchHistoryJobs();
+      if (typeof loadDownloadsBox === 'function') await loadDownloadsBox(true);
+      renderUnifiedHomeLibrary();
       fetchStorageSummary();
     } catch (e) {
       showToast(e.message || '批量删除失败');
@@ -3360,6 +3428,61 @@ function _renderWorkbenchFormulaBanner(jobData) {
   }
 }
 
+function _getTagDimension(tag) {
+  const raw = String(tag || '').trim();
+  const clean = raw.replace(/^[^\u4e00-\u9fffA-Za-z0-9]+/, '').trim();
+  if (!clean) return 'visual';
+  if (typeof allPresetTags !== 'undefined' && Array.isArray(allPresetTags)) {
+    const found = allPresetTags.find(item => {
+      const n = String(item && item.tag || '').trim();
+      return n === raw || n === clean;
+    });
+    if (found && found.category === 'script') return 'script';
+    if (found && found.category === 'visual') return 'visual';
+  }
+  if (/使用动作/.test(clean)) return 'visual';
+  if (/^(需求|人群|痛点|场景|品类PK|USP|机制|权威背书|情绪)$/.test(clean)) return 'script';
+  return 'visual';
+}
+
+function _splitTagsVisualAndScript(list) {
+  const visual = [];
+  const script = [];
+  (list || []).forEach(t => {
+    const s = String(t || '').trim();
+    if (!s) return;
+    if (_getTagDimension(s) === 'script') {
+      if (!script.includes(s)) script.push(s);
+    } else {
+      if (!visual.includes(s)) visual.push(s);
+    }
+  });
+  return { visual, script };
+}
+
+function _buildSceneTagRowInnerHtml(sceneIndex, list) {
+  const { visual, script } = _splitTagsVisualAndScript(list);
+  const renderChips = (arr, kind) => arr.map(tag => `
+    <button class="scene-tag-btn selected ${_getTagStageClass(tag)} is-dim-${kind}"
+            data-tag-val="${escapeHtml(tag)}"
+            title="点击可移除此${kind === 'visual' ? '画面' : '文案'}标签"
+            onclick="handleSelectSceneTag(${sceneIndex}, '${escapeJsString(tag)}')">${escapeHtml(tag)} <span style="opacity:0.6;font-size:10px;margin-left:2px;">×</span></button>
+  `).join('');
+
+  const groups = [];
+  if (visual.length > 0) {
+    groups.push(`<span class="scene-tag-dim-group"><span class="scene-tag-dim-label is-visual">画面：</span>${renderChips(visual, 'visual')}</span>`);
+  }
+  if (script.length > 0) {
+    groups.push(`<span class="scene-tag-dim-group"><span class="scene-tag-dim-label is-script">文案：</span>${renderChips(script, 'script')}</span>`);
+  }
+
+  return `
+    ${groups.length > 0 ? groups.join('') : '<span class="scene-tag-empty-hint">暂无标签</span>'}
+    <button class="scene-tag-btn scene-tag-add-btn" onclick="openSceneTagPicker(event, ${sceneIndex})" title="为当前镜头选择或新增标签">+</button>
+  `;
+}
+
 function renderWorkbenchTagFilters(scenes) {
   _renderWorkbenchFormulaBanner(currentWorkbenchData);
   renderWorkbenchTimeline(scenes);
@@ -3394,14 +3517,35 @@ function renderWorkbenchTagFilters(scenes) {
     wbActiveTagFilter = '全部';
   }
 
-  const sortedTags = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
-  const pillsHtml = [
-    `<button type="button" class="wb-filter-pill ${wbActiveTagFilter === '全部' ? 'active' : ''}" data-wb-tag="全部">全部 (${scenes.length})</button>`,
-    ...sortedTags.map(([tag, cnt]) => `<button type="button" class="wb-filter-pill ${wbActiveTagFilter === tag ? 'active' : ''}" data-wb-tag="${escapeHtml(tag)}">${escapeHtml(tag)} (${cnt})</button>`),
-    (counts.size > 0 && untaggedCount > 0) ? `<button type="button" class="wb-filter-pill ${wbActiveTagFilter === '__untagged__' ? 'active' : ''}" data-wb-tag="__untagged__">无标签 (${untaggedCount})</button>` : ''
-  ].filter(Boolean).join('');
+  const visualEntries = [];
+  const scriptEntries = [];
+  Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .forEach(entry => {
+      if (_getTagDimension(entry[0]) === 'script') scriptEntries.push(entry);
+      else visualEntries.push(entry);
+    });
 
-  wbTagFilterBar.innerHTML = `<span class="wb-filter-label">筛选：</span>${pillsHtml}`;
+  const mkPill = ([tag, cnt], kind) =>
+    `<button type="button" class="wb-filter-pill is-dim-${kind} ${wbActiveTagFilter === tag ? 'active' : ''}" data-wb-tag="${escapeHtml(tag)}">${escapeHtml(tag)} (${cnt})</button>`;
+
+  const parts = [
+    `<button type="button" class="wb-filter-pill ${wbActiveTagFilter === '全部' ? 'active' : ''}" data-wb-tag="全部">全部 (${scenes.length})</button>`,
+  ];
+  if (visualEntries.length > 0) {
+    parts.push(`<span class="wb-filter-group-label">画面：</span>`);
+    parts.push(...visualEntries.map(e => mkPill(e, 'visual')));
+  }
+  if (scriptEntries.length > 0) {
+    if (visualEntries.length > 0) parts.push(`<span class="wb-filter-sep"></span>`);
+    parts.push(`<span class="wb-filter-group-label">文案：</span>`);
+    parts.push(...scriptEntries.map(e => mkPill(e, 'script')));
+  }
+  if (counts.size > 0 && untaggedCount > 0) {
+    parts.push(`<button type="button" class="wb-filter-pill ${wbActiveTagFilter === '__untagged__' ? 'active' : ''}" data-wb-tag="__untagged__">无标签 (${untaggedCount})</button>`);
+  }
+
+  wbTagFilterBar.innerHTML = `<span class="wb-filter-label">筛选：</span>${parts.join('')}`;
   wbTagFilterBar.style.display = 'flex';
 
   wbTagFilterBar.querySelectorAll('.wb-filter-pill').forEach(btn => {
@@ -4301,7 +4445,7 @@ let _autoplayHintShown = false;
 
 function _syncHoverAudioToggleButtons() {
   const isOn = !_wbHoverUserMuted;
-  ['wbHoverAudioToggleBtn', 'favHoverAudioToggleBtn', 'dlHoverAudioToggleBtn'].forEach(id => {
+  ['wbHoverAudioToggleBtn', 'favHoverAudioToggleBtn'].forEach(id => {
     const btn = document.getElementById(id);
     if (!btn) return;
     btn.classList.toggle('is-on', isOn);
@@ -4691,14 +4835,7 @@ function renderWorkbench(data) {
           <!-- Tag Toolbar & All-in-one Favorite -->
           <div class="scene-card-toolbar">
             <div class="tag-pills-row" id="tags-row-${scene.index}">
-              <span style="font-size: 11px; color: var(--text-secondary); margin-right: 4px;">AI 标签:</span>
-              ${selectedTagList.length > 0 ? selectedTagList.map(tag => `
-                <button class="scene-tag-btn selected ${_getTagStageClass(tag)}" 
-                        data-tag-val="${escapeHtml(tag)}"
-                        title="点击可移除此标签"
-                        onclick="handleSelectSceneTag(${scene.index}, '${escapeJsString(tag)}')">${escapeHtml(tag)} <span style="opacity:0.6;font-size:10px;margin-left:2px;">×</span></button>
-              `).join('') : '<span style="font-size: 11px; color: var(--text-tertiary, var(--text-secondary));">暂无标签</span>'}
-              <button class="scene-tag-btn scene-tag-add-btn" onclick="openSceneTagPicker(event, ${scene.index})" title="为当前镜头选择或新增标签">+</button>
+              ${_buildSceneTagRowInnerHtml(scene.index, selectedTagList)}
             </div>
 
             <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
@@ -6281,43 +6418,104 @@ function checkUrlParameters() {
 let _extInboxTimer = null;
 let _extInboxBusy = false;
 let _lastExtDownloadOnlySeq = -1;
+// Live downloading cards (from browser extension push OR top URL import OR local upload)
+const _extLiveDownloadingMap = new Map();
+// Staged local drops / URL imports awaiting extraction (rendered as normal pending video cards)
+const _stagedUploadCards = new Map();
+
+function _upsertStagedUploadCard(meta) {
+  if (!meta) return;
+  const exKey = meta.file_path || (meta.video_id ? `vid_${meta.video_id}` : `stg_${Date.now()}`);
+  const id = `stg_${meta.video_id || Math.abs(Array.from(exKey).reduce((a, c) => ((a << 5) - a + c.charCodeAt(0)) | 0, 0))}`;
+  _stagedUploadCards.set(exKey, {
+    id,
+    _extractKey: exKey,
+    kind: 'video',
+    status: 'pending',
+    video_id: meta.video_id || '',
+    filename: meta.filename || `${meta.title || '视频'}.mp4`,
+    title: meta.title || (meta.filename || '视频').replace(/\.(mp4|mov|mkv|webm|m4v|avi)$/i, ''),
+    file_path: meta.file_path || meta.playable_path || '',
+    playable_path: meta.playable_path || meta.file_path || '',
+    cover_path: meta.cover_path || '',
+    file_size: Number(meta.file_size || 0),
+    duration: 0,
+    mtime: Number(meta.mtime || (Date.now() / 1000)),
+    created_at: _formatShortDateTime(new Date(Number(meta.mtime || (Date.now() / 1000)) * 1000).toISOString()),
+    platform: meta.platform || 'local',
+    source_url: meta.source_url || '',
+    author: (meta.social_metrics && meta.social_metrics.author) || '',
+    social_metrics: meta.social_metrics || {},
+  });
+}
+
+function _patchLiveDownloadCardDom(dlId) {
+  const item = _extLiveDownloadingMap.get(dlId);
+  if (!item || _currentViewName !== 'extractor') return;
+  const pct = Math.max(5, Math.min(99, Math.round(Number(item.percent || 15))));
+  const note = item.status_text || '正在下载视频...';
+  const nodes = document.querySelectorAll('#viewExtractor [data-dl-id]');
+  nodes.forEach(el => {
+    if (el.getAttribute('data-dl-id') !== dlId) return;
+    const pctEl = el.querySelector('.dl-dl-percent');
+    const fillEl = el.querySelector('.dl-dl-fill');
+    const noteEl = el.querySelector('.dl-dl-note');
+    const pillEl = el.querySelector('.dl-status-pill, .dl-list-badge');
+    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (fillEl) fillEl.style.width = `${pct}%`;
+    if (noteEl) noteEl.textContent = note;
+    if (pillEl) pillEl.textContent = `下载中 ${pct}%`;
+  });
+}
 
 function _renderExtensionDownloadingBar(downloadingList) {
-  let box = document.getElementById('extDownloadingProgressHost');
-  if (!downloadingList || downloadingList.length === 0) {
-    if (box) box.style.display = 'none';
-    return;
+  const incoming = Array.isArray(downloadingList) ? downloadingList : [];
+  const incomingIds = new Set(incoming.map(it => it.push_id).filter(Boolean));
+  let structureChanged = false;
+
+  // Remove completed/stale extension push downloading cards (preserve local URL/upload cards prefixed dl_/up_)
+  for (const [key, val] of Array.from(_extLiveDownloadingMap.entries())) {
+    if (val._fromExtPush && !incomingIds.has(key)) {
+      _extLiveDownloadingMap.delete(key);
+      structureChanged = true;
+    }
   }
-  if (queueContainer) queueContainer.style.display = 'block';
-  if (!box && queueList && queueList.parentElement) {
-    box = document.createElement('div');
-    box.id = 'extDownloadingProgressHost';
-    box.style.cssText = 'display:flex;flex-direction:column;gap:8px;margin-bottom:10px;';
-    queueList.parentElement.insertBefore(box, queueList);
+
+  for (const it of incoming) {
+    if (!it || !it.push_id) continue;
+    const lowUrl = (it.page_url || '').toLowerCase();
+    const platform = lowUrl.includes('douyin') ? 'douyin' : (lowUrl.includes('xiaohongshu') ? 'xhs' : (lowUrl.includes('bilibili') ? 'bilibili' : 'web'));
+    const existing = _extLiveDownloadingMap.get(it.push_id);
+    if (!existing) {
+      _extLiveDownloadingMap.set(it.push_id, {
+        id: it.push_id,
+        _fromExtPush: true,
+        kind: 'video',
+        status: 'downloading',
+        filename: it.filename || it.title || '浏览器推送视频',
+        title: it.title || it.filename || '浏览器推送视频',
+        percent: Math.max(5, Math.min(99, Number(it.percent || 15))),
+        status_text: it.status_text || '正在高速下载视频...',
+        platform,
+        source_url: it.page_url || '',
+        social_metrics: it.social_metrics || {},
+        created_at: it.created_at || _formatShortDateTime(new Date().toISOString()),
+        mtime: Number(it.created_ts || (Date.now() / 1000)),
+      });
+      structureChanged = true;
+    } else {
+      existing.percent = Math.max(5, Math.min(99, Number(it.percent || existing.percent || 15)));
+      existing.status_text = it.status_text || existing.status_text;
+      if (it.title) existing.title = it.title;
+      _patchLiveDownloadCardDom(it.push_id);
+    }
   }
-  if (!box) return;
-  box.style.display = 'flex';
-  box.innerHTML = downloadingList.map(it => {
-    const pct = Math.max(5, Math.min(99, Number(it.percent || 15)));
-    const title = escapeHtml((it.title || '浏览器推送视频').slice(0, 34));
-    const st = escapeHtml(it.status_text || '正在高速下载视频...');
-    return `
-      <div class="file-item has-progress" style="border: 1px solid var(--accent-border); background: var(--accent-soft);">
-        <div class="file-item-top">
-          <span class="file-name">🧩 正在接收：${title}</span>
-          <span class="queue-progress-pct">${pct}%</span>
-        </div>
-        <div class="queue-progress-wrap">
-          <div class="queue-progress-meta">
-            <span class="queue-progress-msg">${st}</span>
-          </div>
-          <div class="url-dl-progress-track">
-            <div class="url-dl-progress-fill" style="width:${pct}%;"></div>
-          </div>
-        </div>
-      </div>
-    `;
-  }).join('');
+
+  if (structureChanged && _currentViewName === 'extractor' && typeof renderUnifiedHomeLibrary === 'function') {
+    renderUnifiedHomeLibrary();
+  } else if (structureChanged && typeof _updateDownloadsBadges === 'function') {
+    _updateDownloadsBadges();
+  }
 }
 
 async function pollExtensionInbox() {
@@ -6328,7 +6526,7 @@ async function pollExtensionInbox() {
     if (!resp.ok) return;
     const data = await resp.json();
     _renderExtensionDownloadingBar(Array.isArray(data.downloading_items) ? data.downloading_items : []);
-    // Auto-refresh Downloads Inbox immediately whenever browser extension starts/finishes a download-only item
+    // Auto-refresh unified library immediately whenever browser extension starts/finishes a download-only item
     const nextDlSeq = Number(data.download_only_seq || 0);
     const nextDlActive = Number(data.download_only_active || 0);
     if (nextDlSeq !== _lastExtDownloadOnlySeq || nextDlActive > 0) {
@@ -6341,30 +6539,50 @@ async function pollExtensionInbox() {
     if (items.length === 0) return;
 
     const ackIds = [];
-    let addedCount = 0;
-    let shouldAutoStart = false;
+    const autoExtractEntries = [];
+    let stagedCount = 0;
     let lastAddedName = '';
 
     for (const item of items) {
       ackIds.push(item.push_id);
+      _extLiveDownloadingMap.delete(item.push_id);
       if (item.status === 'ready' && item.video_id) {
-        const exists = state.selectedFiles.some(f => f.preUploadedVideoId === item.video_id);
-        if (!exists) {
-          const sizeMB = item.file_size ? (item.file_size / (1024 * 1024)).toFixed(1) : '';
-          state.selectedFiles.push({
-            name: item.filename || '浏览器推送视频.mp4',
-            size: item.file_size || 0,
-            preUploadedVideoId: item.video_id,
-            playablePath: item.playable_path || '',
-            folderPath: item.downloads_dir || '',
-            statusClass: 'waiting',
-            statusText: `🧩 浏览器推送${sizeMB ? ` (${sizeMB} MB)` : ''} · 等待拆解`
+        const fname = item.filename || '浏览器推送视频.mp4';
+        const cleanTitle = fname.replace(/\.(mp4|mov|mkv|webm|m4v|avi)$/i, '') || item.title || fname;
+        const lowUrl = (item.page_url || '').toLowerCase();
+        const platform = (item.social_metrics && item.social_metrics.platform)
+          || (lowUrl.includes('douyin') ? 'douyin' : (lowUrl.includes('xiaohongshu') ? 'xhs' : (lowUrl.includes('bilibili') ? 'bilibili' : 'web')));
+        const playable = item.playable_path || '';
+        const exKey = playable || `vid_${item.video_id}`;
+        lastAddedName = cleanTitle;
+
+        if (item.auto_process !== false) {
+          autoExtractEntries.push({
+            extractKey: exKey,
+            file_path: playable,
+            video_id: item.video_id,
+            filename: fname,
+            title: cleanTitle,
+            file_size: item.file_size || 0,
+            platform,
+            source_url: item.page_url || '',
+            social_metrics: item.social_metrics || {},
+            mtime: Number(item.created_ts || (Date.now() / 1000)),
           });
-          addedCount += 1;
-          lastAddedName = item.filename || '浏览器推送视频.mp4';
-        }
-        if (item.auto_process) {
-          shouldAutoStart = true;
+        } else {
+          _upsertStagedUploadCard({
+            video_id: item.video_id,
+            filename: fname,
+            title: cleanTitle,
+            file_path: playable,
+            playable_path: playable,
+            file_size: item.file_size || 0,
+            platform,
+            source_url: item.page_url || '',
+            social_metrics: item.social_metrics || {},
+            mtime: Number(item.created_ts || (Date.now() / 1000)),
+          });
+          stagedCount += 1;
         }
       } else if (item.status === 'failed') {
         showToast(`⚠️ 浏览器推送解析失败：${item.error || '未能提取视频流'}`);
@@ -6379,24 +6597,19 @@ async function pollExtensionInbox() {
       }).catch(() => {});
     }
 
-    if (addedCount > 0) {
-      if (queueContainer) queueContainer.style.display = 'block';
-      if (resetBtn) resetBtn.style.display = 'block';
-      if (startBtn && !state.isProcessing) startBtn.disabled = false;
-      renderQueue();
+    if (autoExtractEntries.length > 0) {
       fetchStorageSummary();
+      _enqueueInPlaceDownloadExtract(autoExtractEntries);
+    } else if (stagedCount > 0) {
+      fetchStorageSummary();
+      renderUnifiedHomeLibrary();
       showToast(
-        addedCount > 1
-          ? `🧩 已从浏览器接收 ${addedCount} 条视频并加入队列`
-          : `🧩 已从浏览器接收：《${lastAddedName}》`
+        stagedCount > 1
+          ? `🧩 已接收 ${stagedCount} 条浏览器视频到素材库`
+          : `🧩 已接收：《${lastAddedName}》`
       );
-      if (shouldAutoStart && !state.isProcessing && startBtn && !startBtn.disabled) {
-        setTimeout(() => {
-          if (!state.isProcessing && state.selectedFiles.length > 0 && startBtn && !startBtn.disabled) {
-            startBtn.click();
-          }
-        }, 380);
-      }
+    } else {
+      renderUnifiedHomeLibrary();
     }
   } catch (e) {
     // Ignore transient polling errors
@@ -6407,7 +6620,7 @@ async function pollExtensionInbox() {
 
 function startExtensionInboxPoller() {
   if (_extInboxTimer || document.body.classList.contains('standalone-mode')) return;
-  _extInboxTimer = setInterval(pollExtensionInbox, 900);
+  _extInboxTimer = setInterval(pollExtensionInbox, 1800);
 
   // Dedicated Web Worker heartbeat: resists Chromium/WebView2 minimized-window timer throttling
   try {
@@ -6421,7 +6634,7 @@ function startExtensionInboxPoller() {
       if (typeof state._activePollOnce === 'function') {
         state._activePollOnce();
       }
-      if (tickCount % 2 === 0) {
+      if (document.hidden && tickCount % 2 === 0) {
         pollExtensionInbox();
       }
     };
@@ -6471,6 +6684,14 @@ async function fetchLocalVersionInfo() {
     const extTag = document.getElementById('updateExtVerTag');
     if (extTag && cur.extension_version) {
       extTag.textContent = `当前内置 v${cur.extension_version}`;
+    }
+    const sbExtVer = document.getElementById('sidebarExtVerTag');
+    if (sbExtVer && cur.extension_version) {
+      sbExtVer.textContent = `v${cur.extension_version}`;
+    }
+    const modalExtVer = document.getElementById('extGuideVerTag');
+    if (modalExtVer && cur.extension_version) {
+      modalExtVer.textContent = `v${cur.extension_version}`;
     }
   } catch (e) {}
 }
@@ -6720,6 +6941,66 @@ async function runOnlineHotUpdate() {
     if (headline) headline.textContent = '更新失败（原版本未受任何影响）';
     _setUpdateModalProgress(false);
     showToast(`更新失败：${e.message || e}`);
+  }
+}
+
+let _extGuideBrowser = 'chrome';
+
+function openExtensionGuideModal() {
+  const overlay = document.getElementById('extGuideModalOverlay');
+  if (!overlay) return;
+  overlay.style.display = 'flex';
+  selectExtensionGuideBrowser(_extGuideBrowser, true);
+}
+
+function closeExtensionGuideModal() {
+  const overlay = document.getElementById('extGuideModalOverlay');
+  if (overlay) overlay.style.display = 'none';
+}
+
+function selectExtensionGuideBrowser(browserKey, instant = false) {
+  _extGuideBrowser = browserKey === 'edge' ? 'edge' : 'chrome';
+  const url = _extGuideBrowser === 'edge' ? 'edge://extensions/' : 'chrome://extensions/';
+  const urlEl = document.getElementById('extGuideUrlText');
+  if (urlEl) urlEl.textContent = url;
+  const inp = document.getElementById('extGuideBrowserInput');
+  if (inp) inp.value = _extGuideBrowser;
+  const seg = document.getElementById('extGuideBrowserSeg');
+  if (seg) {
+    seg.querySelectorAll('.param-seg-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.value === _extGuideBrowser);
+    });
+    if (typeof _positionSegThumb === 'function') {
+      requestAnimationFrame(() => _positionSegThumb(seg, '.param-seg-btn.active', instant));
+    }
+  }
+}
+
+async function copyExtGuideUrl(btnEl) {
+  const url = _extGuideBrowser === 'edge' ? 'edge://extensions/' : 'chrome://extensions/';
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(url);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    if (btnEl) {
+      btnEl.classList.add('is-copied');
+      const sp = btnEl.querySelector('span');
+      if (sp) sp.textContent = '已复制 ✓';
+      setTimeout(() => {
+        btnEl.classList.remove('is-copied');
+        if (sp) sp.textContent = '复制地址';
+      }, 1800);
+    }
+    showToast(`已复制 ${url}，请粘贴到浏览器地址栏打开`);
+  } catch (e) {
+    showToast(`请手动在浏览器地址栏输入 ${url}`);
   }
 }
 
@@ -7527,19 +7808,7 @@ function _rerenderSceneTagRow(sceneIndex) {
   if (!row) return;
   const raw = (sceneSelectedTags[sceneIndex] || '').trim();
   const list = raw ? raw.split(',').map(x => x.trim()).filter(Boolean) : [];
-  const pillsHtml = list.length > 0
-    ? list.map(tag => `
-        <button class="scene-tag-btn selected ${_getTagStageClass(tag)}"
-                data-tag-val="${escapeHtml(tag)}"
-                title="点击可移除此标签"
-                onclick="handleSelectSceneTag(${sceneIndex}, '${escapeJsString(tag)}')">${escapeHtml(tag)} <span style="opacity:0.6;font-size:10px;margin-left:2px;">×</span></button>
-      `).join('')
-    : '<span style="font-size: 11px; color: var(--text-tertiary, var(--text-secondary));">暂无标签</span>';
-  row.innerHTML = `
-    <span style="font-size: 11px; color: var(--text-secondary); margin-right: 4px;">AI 标签:</span>
-    ${pillsHtml}
-    <button class="scene-tag-btn scene-tag-add-btn" onclick="openSceneTagPicker(event, ${sceneIndex})" title="为当前镜头选择或新增标签">+</button>
-  `;
+  row.innerHTML = _buildSceneTagRowInnerHtml(sceneIndex, list);
 }
 
 function _collectAvailableTagsForPicker() {
@@ -8127,29 +8396,45 @@ const _ONBOARDING_STEPS = [
     icon: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>',
     zh: {
       title: '三组清晰参数，按需一键调节',
-      desc: '左侧依次配置「动图 GIF 画质帧率」「语音识别提取口播（自动字幕纠错）」与「导出目录」。调好后点击下方「开始处理」即可。',
-      tip: '开启「提取口播文案」会自动结合画面字幕与本地模型协同校对错别字。'
+      desc: '左侧依次配置「动图 GIF 画质帧率」「AI 识别与打标（口播提取 / 画面智能打标）」与「导出与下载目录」。调好后在右侧视频卡片点「立即拆解」即可。',
+      tip: '关闭「画面智能打标」可跳过视觉模型进一步提速；需要时随时可对已拆解视频一键重打标。'
     },
     en: {
       title: 'Three Clean Parameter Groups',
-      desc: 'Configure GIF resolution & FPS, AI speech transcription with automatic subtitle correction, and export folder here, then click Start Processing.',
-      tip: 'Speech extraction fuses OCR subtitles and local AI to auto-correct homophones.'
+      desc: 'Configure GIF resolution & FPS, AI speech & visual tagging toggles, and export/download folders here, then click Extract directly on any video card.',
+      tip: 'Turn off Visual Auto-Tagging for even faster splits; you can always batch re-tag later.'
     }
   },
   {
-    selector: '#history-container .history-header-bar',
+    selector: '#sidebarExtGuideCard',
+    placement: 'right',
+    pad: 5,
+    icon: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>',
+    zh: {
+      title: '内置浏览器插件，刷爆款一键下载',
+      desc: '点击这里即可打开 3 步安装引导（支持 Chrome / Edge）。装好后在抖音、小红书、巨量创意、蝉妈妈等网页可直接一键无水印下载或推送拆解，并自动采集赞评藏转数据。',
+      tip: '支持软件热更新自动同步，30 秒即可完成安装。'
+    },
+    en: {
+      title: 'Companion Browser Extension (Chrome / Edge)',
+      desc: 'Click here for the 3-step visual setup guide. Download watermark-free videos & engagement stats with one click on Douyin, Xiaohongshu, TikTok, and more.',
+      tip: 'Stays synced automatically with every hot update.'
+    }
+  },
+  {
+    selector: '#history-container .home-lib-header',
     placement: 'top',
     pad: 8,
     icon: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>',
     zh: {
-      title: '历史视频、全画幅工作台与多表导出',
-      desc: '拆解完成的视频会沉淀在此，点开即可进入左大屏视频 + 右分镜同步拉片工作台；点击右侧「脚本导出」或「批量管理」勾选多条视频，可导出完整脚本表或多子表分镜 Excel（支持逐镜取消勾选）。',
-      tip: '支持通过顶部搜索框按视频名、口播台词或 AI 标签快速检索。'
+      title: '统一视频素材库、工作台与多表导出',
+      desc: '拆解完成的视频与插件下载的原片都会以封面卡片整齐汇聚在此，悬停即可原声预览；待拆解原片支持原地一键拆解，已拆解视频点击即进工作台，也可点「脚本导出」导出完整脚本表或多子表分镜 Excel。',
+      tip: '支持按「全部 / 已拆解 / 待拆解」切换筛选，并支持按视频名、博主、口播台词或 AI 标签搜索。'
     },
     en: {
-      title: 'History, Full-Video Workbench & Multi-Sheet Export',
-      desc: 'All processed videos stay here for instant full-video workbench review. Select videos via Script Export or Batch Manage to export full scripts or multi-sheet storyboards with per-scene checkboxes.',
-      tip: 'Use the search bar to filter by filename, transcript, or AI tags.'
+      title: 'Unified Video Library, Workbench & Multi-Sheet Export',
+      desc: 'Both downloaded originals and analyzed videos appear here as hover-playable video cards. Extract pending videos in place, open analyzed ones in the Workbench, or export full scripts and multi-sheet storyboards to Excel.',
+      tip: 'Filter by All / Analyzed / Pending or search by title, creator, transcript, or AI tags.'
     }
   },
   {
@@ -8457,6 +8742,73 @@ let _dlViewMode = 'grid';
 let _dlSelectedIds = new Set();
 let _dlHoverVideoEl = null;
 let _dlHoverHostEl = null;
+let _dlHoverDelayTimer = null;
+let _dlScrollResumeTimer = null;
+let _dlIsScrolling = false;
+let _lastHomeGridRenderSig = '';
+const HOME_HOVER_VIDEO_PAUSED_KEY = 'scenegif_home_hover_video_paused';
+let _homeHoverVideoPaused = (() => {
+  try {
+    return localStorage.getItem(HOME_HOVER_VIDEO_PAUSED_KEY) === '1';
+  } catch (e) {
+    return false;
+  }
+})();
+
+function _syncHomeHoverPreviewToggleBtn() {
+  const btn = document.getElementById('dlHoverPreviewToggleBtn');
+  if (!btn) return;
+  const isPlaying = !_homeHoverVideoPaused;
+  btn.classList.toggle('is-on', isPlaying);
+  const playIcon = btn.querySelector('.preview-icon-play');
+  const pauseIcon = btn.querySelector('.preview-icon-pause');
+  const label = btn.querySelector('.preview-toggle-text');
+  if (playIcon) playIcon.style.display = isPlaying ? '' : 'none';
+  if (pauseIcon) pauseIcon.style.display = isPlaying ? 'none' : '';
+  if (label) label.textContent = isPlaying ? '播放' : '暂停';
+  btn.title = isPlaying
+    ? '当前：悬停卡片自动播放视频（点击暂停，滚动更流畅）'
+    : '当前：已暂停悬停播放视频（点击恢复播放）';
+}
+
+function toggleHomeHoverVideoPreview() {
+  _homeHoverVideoPaused = !_homeHoverVideoPaused;
+  try {
+    localStorage.setItem(HOME_HOVER_VIDEO_PAUSED_KEY, _homeHoverVideoPaused ? '1' : '0');
+  } catch (e) {}
+  if (_homeHoverVideoPaused) {
+    stopDownloadsHoverVideo(true);
+  }
+  _syncHomeHoverPreviewToggleBtn();
+  showToast(_homeHoverVideoPaused ? '已暂停悬停播放视频' : '已开启悬停播放视频');
+}
+
+_syncHomeHoverPreviewToggleBtn();
+
+// Scroll-aware smoothness guard: cancel pending/active hover video & skip card hover repaints while scrolling
+if (viewExtractor) {
+  viewExtractor.addEventListener('scroll', () => {
+    if (_dlHoverDelayTimer) {
+      clearTimeout(_dlHoverDelayTimer);
+      _dlHoverDelayTimer = null;
+    }
+    if (_dlHoverHostEl) {
+      stopDownloadsHoverVideo(false);
+    }
+    if (!_dlIsScrolling) {
+      _dlIsScrolling = true;
+      const g = document.getElementById('dlCardGrid');
+      if (g) g.classList.add('is-scrolling');
+    }
+    if (_dlScrollResumeTimer) clearTimeout(_dlScrollResumeTimer);
+    _dlScrollResumeTimer = setTimeout(() => {
+      _dlScrollResumeTimer = null;
+      _dlIsScrolling = false;
+      const g = document.getElementById('dlCardGrid');
+      if (g) g.classList.remove('is-scrolling');
+    }, 140);
+  }, { passive: true });
+}
 // In-place background extraction state keyed by absolute file_path
 const _dlExtractStates = new Map();
 const _dlExtractQueue = [];
@@ -8492,9 +8844,20 @@ function _getEffectiveDownloadItems() {
   return Array.isArray(_dlRawItems) ? _dlRawItems : [];
 }
 
-function stopDownloadsHoverVideo() {
+function stopDownloadsHoverVideo(releaseSrc = false) {
+  if (_dlHoverDelayTimer) {
+    clearTimeout(_dlHoverDelayTimer);
+    _dlHoverDelayTimer = null;
+  }
   if (_dlHoverVideoEl) {
     try { _dlHoverVideoEl.pause(); } catch (e) {}
+    if (releaseSrc) {
+      try {
+        _dlHoverVideoEl.removeAttribute('src');
+        _dlHoverVideoEl.dataset.srcUrl = '';
+        _dlHoverVideoEl.load();
+      } catch (e) {}
+    }
     _dlHoverVideoEl.classList.remove('is-ready');
     if (_dlHoverVideoEl.parentNode) _dlHoverVideoEl.parentNode.removeChild(_dlHoverVideoEl);
   }
@@ -8503,41 +8866,53 @@ function stopDownloadsHoverVideo() {
 
 function handleDownloadCardHover(hostEl, filePath, isEnter) {
   if (!isEnter) {
+    if (_dlHoverDelayTimer) {
+      clearTimeout(_dlHoverDelayTimer);
+      _dlHoverDelayTimer = null;
+    }
     if (_dlHoverHostEl === hostEl) stopDownloadsHoverVideo();
     return;
   }
-  if (!hostEl || !filePath) return;
-  stopDownloadsHoverVideo();
-  if (!_dlHoverVideoEl) {
-    _dlHoverVideoEl = document.createElement('video');
-    _dlHoverVideoEl.className = 'dl-card-hover-video';
-    _dlHoverVideoEl.playsInline = true;
-    _dlHoverVideoEl.loop = true;
-    _dlHoverVideoEl.preload = 'auto';
+  if (_homeHoverVideoPaused || _dlIsScrolling || !hostEl || !filePath) return;
+  if (_dlHoverDelayTimer) {
+    clearTimeout(_dlHoverDelayTimer);
+    _dlHoverDelayTimer = null;
   }
-  const url = `/api/media?path=${encodeURIComponent(filePath)}`;
-  _dlHoverHostEl = hostEl;
-  _dlHoverVideoEl.muted = _wbHoverUserMuted;
-  _dlHoverVideoEl.classList.remove('is-ready');
-  if (_dlHoverVideoEl.dataset.srcUrl !== url) {
-    _dlHoverVideoEl.dataset.srcUrl = url;
-    _dlHoverVideoEl.src = url;
-  }
-  hostEl.appendChild(_dlHoverVideoEl);
-  const showWhenReady = () => {
-    if (_dlHoverHostEl === hostEl && _dlHoverVideoEl) {
-      _dlHoverVideoEl.classList.add('is-ready');
+  _dlHoverDelayTimer = setTimeout(() => {
+    _dlHoverDelayTimer = null;
+    if (_homeHoverVideoPaused || _dlIsScrolling || !hostEl.isConnected) return;
+    stopDownloadsHoverVideo(false);
+    if (!_dlHoverVideoEl) {
+      _dlHoverVideoEl = document.createElement('video');
+      _dlHoverVideoEl.className = 'dl-card-hover-video';
+      _dlHoverVideoEl.playsInline = true;
+      _dlHoverVideoEl.loop = true;
+      _dlHoverVideoEl.preload = 'metadata';
     }
-  };
-  _dlHoverVideoEl.onplaying = showWhenReady;
-  _dlHoverVideoEl.onloadeddata = showWhenReady;
-  try { _dlHoverVideoEl.currentTime = 0; } catch (e) {}
-  _dlHoverVideoEl.play().catch(() => {
-    if (_dlHoverVideoEl) {
-      _dlHoverVideoEl.muted = true;
-      _dlHoverVideoEl.play().catch(() => {});
+    const url = `/api/media?path=${encodeURIComponent(filePath)}`;
+    _dlHoverHostEl = hostEl;
+    _dlHoverVideoEl.muted = _wbHoverUserMuted;
+    _dlHoverVideoEl.classList.remove('is-ready');
+    if (_dlHoverVideoEl.dataset.srcUrl !== url) {
+      _dlHoverVideoEl.dataset.srcUrl = url;
+      _dlHoverVideoEl.src = url;
     }
-  });
+    hostEl.appendChild(_dlHoverVideoEl);
+    const showWhenReady = () => {
+      if (_dlHoverHostEl === hostEl && _dlHoverVideoEl && !_homeHoverVideoPaused) {
+        _dlHoverVideoEl.classList.add('is-ready');
+      }
+    };
+    _dlHoverVideoEl.onplaying = showWhenReady;
+    _dlHoverVideoEl.onloadeddata = showWhenReady;
+    try { _dlHoverVideoEl.currentTime = 0; } catch (e) {}
+    _dlHoverVideoEl.play().catch(() => {
+      if (_dlHoverVideoEl && !_homeHoverVideoPaused) {
+        _dlHoverVideoEl.muted = true;
+        _dlHoverVideoEl.play().catch(() => {});
+      }
+    });
+  }, 180);
 }
 
 function handleDownloadPosterMeta(videoEl, itemId) {
@@ -8564,18 +8939,195 @@ async function loadDownloadsBox(silent = false) {
       dirEl.title = _dlDirPath || '';
     }
     _updateDownloadsBadges();
-    if (_currentViewName === 'downloads') {
-      renderDownloadsBox();
+    if (_currentViewName === 'extractor') {
+      renderUnifiedHomeLibrary();
     }
   } catch (e) {
     if (!silent) console.warn('loadDownloadsBox failed:', e);
   }
 }
 
+function _formatShortDateTime(isoOrStr) {
+  if (!isoOrStr) return '';
+  if (/^\d{2}-\d{2}\s+\d{2}:\d{2}/.test(String(isoOrStr))) return String(isoOrStr);
+  try {
+    const dt = new Date(isoOrStr);
+    if (!Number.isNaN(dt.getTime())) {
+      const mo = String(dt.getMonth() + 1).padStart(2, '0');
+      const dy = String(dt.getDate()).padStart(2, '0');
+      const hh = String(dt.getHours()).padStart(2, '0');
+      const mm = String(dt.getMinutes()).padStart(2, '0');
+      return `${mo}-${dy} ${hh}:${mm}`;
+    }
+  } catch (e) {}
+  return '';
+}
+
+function _parseSortTs(isoOrMtime) {
+  if (typeof isoOrMtime === 'number' && Number.isFinite(isoOrMtime)) return isoOrMtime * 1000;
+  if (!isoOrMtime) return 0;
+  const t = Date.parse(isoOrMtime);
+  return Number.isFinite(t) ? t : 0;
+}
+
+function _getUnifiedVideoLibraryItems() {
+  const dlItems = _getEffectiveDownloadItems();
+  const dlByJobId = new Map();
+  const seenDownloadingIds = new Set();
+  const seenExtractKeys = new Set();
+  const seenFilePaths = new Set();
+  const combined = [];
+
+  // 1. Live in-memory downloading cards (extension push / URL import / local upload)
+  for (const [id, liveIt] of _extLiveDownloadingMap.entries()) {
+    seenDownloadingIds.add(id);
+    combined.push(Object.assign({}, liveIt, {
+      id,
+      _extractKey: '',
+      playable_path: '',
+      _sortTs: _parseSortTs(liveIt.mtime) || Date.now(),
+    }));
+  }
+
+  // 2. Items from /api/downloads/list (active download_only, pending disk videos, analyzed links, image sets)
+  for (const it of dlItems) {
+    if (!it) continue;
+    if (it.status === 'downloading') {
+      if (seenDownloadingIds.has(it.id)) continue;
+      seenDownloadingIds.add(it.id);
+      combined.push(Object.assign({}, it, {
+        _extractKey: '',
+        playable_path: '',
+        _sortTs: _parseSortTs(it.mtime) || Date.now(),
+      }));
+    } else if (it.kind === 'images') {
+      combined.push(Object.assign({}, it, {
+        _extractKey: '',
+        playable_path: '',
+        _sortTs: _parseSortTs(it.mtime),
+      }));
+    } else if (it.status === 'analyzed' && it.job_id) {
+      if (!dlByJobId.has(it.job_id)) dlByJobId.set(it.job_id, it);
+      if (it.file_path) seenFilePaths.add(it.file_path);
+    } else {
+      const exKey = it.file_path || it.id;
+      const exState = _dlExtractStates.get(exKey);
+      if (exState) seenExtractKeys.add(exKey);
+      if (it.file_path) seenFilePaths.add(it.file_path);
+      combined.push(Object.assign({}, it, {
+        status: 'pending',
+        _extractKey: exKey,
+        playable_path: it.file_path || '',
+        _sortTs: (exState && exState.startedAt) || _parseSortTs(it.mtime),
+      }));
+    }
+  }
+
+  // 3. Staged local drops / URL imports awaiting extraction (deduped against disk downloads)
+  for (const [exKey, stg] of _stagedUploadCards.entries()) {
+    if (stg.file_path && seenFilePaths.has(stg.file_path)) continue;
+    const exState = _dlExtractStates.get(exKey);
+    if (exState) seenExtractKeys.add(exKey);
+    if (stg.file_path) seenFilePaths.add(stg.file_path);
+    combined.push(Object.assign({}, stg, {
+      _extractKey: exKey,
+      _sortTs: (exState && exState.startedAt) || _parseSortTs(stg.mtime),
+    }));
+  }
+
+  // 4. Standalone in-place extracting cards (e.g. browser extension push not yet listed in downloads dir)
+  for (const [exKey, exState] of _dlExtractStates.entries()) {
+    if (seenExtractKeys.has(exKey)) continue;
+    if (exState.file_path && seenFilePaths.has(exState.file_path)) continue;
+    seenExtractKeys.add(exKey);
+    combined.push({
+      id: `ex_${exKey}`,
+      _extractKey: exKey,
+      kind: 'video',
+      status: 'pending',
+      video_id: exState.video_id || '',
+      filename: exState.filename || `${exState.title || '视频'}.mp4`,
+      title: exState.title || exState.filename || '正在拆解视频',
+      file_path: exState.file_path || '',
+      playable_path: exState.file_path || '',
+      cover_path: '',
+      file_size: Number(exState.file_size || 0),
+      duration: 0,
+      mtime: (exState.startedAt || Date.now()) / 1000,
+      created_at: _formatShortDateTime(new Date(exState.startedAt || Date.now()).toISOString()),
+      platform: exState.platform || 'web',
+      source_url: exState.source_url || '',
+      author: (exState.social_metrics && exState.social_metrics.author) || '',
+      social_metrics: exState.social_metrics || {},
+      _sortTs: exState.startedAt || Date.now(),
+    });
+  }
+
+  // 5. All analyzed jobs from SQLite history (merged with matched download metadata)
+  const seenJobIds = new Set();
+  for (const job of (historyJobsCache || [])) {
+    if (!job || !job.job_id || seenJobIds.has(job.job_id)) continue;
+    seenJobIds.add(job.job_id);
+    const matchedDl = dlByJobId.get(job.job_id) || null;
+    const rawName = job.video_filename || (matchedDl && matchedDl.filename) || '视频';
+    const cleanTitle = rawName.replace(/\.(mp4|mov|mkv|webm|m4v|avi)$/i, '') || rawName;
+    const mergedSm = Object.assign(
+      {},
+      (matchedDl && matchedDl.social_metrics) || {},
+      job.social_metrics || {}
+    );
+    const playablePath = job.video_path || (matchedDl && matchedDl.file_path) || '';
+    const coverPath = job.cover_path || (matchedDl && matchedDl.cover_path) || '';
+    const platform = mergedSm.platform || (matchedDl && matchedDl.platform) || 'local';
+    const author = mergedSm.author || (matchedDl && matchedDl.author) || '';
+    const duration = Number(job.duration || (matchedDl && matchedDl.duration) || 0);
+    combined.push({
+      id: `job_${job.job_id}`,
+      _extractKey: '',
+      kind: 'video',
+      status: 'analyzed',
+      job_id: job.job_id,
+      filename: rawName,
+      title: cleanTitle,
+      file_path: (matchedDl && matchedDl.file_path) || playablePath,
+      playable_path: playablePath,
+      cover_path: coverPath,
+      output_dir: job.output_dir || '',
+      file_size: (matchedDl && matchedDl.file_size) || 0,
+      duration,
+      scene_count: Number(job.scene_count || 0),
+      created_at: _formatShortDateTime(job.created_at) || (matchedDl && matchedDl.created_at) || '',
+      search_text: job.search_text || '',
+      product_name: job.product_name || '',
+      platform,
+      author,
+      social_metrics: mergedSm,
+      _sortTs: _parseSortTs(job.created_at) || _parseSortTs(matchedDl && matchedDl.mtime),
+    });
+  }
+
+  // Fallback for analyzed items reported by downloads endpoint before historyJobsCache finishes loading
+  for (const [jid, dlIt] of dlByJobId.entries()) {
+    if (seenJobIds.has(jid)) continue;
+    seenJobIds.add(jid);
+    combined.push(Object.assign({}, dlIt, {
+      _extractKey: '',
+      playable_path: dlIt.file_path || '',
+      output_dir: '',
+      search_text: '',
+      _sortTs: _parseSortTs(dlIt.mtime),
+    }));
+  }
+
+  // Strictly newest -> oldest across ALL videos (analyzed, pending, downloading, extracting, images)
+  combined.sort((a, b) => (b._sortTs || 0) - (a._sortTs || 0));
+  return combined;
+}
+
 function _updateDownloadsBadges() {
-  const items = _getEffectiveDownloadItems();
+  const items = _getUnifiedVideoLibraryItems();
   const total = items.length;
-  const pending = items.filter(x => x.status === 'pending').length;
+  const pending = items.filter(x => x.status === 'pending' || x.status === 'downloading').length;
   const analyzed = items.filter(x => x.status === 'analyzed').length;
   const images = items.filter(x => x.kind === 'images').length;
   const downloading = items.filter(x => x.status === 'downloading').length;
@@ -8584,13 +9136,18 @@ function _updateDownloadsBadges() {
 
   if (dlBadge) {
     if (activeCount > 0) {
+      dlBadge.style.display = 'inline-flex';
       dlBadge.classList.add('is-busy');
       dlBadge.innerHTML = `<span class="dl-badge-ring"></span><span>${activeCount}</span>`;
       dlBadge.title = extracting > 0 ? `正在拆解 ${extracting} 条素材` : `正在下载 ${downloading} 条素材`;
+    } else if (pending > 0) {
+      dlBadge.style.display = 'inline-flex';
+      dlBadge.classList.remove('is-busy');
+      dlBadge.textContent = String(pending);
+      dlBadge.title = `${pending} 条待拆解原片`;
     } else {
       dlBadge.classList.remove('is-busy');
-      dlBadge.textContent = String(pending > 0 ? pending : total);
-      dlBadge.title = '';
+      dlBadge.style.display = 'none';
     }
   }
 
@@ -8600,27 +9157,149 @@ function _updateDownloadsBadges() {
   setTxt('dlCountAnalyzed', analyzed);
   setTxt('dlCountImages', images);
 
-  const summary = document.getElementById('dlHeaderSummary');
-  if (summary) {
-    const activeSuffix = extracting > 0 ? ` · 正在原地拆解 ${extracting} 条` : '';
-    summary.textContent = `共 ${total} 条素材 · ${pending} 条待拆解 · ${analyzed} 条已拆解${activeSuffix}`;
+  const imgFilterBtn = document.getElementById('homeFilterImagesBtn');
+  if (imgFilterBtn) {
+    imgFilterBtn.style.display = (images > 0 || _dlFilter === 'images') ? 'inline-flex' : 'none';
   }
 }
 
-function _getFilteredDownloadItems() {
-  const all = _getEffectiveDownloadItems();
-  const qEl = document.getElementById('dlSearchInput');
-  const q = qEl ? qEl.value.trim().toLowerCase() : '';
+function _getFilteredUnifiedLibraryItems() {
+  const all = _getUnifiedVideoLibraryItems();
+  const q = (historySearchQuery || '').trim().toLowerCase();
+  const isScriptExportMode = historyBatchMode && historySelectionPurpose === 'script_export';
   return all.filter(item => {
+    if (isScriptExportMode && item.status !== 'analyzed') return false;
     if (_dlFilter === 'pending' && item.status !== 'pending' && item.status !== 'downloading') return false;
     if (_dlFilter === 'analyzed' && item.status !== 'analyzed') return false;
     if (_dlFilter === 'images' && item.kind !== 'images') return false;
     if (q) {
-      const hay = `${item.title || ''} ${item.filename || ''} ${item.author || ''} ${_dlPlatformLabel(item.platform)}`.toLowerCase();
+      const hay = `${item.title || ''} ${item.filename || ''} ${item.author || ''} ${item.search_text || ''} ${item.product_name || ''} ${_dlPlatformLabel(item.platform)}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
+}
+
+function _getFilteredDownloadItems() {
+  return _getFilteredUnifiedLibraryItems();
+}
+
+function setHomeLibraryFilter(filterKey, shouldRender = true) {
+  _dlFilter = filterKey || 'all';
+  if (historyBatchMode && historySelectionPurpose === 'script_export' && _dlFilter !== 'analyzed') {
+    historyBatchMode = false;
+    selectedHistoryJobIds.clear();
+    _preScriptExportFilter = null;
+  }
+  document.querySelectorAll('#homeLibFilters .home-filter-pill').forEach(btn => {
+    btn.classList.toggle('active', (btn.dataset.homeFilter || 'all') === _dlFilter);
+  });
+  if (shouldRender) {
+    renderUnifiedHomeLibrary();
+    updateHistoryBatchUI();
+  }
+}
+
+function toggleUnifiedItemSelect(kind, idOrJobId) {
+  if (kind === 'analyzed') {
+    if (selectedHistoryJobIds.has(idOrJobId)) selectedHistoryJobIds.delete(idOrJobId);
+    else selectedHistoryJobIds.add(idOrJobId);
+  } else {
+    if (_dlSelectedIds.has(idOrJobId)) _dlSelectedIds.delete(idOrJobId);
+    else _dlSelectedIds.add(idOrJobId);
+  }
+  renderUnifiedHomeLibrary();
+  updateHistoryBatchUI();
+}
+
+async function deleteSingleHistoryJobCard(jobId, title, btnEl) {
+  if (!jobId) return;
+  const confirmed = await showAppConfirm(
+    `确定要删除《${title || '此视频'}》的拆解记录与分镜文件吗？\n（已加入爆款灵感库的收藏不受任何影响）`,
+    { confirmText: '确定删除', danger: true }
+  );
+  if (!confirmed) return;
+  const card = btnEl ? btnEl.closest('.dl-card, .dl-list-row') : null;
+  if (card) {
+    card.style.opacity = '0.35';
+    card.style.pointerEvents = 'none';
+  }
+  try {
+    const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/delete`, { method: 'POST' });
+    if (res.ok) {
+      selectedHistoryJobIds.delete(jobId);
+      showToast('已删除拆解记录');
+      await fetchHistoryJobs();
+      loadDownloadsBox(true);
+      fetchStorageSummary();
+    } else {
+      showToast('删除失败，请重试');
+      if (card) { card.style.opacity = '1'; card.style.pointerEvents = 'auto'; }
+    }
+  } catch (err) {
+    console.error(err);
+    showToast('请求异常，请重试');
+    if (card) { card.style.opacity = '1'; card.style.pointerEvents = 'auto'; }
+  }
+}
+
+async function deleteSinglePendingMediaCard(itemId, exKey, filePath, videoId, title, isImages, btnEl) {
+  if (exKey && _dlExtractStates.has(exKey)) {
+    showToast('正在拆解中，请稍后再删除');
+    return;
+  }
+  const label = isImages ? '图文集' : '待拆解视频';
+  const desc = isImages
+    ? `确定要删除图文集《${title || '此素材'}》吗？\n（本地下载目录中的图片文件夹将被一并删除）`
+    : `确定要删除待拆解视频《${title || '此视频'}》吗？\n（本地对应的待拆解原片文件将被一并删除）`;
+  const confirmed = await showAppConfirm(desc, { confirmText: '确定删除', danger: true });
+  if (!confirmed) return;
+
+  stopDownloadsHoverVideo(true);
+  const card = btnEl ? btnEl.closest('.dl-card, .dl-list-row') : null;
+  if (card) {
+    card.style.opacity = '0.35';
+    card.style.pointerEvents = 'none';
+  }
+  try {
+    if (filePath || videoId) {
+      const res = await fetch('/api/downloads/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          file_paths: filePath ? [filePath] : [],
+          video_ids: videoId ? [videoId] : [],
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok || (Array.isArray(data.errors) && data.errors.length > 0 && !(data.deleted > 0))) {
+        throw new Error((data.errors && data.errors[0]) || data.detail || '删除失败，请重试');
+      }
+    }
+
+    if (exKey) _stagedUploadCards.delete(exKey);
+    for (const [k, stg] of Array.from(_stagedUploadCards.entries())) {
+      if ((itemId && stg.id === itemId) || (filePath && stg.file_path === filePath) || (videoId && stg.video_id === videoId)) {
+        _stagedUploadCards.delete(k);
+      }
+    }
+    if (itemId) _dlSelectedIds.delete(itemId);
+    if (Array.isArray(_dlRawItems)) {
+      _dlRawItems = _dlRawItems.filter(it => (itemId ? it.id !== itemId : true) && (filePath ? it.file_path !== filePath : true));
+    }
+    if (_stagedUploadCards.size === 0 && resetBtn && !state.isProcessing) {
+      resetBtn.style.display = 'none';
+    }
+    renderUnifiedHomeLibrary();
+    updateHistoryBatchUI();
+    showToast(`已删除${label}`);
+    if (typeof loadDownloadsBox === 'function') loadDownloadsBox(true);
+    fetchStorageSummary();
+  } catch (err) {
+    console.error(err);
+    showToast(err.message || '删除失败，请重试');
+    if (card) { card.style.opacity = '1'; card.style.pointerEvents = 'auto'; }
+  }
 }
 
 function _renderDownloadMetricSvg(type) {
@@ -8630,22 +9309,63 @@ function _renderDownloadMetricSvg(type) {
   return '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
 }
 
-function renderDownloadsBox() {
-  stopDownloadsHoverVideo();
+function renderUnifiedHomeLibrary(highlightJobIds = null, scrollToHistory = false) {
   _updateDownloadsBadges();
 
-  const items = _getFilteredDownloadItems();
+  const allItems = _getUnifiedVideoLibraryItems();
+  const items = _getFilteredUnifiedLibraryItems();
   const grid = document.getElementById('dlCardGrid');
   const listWrap = document.getElementById('dlListWrap');
   const listBody = document.getElementById('dlListBody');
   const emptyEl = document.getElementById('dlEmptyState');
+  const emptyTitle = document.getElementById('homeEmptyTitle');
+  const emptyDesc = document.getElementById('homeEmptyDesc');
 
-  _syncDownloadsBatchBar();
+  if (historyCountTag) {
+    if ((historySearchQuery || '').trim() || _dlFilter !== 'all') {
+      historyCountTag.textContent = `${items.length} / ${allItems.length} 个`;
+    } else {
+      historyCountTag.textContent = `${allItems.length} 个视频`;
+    }
+  }
+
+  updateHistoryBatchUI();
+
+  const isScriptExportMode = historyBatchMode && historySelectionPurpose === 'script_export';
+  const hlSig = highlightJobIds ? Array.from(highlightJobIds).sort().join(',') : '';
+  const itemsSig = items.map(it => {
+    const exKey = it._extractKey || it.file_path || '';
+    const ex = exKey ? _dlExtractStates.get(exKey) : null;
+    const sel = (it.status === 'analyzed' && it.job_id) ? selectedHistoryJobIds.has(it.job_id) : _dlSelectedIds.has(it.id);
+    const sm = it.social_metrics || {};
+    return `${it.id}|${it.status}|${it.job_id || ''}|${it.scene_count || 0}|${it.title || ''}|${it.cover_path || ''}|${ex ? `${ex.status}:${ex.cancelling ? 1 : 0}` : ''}|${sel ? 1 : 0}|${sm.likes || ''}:${sm.comments || ''}:${sm.collects || ''}`;
+  }).join('~');
+  const nextSig = `${_dlViewMode}#${_dlFilter}#${(historySearchQuery || '').trim()}#${historyBatchMode ? 1 : 0}#${isScriptExportMode ? 1 : 0}#${hlSig}#${itemsSig}`;
+  if (nextSig === _lastHomeGridRenderSig && !scrollToHistory) {
+    return;
+  }
+  _lastHomeGridRenderSig = nextSig;
+  stopDownloadsHoverVideo();
 
   if (!items.length) {
     if (grid) grid.style.display = 'none';
     if (listWrap) listWrap.style.display = 'none';
     if (emptyEl) emptyEl.style.display = 'flex';
+    if (emptyTitle && emptyDesc) {
+      if ((historySearchQuery || '').trim()) {
+        emptyTitle.textContent = '没有找到匹配的视频';
+        emptyDesc.textContent = `未找到包含「${historySearchQuery.trim()}」的视频名、博主、台词或标签。`;
+      } else if (_dlFilter === 'pending') {
+        emptyTitle.textContent = '暂无待拆解原片';
+        emptyDesc.textContent = '用浏览器插件点击「仅下载」，下载的视频会先出现在这里，点卡片「立即拆解」即可原地完成拆解。';
+      } else if (_dlFilter === 'analyzed') {
+        emptyTitle.textContent = '暂无已拆解视频';
+        emptyDesc.textContent = '拖入视频、粘贴链接或从待拆解卡片点「立即拆解」，完成后即可直接进入分镜工作台。';
+      } else {
+        emptyTitle.textContent = '暂无视频素材';
+        emptyDesc.textContent = '拖入本地视频、粘贴链接解析，或用浏览器插件一键下载，所有视频都会整齐汇聚在这里。';
+      }
+    }
     return;
   }
   if (emptyEl) emptyEl.style.display = 'none';
@@ -8656,12 +9376,24 @@ function renderDownloadsBox() {
     if (!grid) return;
 
     grid.innerHTML = items.map(item => {
-      const exState = item.file_path ? _dlExtractStates.get(item.file_path) : null;
+      const exKey = item._extractKey || item.file_path || '';
+      const exState = exKey ? _dlExtractStates.get(exKey) : null;
       const isExtracting = Boolean(exState && exState.status === 'extracting');
       const isQueued = Boolean(exState && exState.status === 'queued');
       const isBusyExtract = isExtracting || isQueued;
-      const isSelected = _dlSelectedIds.has(item.id);
-      const canSelect = item.kind === 'video' && item.status !== 'downloading' && !isBusyExtract && Boolean(item.file_path);
+      const isAnalyzed = item.status === 'analyzed' && Boolean(item.job_id);
+      const isPendingVideo = item.status === 'pending' && item.kind === 'video';
+      const isHighlighted = Boolean(highlightJobIds && item.job_id && highlightJobIds.has(item.job_id));
+
+      const isSelected = isAnalyzed
+        ? selectedHistoryJobIds.has(item.job_id)
+        : (isPendingVideo && _dlSelectedIds.has(item.id));
+      const canSelect = isAnalyzed
+        ? true
+        : (!isScriptExportMode && isPendingVideo && !isBusyExtract && Boolean(exKey));
+
+      const selKind = isAnalyzed ? 'analyzed' : 'pending';
+      const selKey = isAnalyzed ? item.job_id : item.id;
       const sm = item.social_metrics || {};
       const likes = sm.likes || '';
       const comments = sm.comments || '';
@@ -8670,19 +9402,21 @@ function renderDownloadsBox() {
       const durStr = _dlFormatDur(item.duration);
       const sizeStr = _dlFormatSize(item.file_size);
       const bottomChip = [durStr, sizeStr].filter(Boolean).join(' · ');
-      const safePath = escapeJsString(item.file_path || '');
+      const playablePath = item.playable_path || item.file_path || '';
+      const safePlayablePath = escapeJsString(playablePath);
+      const safeExKey = escapeJsString(exKey);
       const coverUrl = item.cover_path
         ? `/api/media?path=${encodeURIComponent(item.cover_path)}`
-        : (item.file_path && item.kind === 'video' ? `/api/downloads/thumb?path=${encodeURIComponent(item.file_path)}` : '');
+        : (playablePath && item.kind === 'video' ? `/api/downloads/thumb?path=${encodeURIComponent(playablePath)}` : '');
 
-      let statusPillHtml = '<span class="dl-status-pill" data-dl-ex="pill">待拆解</span>';
+      let statusPillHtml = '<span class="dl-status-pill is-pending" data-dl-ex="pill">待拆解</span>';
       if (isExtracting) {
         statusPillHtml = `<span class="dl-status-pill is-extracting" data-dl-ex="pill"><span class="dl-status-dot"></span><span>拆解中 ${exState.progress || 0}%</span></span>`;
       } else if (isQueued) {
         statusPillHtml = `<span class="dl-status-pill is-queued" data-dl-ex="pill">排队拆解中</span>`;
       } else if (item.status === 'downloading') {
         statusPillHtml = `<span class="dl-status-pill is-downloading">下载中 ${item.percent || 15}%</span>`;
-      } else if (item.status === 'analyzed') {
+      } else if (isAnalyzed) {
         statusPillHtml = `<span class="dl-status-pill is-analyzed">已拆解 · ${item.scene_count || 0}镜</span>`;
       } else if (item.kind === 'images') {
         statusPillHtml = `<span class="dl-status-pill is-images">图文 · ${item.image_count || 1}张</span>`;
@@ -8693,7 +9427,7 @@ function renderDownloadsBox() {
 
       const posterHtml = coverUrl
         ? `<img class="dl-card-poster" src="${coverUrl}" alt="${escapeHtml(item.title)}" loading="lazy" decoding="async">`
-        : '';
+        : `<div class="dl-card-poster-fallback"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="3" width="20" height="14" rx="2"/><polygon points="10 7 15 10 10 13 10 7"/></svg></div>`;
 
       const downloadingOverlay = item.status === 'downloading' ? `
         <div class="dl-downloading-overlay">
@@ -8726,33 +9460,55 @@ function renderDownloadsBox() {
 
       let ctaHtml = '';
       if (isExtracting) {
-        ctaHtml = `<button type="button" class="dl-card-cta is-muted" data-dl-ex="cta" disabled>拆解中 ${exState.progress || 0}%...</button>`;
+        if (exState.cancelling) {
+          ctaHtml = `<button type="button" class="dl-card-cta is-stop" data-dl-ex="cta" disabled>正在停止...</button>`;
+        } else {
+          ctaHtml = `<button type="button" class="dl-card-cta is-stop" data-dl-ex="cta" onclick="event.stopPropagation(); stopCardInPlaceExtract('${safeExKey}')" title="点击立即停止当前拆解"><span class="dl-stop-sq"></span><span>停止拆解</span></button>`;
+        }
       } else if (isQueued) {
-        ctaHtml = `<button type="button" class="dl-card-cta is-muted" data-dl-ex="cta" disabled>排队等待拆解...</button>`;
+        ctaHtml = `<button type="button" class="dl-card-cta is-cancel-queue" data-dl-ex="cta" onclick="event.stopPropagation(); stopCardInPlaceExtract('${safeExKey}')" title="点击取消该视频的排队拆解">取消排队</button>`;
       } else if (item.status === 'downloading') {
         ctaHtml = `<button type="button" class="dl-card-cta is-muted" disabled>正在下载...</button>`;
-      } else if (item.status === 'analyzed' && item.job_id) {
+      } else if (isAnalyzed) {
         ctaHtml = `<button type="button" class="dl-card-cta is-workbench" onclick="event.stopPropagation(); openWorkbench('${escapeJsString(item.job_id)}')">打开工作台 →</button>`;
       } else if (item.kind === 'images') {
         ctaHtml = `<button type="button" class="dl-card-cta is-workbench" onclick="event.stopPropagation(); handleDownloadImagesPreview('${escapeJsString(item.id)}')">查看图集 (${item.image_count || 1}张)</button>`;
       } else {
-        ctaHtml = `<button type="button" class="dl-card-cta is-extract" onclick="event.stopPropagation(); sendSingleDownloadToQueue('${safePath}', '${escapeJsString(item.title)}')">立即拆解</button>`;
+        ctaHtml = `<button type="button" class="dl-card-cta is-extract" onclick="event.stopPropagation(); startCardInPlaceExtract('${safeExKey}')">立即拆解</button>`;
       }
 
-      const hoverHandlers = (item.kind === 'video' && item.file_path && item.status !== 'downloading')
-        ? `onmouseenter="handleDownloadCardHover(this, '${safePath}', true)" onmouseleave="handleDownloadCardHover(this, '${safePath}', false)"`
+      const folderAction = isAnalyzed && item.output_dir
+        ? `openPath('${escapeJsString(item.output_dir)}')`
+        : 'openDownloadsBoxFolder()';
+
+      const canDeletePending = !isAnalyzed && !isBusyExtract && item.status !== 'downloading' && (isPendingVideo || item.kind === 'images');
+      const trashSvg = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>';
+      const deleteBtnHtml = isAnalyzed
+        ? `<button type="button" class="dl-card-icon-btn is-danger" onclick="event.stopPropagation(); deleteSingleHistoryJobCard('${escapeJsString(item.job_id)}', '${escapeJsString(item.title)}', this)" title="删除拆解记录">${trashSvg}</button>`
+        : (canDeletePending
+          ? `<button type="button" class="dl-card-icon-btn is-danger" onclick="event.stopPropagation(); deleteSinglePendingMediaCard('${escapeJsString(item.id)}', '${safeExKey}', '${escapeJsString(item.file_path || '')}', '${escapeJsString(item.video_id || '')}', '${escapeJsString(item.title)}', ${item.kind === 'images' ? 'true' : 'false'}, this)" title="${item.kind === 'images' ? '删除图文集' : '删除待拆解视频'}">${trashSvg}</button>`
+          : '');
+
+      const hoverHandlers = (item.kind === 'video' && playablePath && item.status !== 'downloading')
+        ? `onmouseenter="handleDownloadCardHover(this, '${safePlayablePath}', true)" onmouseleave="handleDownloadCardHover(this, '${safePlayablePath}', false)"`
         : '';
 
+      const mediaClickAction = (historyBatchMode && canSelect)
+        ? `toggleUnifiedItemSelect('${selKind}', '${escapeJsString(selKey)}')`
+        : (isAnalyzed
+          ? `openWorkbench('${escapeJsString(item.job_id)}')`
+          : (item.kind === 'images' ? `handleDownloadImagesPreview('${escapeJsString(item.id)}')` : ''));
+
       return `
-        <div class="dl-card ${isSelected ? 'is-selected' : ''} ${isExtracting ? 'is-extracting' : ''}" data-dl-id="${escapeHtml(item.id)}" data-dl-path="${escapeHtml(item.file_path || '')}">
-          <div class="dl-card-media" ${hoverHandlers} onclick="${item.status === 'analyzed' && item.job_id ? `openWorkbench('${escapeJsString(item.job_id)}')` : (item.kind === 'images' ? `handleDownloadImagesPreview('${escapeJsString(item.id)}')` : '')}">
+        <div class="dl-card ${isSelected ? 'is-selected' : ''} ${isExtracting ? 'is-extracting' : ''} ${isHighlighted ? 'is-just-completed' : ''}" data-dl-id="${escapeHtml(item.id)}" data-job-id="${escapeHtml(item.job_id || '')}" data-dl-path="${escapeHtml(item.file_path || '')}" data-ex-key="${escapeHtml(exKey)}">
+          <div class="dl-card-media" ${hoverHandlers} onclick="${mediaClickAction}">
             ${posterHtml}
             ${downloadingOverlay}
             ${imgStripHtml}
             <div class="dl-card-top-bar">
               <div class="dl-card-top-left">
                 ${canSelect ? `
-                  <button type="button" class="dl-card-chk-wrap ${isSelected ? 'is-checked' : ''}" onclick="event.stopPropagation(); toggleDownloadItemSelect('${escapeJsString(item.id)}')" title="勾选批量拆解">
+                  <button type="button" class="dl-card-chk-wrap ${isSelected ? 'is-checked' : ''}" onclick="event.stopPropagation(); toggleUnifiedItemSelect('${selKind}', '${escapeJsString(selKey)}')" title="${isAnalyzed ? '勾选批量导出或管理' : '勾选批量拆解'}">
                     ${isSelected ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
                   </button>
                 ` : ''}
@@ -8769,7 +9525,7 @@ function renderDownloadsBox() {
                 <span>${escapeHtml(item.created_at || '')}</span>
               </div>
               ${(likes || comments || collects || shares) ? `
-              <div class="dl-card-metrics" title="视频内置互动数据：点赞 / 评论 / 收藏 / 转发">
+              <div class="dl-card-metrics" title="视频互动数据：点赞 / 评论 / 收藏 / 转发">
                 ${likes ? `<span class="dl-m-cell">${_renderDownloadMetricSvg('likes')}<span>${escapeHtml(likes)}</span></span>` : ''}
                 ${comments ? `<span class="dl-m-cell">${_renderDownloadMetricSvg('comments')}<span>${escapeHtml(comments)}</span></span>` : ''}
                 ${collects ? `<span class="dl-m-cell">${_renderDownloadMetricSvg('collects')}<span>${escapeHtml(collects)}</span></span>` : ''}
@@ -8778,11 +9534,12 @@ function renderDownloadsBox() {
               ` : ''}
               <div class="dl-card-footer">
                 ${ctaHtml}
-                ${item.file_path ? `
-                  <button type="button" class="dl-card-icon-btn" onclick="event.stopPropagation(); openDownloadsBoxFolder()" title="在文件夹中查看">
+                ${(item.output_dir || item.file_path) ? `
+                  <button type="button" class="dl-card-icon-btn" onclick="event.stopPropagation(); ${folderAction}" title="在文件夹中查看">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
                   </button>
                 ` : ''}
+                ${deleteBtnHtml}
               </div>
             </div>
           </div>
@@ -8795,40 +9552,61 @@ function renderDownloadsBox() {
     if (!listBody) return;
 
     listBody.innerHTML = items.map(item => {
-      const exState = item.file_path ? _dlExtractStates.get(item.file_path) : null;
+      const exKey = item._extractKey || item.file_path || '';
+      const exState = exKey ? _dlExtractStates.get(exKey) : null;
       const isExtracting = Boolean(exState && exState.status === 'extracting');
       const isQueued = Boolean(exState && exState.status === 'queued');
       const isBusyExtract = isExtracting || isQueued;
-      const isSelected = _dlSelectedIds.has(item.id);
-      const canSelect = item.kind === 'video' && item.status !== 'downloading' && !isBusyExtract && Boolean(item.file_path);
+      const isAnalyzed = item.status === 'analyzed' && Boolean(item.job_id);
+      const isPendingVideo = item.status === 'pending' && item.kind === 'video';
+      const isSelected = isAnalyzed
+        ? selectedHistoryJobIds.has(item.job_id)
+        : (isPendingVideo && _dlSelectedIds.has(item.id));
+      const canSelect = isAnalyzed
+        ? true
+        : (!isScriptExportMode && isPendingVideo && !isBusyExtract && Boolean(exKey));
+      const selKind = isAnalyzed ? 'analyzed' : 'pending';
+      const selKey = isAnalyzed ? item.job_id : item.id;
       const sm = item.social_metrics || {};
+      const playablePath = item.playable_path || item.file_path || '';
       const coverUrl = item.cover_path
         ? `/api/media?path=${encodeURIComponent(item.cover_path)}`
-        : (item.file_path && item.kind === 'video' ? `/api/downloads/thumb?path=${encodeURIComponent(item.file_path)}` : '');
-      const safePath = escapeJsString(item.file_path || '');
+        : (playablePath && item.kind === 'video' ? `/api/downloads/thumb?path=${encodeURIComponent(playablePath)}` : '');
+      const safeExKey = escapeJsString(exKey);
       const durStr = _dlFormatDur(item.duration);
       const sizeStr = _dlFormatSize(item.file_size);
 
-      const badgeCls = isBusyExtract ? 'is-downloading' : (item.status === 'analyzed' ? 'is-analyzed' : (item.status === 'downloading' ? 'is-downloading' : ''));
+      const badgeCls = isBusyExtract ? 'is-downloading' : (isAnalyzed ? 'is-analyzed' : (item.status === 'downloading' ? 'is-downloading' : ''));
       const badgeTxt = isExtracting
         ? `拆解中 ${exState.progress || 0}%`
         : (isQueued ? '排队中' : (item.status === 'downloading'
           ? `下载中 ${item.percent || 15}%`
-          : (item.status === 'analyzed' ? `已拆解 ${item.scene_count || 0}镜` : (item.kind === 'images' ? `图文 ${item.image_count || 1}张` : '待拆解'))));
+          : (isAnalyzed ? `已拆解 ${item.scene_count || 0}镜` : (item.kind === 'images' ? `图文 ${item.image_count || 1}张` : '待拆解'))));
 
       let opBtn = '';
       if (isExtracting) {
-        opBtn = `<button type="button" class="secondary-btn" data-dl-ex="cta" disabled style="height:26px;padding:0 9px;font-size:11px;">拆解中 ${exState.progress || 0}%</button>`;
+        opBtn = exState.cancelling
+          ? `<button type="button" class="secondary-btn dl-list-stop-btn" data-dl-ex="cta" disabled>正在停止...</button>`
+          : `<button type="button" class="secondary-btn dl-list-stop-btn" data-dl-ex="cta" onclick="stopCardInPlaceExtract('${safeExKey}')" title="点击立即停止当前拆解">停止拆解</button>`;
       } else if (isQueued) {
-        opBtn = `<button type="button" class="secondary-btn" data-dl-ex="cta" disabled style="height:26px;padding:0 9px;font-size:11px;">排队中</button>`;
+        opBtn = `<button type="button" class="secondary-btn" data-dl-ex="cta" style="height:26px;padding:0 9px;font-size:11px;white-space:nowrap;" onclick="stopCardInPlaceExtract('${safeExKey}')" title="点击取消排队">取消排队</button>`;
       } else if (item.status === 'downloading') {
         opBtn = `<button type="button" class="secondary-btn" disabled style="height:26px;padding:0 9px;font-size:11px;">下载中</button>`;
-      } else if (item.status === 'analyzed' && item.job_id) {
-        opBtn = `<button type="button" class="secondary-btn" style="height:26px;padding:0 9px;font-size:11px;" onclick="openWorkbench('${escapeJsString(item.job_id)}')">打开工作台</button>`;
+      } else if (isAnalyzed) {
+        opBtn = `
+          <button type="button" class="secondary-btn" style="height:26px;padding:0 9px;font-size:11px;" onclick="openWorkbench('${escapeJsString(item.job_id)}')">工作台</button>
+          <button type="button" class="secondary-btn" style="height:26px;padding:0 7px;font-size:11px;color:#ef4444;" onclick="deleteSingleHistoryJobCard('${escapeJsString(item.job_id)}', '${escapeJsString(item.title)}', this)" title="删除拆解记录">✕</button>
+        `;
       } else if (item.kind === 'images') {
-        opBtn = `<button type="button" class="secondary-btn" style="height:26px;padding:0 9px;font-size:11px;" onclick="handleDownloadImagesPreview('${escapeJsString(item.id)}')">查看图集</button>`;
+        opBtn = `
+          <button type="button" class="secondary-btn" style="height:26px;padding:0 9px;font-size:11px;white-space:nowrap;" onclick="handleDownloadImagesPreview('${escapeJsString(item.id)}')">查看图集</button>
+          <button type="button" class="secondary-btn" style="height:26px;padding:0 7px;font-size:11px;color:#ef4444;" onclick="deleteSinglePendingMediaCard('${escapeJsString(item.id)}', '${safeExKey}', '${escapeJsString(item.file_path || '')}', '${escapeJsString(item.video_id || '')}', '${escapeJsString(item.title)}', true, this)" title="删除图文集">✕</button>
+        `;
       } else {
-        opBtn = `<button type="button" class="dl-primary-btn" style="height:26px;padding:0 10px;font-size:11px;" onclick="sendSingleDownloadToQueue('${safePath}', '${escapeJsString(item.title)}')">立即拆解</button>`;
+        opBtn = `
+          <button type="button" class="dl-primary-btn" style="height:26px;padding:0 9px;font-size:11px;white-space:nowrap;" onclick="startCardInPlaceExtract('${safeExKey}')">立即拆解</button>
+          <button type="button" class="secondary-btn" style="height:26px;padding:0 7px;font-size:11px;color:#ef4444;" onclick="deleteSinglePendingMediaCard('${escapeJsString(item.id)}', '${safeExKey}', '${escapeJsString(item.file_path || '')}', '${escapeJsString(item.video_id || '')}', '${escapeJsString(item.title)}', false, this)" title="删除待拆解视频">✕</button>
+        `;
       }
 
       const listProgressHtml = isBusyExtract ? `
@@ -8839,12 +9617,12 @@ function renderDownloadsBox() {
       ` : `<div class="dl-list-meta">${escapeHtml([durStr, sizeStr, item.created_at].filter(Boolean).join(' · '))}</div>`;
 
       return `
-        <div class="dl-list-row" data-dl-path="${escapeHtml(item.file_path || '')}">
+        <div class="dl-list-row" data-dl-id="${escapeHtml(item.id)}" data-dl-path="${escapeHtml(item.file_path || '')}" data-ex-key="${escapeHtml(exKey)}" data-job-id="${escapeHtml(item.job_id || '')}">
           <div>
-            ${canSelect ? `<input type="checkbox" ${isSelected ? 'checked' : ''} onchange="toggleDownloadItemSelect('${escapeJsString(item.id)}')" style="cursor:pointer;">` : ''}
+            ${canSelect ? `<input type="checkbox" ${isSelected ? 'checked' : ''} onchange="toggleUnifiedItemSelect('${selKind}', '${escapeJsString(selKey)}')" style="cursor:pointer;">` : ''}
           </div>
           <div class="dl-list-video-cell">
-            <div class="dl-list-thumb" onclick="${item.status === 'analyzed' && item.job_id ? `openWorkbench('${escapeJsString(item.job_id)}')` : ''}">
+            <div class="dl-list-thumb" onclick="${isAnalyzed ? `openWorkbench('${escapeJsString(item.job_id)}')` : ''}">
               ${coverUrl ? `<img src="${coverUrl}" alt="" loading="lazy">` : ''}
             </div>
             <div class="dl-list-title-wrap">
@@ -8854,7 +9632,7 @@ function renderDownloadsBox() {
           </div>
           <div class="dl-list-title-wrap">
             <div style="font-size:11.5px;font-weight:600;color:var(--text-main);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(_dlPlatformLabel(item.platform))}</div>
-            <div class="dl-list-meta" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(item.author || '本地目录')}</div>
+            <div class="dl-list-meta" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(item.author || '本地素材')}</div>
           </div>
           <div class="dl-list-num ${sm.likes ? '' : 'is-empty'}">${escapeHtml(sm.likes || '—')}</div>
           <div class="dl-list-num ${sm.comments ? '' : 'is-empty'}">${escapeHtml(sm.comments || '—')}</div>
@@ -8868,6 +9646,20 @@ function renderDownloadsBox() {
       `;
     }).join('');
   }
+
+  if (scrollToHistory && viewExtractor && viewExtractor.classList.contains('active')) {
+    requestAnimationFrame(() => {
+      const firstHl = highlightJobIds && grid ? grid.querySelector('.dl-card.is-just-completed') : null;
+      const target = firstHl || historyContainer;
+      if (target && typeof target.scrollIntoView === 'function') {
+        target.scrollIntoView({ behavior: 'smooth', block: firstHl ? 'center' : 'start' });
+      }
+    });
+  }
+}
+
+function renderDownloadsBox() {
+  renderUnifiedHomeLibrary();
 }
 
 function setDownloadsViewMode(mode) {
@@ -8877,61 +9669,118 @@ function setDownloadsViewMode(mode) {
     sw.querySelectorAll('.param-seg-btn').forEach(b => b.classList.toggle('active', b.dataset.value === _dlViewMode));
     if (typeof _positionSegThumb === 'function') _positionSegThumb(sw, '.param-seg-btn.active', false);
   }
-  renderDownloadsBox();
+  renderUnifiedHomeLibrary();
 }
 
 function toggleDownloadItemSelect(id) {
-  if (_dlSelectedIds.has(id)) _dlSelectedIds.delete(id);
-  else _dlSelectedIds.add(id);
-  renderDownloadsBox();
+  toggleUnifiedItemSelect('pending', id);
 }
 
 function toggleSelectAllDownloads() {
-  const selectable = _getFilteredDownloadItems().filter(x => x.kind === 'video' && x.status !== 'downloading' && x.file_path);
+  const selectable = _getFilteredUnifiedLibraryItems().filter(x => x.status === 'pending' && x.kind === 'video' && x.file_path);
   const allSelected = selectable.length > 0 && selectable.every(x => _dlSelectedIds.has(x.id));
   if (allSelected) {
     selectable.forEach(x => _dlSelectedIds.delete(x.id));
   } else {
     selectable.forEach(x => _dlSelectedIds.add(x.id));
   }
-  renderDownloadsBox();
+  renderUnifiedHomeLibrary();
+  updateHistoryBatchUI();
 }
 
 function clearDownloadsSelection() {
   _dlSelectedIds.clear();
-  renderDownloadsBox();
+  renderUnifiedHomeLibrary();
+  updateHistoryBatchUI();
 }
 
 function _syncDownloadsBatchBar() {
-  const bar = document.getElementById('dlBatchBar');
-  const txt = document.getElementById('dlBatchCountText');
-  if (!bar) return;
-  if (_dlSelectedIds.size > 0) {
-    bar.style.display = 'flex';
-    if (txt) txt.textContent = `已选 ${_dlSelectedIds.size} 条视频素材`;
+  updateHistoryBatchUI();
+}
+
+function startCardInPlaceExtract(extractKey) {
+  if (!extractKey) return;
+  const item = _getUnifiedVideoLibraryItems().find(x => (x._extractKey || x.file_path) === extractKey);
+  if (item) {
+    _enqueueInPlaceDownloadExtract([{
+      extractKey,
+      file_path: item.file_path || item.playable_path || '',
+      video_id: item.video_id || '',
+      filename: item.filename || `${item.title || '视频'}.mp4`,
+      title: item.title || item.filename || '视频',
+      file_size: item.file_size || 0,
+      platform: item.platform || 'local',
+      source_url: item.source_url || '',
+      social_metrics: item.social_metrics || {},
+      mtime: item.mtime || (Date.now() / 1000),
+    }]);
   } else {
-    bar.style.display = 'none';
+    _enqueueInPlaceDownloadExtract([{ extractKey, file_path: extractKey, title: '' }]);
+  }
+}
+
+function stopCardInPlaceExtract(extractKey) {
+  if (!extractKey) return;
+  const exState = _dlExtractStates.get(extractKey);
+  if (!exState) return;
+
+  // Case 1: Still queued -> remove immediately without touching active worker
+  if (exState.status === 'queued') {
+    const qIdx = _dlExtractQueue.indexOf(extractKey);
+    if (qIdx >= 0) _dlExtractQueue.splice(qIdx, 1);
+    _dlExtractStates.delete(extractKey);
+    if (_currentViewName === 'extractor') renderUnifiedHomeLibrary();
+    else _updateDownloadsBadges();
+    showToast(`⏹ 已取消排队：《${exState.title || '视频'}》`);
+    return;
+  }
+
+  // Case 2: Actively extracting -> mark cancelled, abort poll loop, cancel backend job
+  if (exState.cancelling) return;
+  exState.cancelled = true;
+  exState.cancelling = true;
+  exState.message = '正在停止拆解...';
+  _patchDownloadExtractCardDom(extractKey);
+
+  if (exState.jobId) {
+    fetch(`/api/jobs/${encodeURIComponent(exState.jobId)}/cancel`, { method: 'POST' }).catch(() => {});
+  }
+  if (typeof exState._cancelReject === 'function') {
+    const rejectFn = exState._cancelReject;
+    exState._cancelReject = null;
+    rejectFn(new Error('USER_CANCELLED'));
   }
 }
 
 async function sendSingleDownloadToQueue(filePath, title) {
   if (!filePath) return;
-  _enqueueInPlaceDownloadExtract([{ file_path: filePath, title: title || '' }]);
+  startCardInPlaceExtract(filePath);
 }
 
 async function sendSelectedDownloadsToQueue() {
-  const all = _getEffectiveDownloadItems();
+  const all = _getUnifiedVideoLibraryItems();
   const entries = all
-    .filter(x => _dlSelectedIds.has(x.id) && x.file_path && !_dlExtractStates.has(x.file_path))
-    .map(x => ({ file_path: x.file_path, title: x.title || x.filename || '' }));
-  if (!entries.length) return showToast('请先勾选至少一条待拆解的本地视频');
+    .filter(x => x.status === 'pending' && _dlSelectedIds.has(x.id) && (x._extractKey || x.file_path) && !_dlExtractStates.has(x._extractKey || x.file_path))
+    .map(x => ({
+      extractKey: x._extractKey || x.file_path,
+      file_path: x.file_path || x.playable_path || '',
+      video_id: x.video_id || '',
+      filename: x.filename || `${x.title || '视频'}.mp4`,
+      title: x.title || x.filename || '',
+      file_size: x.file_size || 0,
+      platform: x.platform || 'local',
+      source_url: x.source_url || '',
+      social_metrics: x.social_metrics || {},
+      mtime: x.mtime || (Date.now() / 1000),
+    }));
+  if (!entries.length) return showToast('请先勾选至少一条待拆解的视频');
   _dlSelectedIds.clear();
-  _syncDownloadsBatchBar();
+  updateHistoryBatchUI();
   _enqueueInPlaceDownloadExtract(entries);
 }
 
 function _buildDlExtractProcessPayload(videoItem) {
-  const sens = parseFloat(sensitivity ? sensitivity.value : '0.3') || 0.3;
+  const sens = parseFloat(sensitivityPreset ? sensitivityPreset.value : '0.3') || 0.3;
   let threshold = 27;
   let minSceneLen = 0.5;
   if (sens <= 0.1) {
@@ -8948,6 +9797,7 @@ function _buildDlExtractProcessPayload(videoItem) {
     threshold,
     min_scene_len: minSceneLen,
     enable_asr: Boolean(enableAsr && enableAsr.checked),
+    enable_visual_tagging: enableVisualTag ? Boolean(enableVisualTag.checked) : true,
     asr_prompt: '',
     asr_model: asrModelSelect ? asrModelSelect.value : 'qwen3_asr',
     ocr_mode: 'phonetic',
@@ -8963,14 +9813,14 @@ function _buildDlExtractProcessPayload(videoItem) {
 }
 
 // Lightweight targeted DOM patch so live progress never re-renders the grid or interrupts hover preview on sibling cards
-function _patchDownloadExtractCardDom(filePath) {
-  const exState = _dlExtractStates.get(filePath);
-  if (!exState || _currentViewName !== 'downloads') return;
+function _patchDownloadExtractCardDom(extractKey) {
+  const exState = _dlExtractStates.get(extractKey);
+  if (!exState || _currentViewName !== 'extractor') return;
   const pct = Math.max(0, Math.min(100, Math.round(Number(exState.progress || 0))));
   const msg = exState.message || (exState.status === 'queued' ? '排队等待拆解...' : '正在拆解...');
-  const nodes = document.querySelectorAll('#viewDownloads [data-dl-path]');
+  const nodes = document.querySelectorAll('#viewExtractor [data-ex-key]');
   nodes.forEach(el => {
-    if (el.getAttribute('data-dl-path') !== filePath) return;
+    if (el.getAttribute('data-ex-key') !== extractKey) return;
     const pill = el.querySelector('[data-dl-ex="pill"]');
     const msgEl = el.querySelector('[data-dl-ex="msg"]');
     const pctEl = el.querySelector('[data-dl-ex="pct"]');
@@ -8988,10 +9838,9 @@ function _patchDownloadExtractCardDom(filePath) {
     if (msgEl) msgEl.textContent = msg;
     if (pctEl) pctEl.textContent = exState.status === 'queued' ? '排队' : `${pct}%`;
     if (fillEl) fillEl.style.width = `${exState.status === 'queued' ? 6 : Math.max(4, pct)}%`;
-    if (ctaEl) {
-      ctaEl.textContent = exState.status === 'queued'
-        ? (ctaEl.classList.contains('dl-card-cta') ? '排队等待拆解...' : '排队中')
-        : (ctaEl.classList.contains('dl-card-cta') ? `拆解中 ${pct}%...` : `拆解中 ${pct}%`);
+    if (ctaEl && exState.cancelling) {
+      ctaEl.disabled = true;
+      ctaEl.textContent = '正在停止...';
     }
   });
 }
@@ -8999,24 +9848,32 @@ function _patchDownloadExtractCardDom(filePath) {
 function _enqueueInPlaceDownloadExtract(entries) {
   let added = 0;
   entries.forEach(entry => {
-    const fp = entry.file_path;
-    if (!fp || _dlExtractStates.has(fp)) return;
-    _dlExtractStates.set(fp, {
+    const exKey = entry.extractKey || entry.file_path || (entry.video_id ? `vid_${entry.video_id}` : '');
+    if (!exKey || _dlExtractStates.has(exKey)) return;
+    _dlExtractStates.set(exKey, {
       status: 'queued',
       jobId: '',
       progress: 0,
       message: '排队等待拆解...',
       title: entry.title || '',
+      filename: entry.filename || '',
+      file_path: entry.file_path || '',
+      video_id: entry.video_id || '',
+      file_size: entry.file_size || 0,
+      platform: entry.platform || 'local',
+      source_url: entry.source_url || '',
+      social_metrics: entry.social_metrics || {},
+      startedAt: entry.mtime ? entry.mtime * 1000 : Date.now(),
     });
-    _dlExtractQueue.push(fp);
+    _dlExtractQueue.push(exKey);
     added += 1;
   });
   if (!added) return;
 
-  renderDownloadsBox();
+  renderUnifiedHomeLibrary();
   showToast(
     added > 1
-      ? `已在本页加入 ${added} 条视频自动拆解，无需切换页面`
+      ? `已加入 ${added} 条视频卡片原地拆解`
       : `开始原地拆解：《${entries[0].title || '视频'}》`
   );
   _pumpDownloadsExtractQueue();
@@ -9028,28 +9885,42 @@ async function _pumpDownloadsExtractQueue() {
 
   try {
     while (_dlExtractQueue.length > 0) {
-      const filePath = _dlExtractQueue.shift();
-      const exState = _dlExtractStates.get(filePath);
+      const extractKey = _dlExtractQueue.shift();
+      const exState = _dlExtractStates.get(extractKey);
       if (!exState) continue;
 
       exState.status = 'extracting';
       exState.progress = 2;
       exState.message = '正在准备视频文件...';
-      if (_currentViewName === 'downloads') renderDownloadsBox();
+      if (_currentViewName === 'extractor') renderUnifiedHomeLibrary();
       else _updateDownloadsBadges();
 
       try {
-        // Step 1: Hardlink/stage file into uploads dir (0ms)
-        const stageResp = await fetch('/api/downloads/send-to-queue', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ file_paths: [filePath] })
-        });
-        const stageData = await stageResp.json();
-        const staged = stageData && Array.isArray(stageData.queued) ? stageData.queued[0] : null;
-        if (!stageResp.ok || !staged || !staged.video_id) {
+        if (exState.cancelled) throw new Error('USER_CANCELLED');
+        let staged = null;
+        if (exState.file_path) {
+          // Always hardlink/copy source into a fresh temp upload slot so cancelling never deletes the user's source video
+          const stageResp = await fetch('/api/downloads/send-to-queue', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ file_paths: [exState.file_path] })
+          });
+          const stageData = await stageResp.json().catch(() => ({}));
+          staged = stageData && Array.isArray(stageData.queued) ? stageData.queued[0] : null;
+          if (staged && exState.filename) {
+            staged.filename = exState.filename;
+          }
+        }
+        if ((!staged || !staged.video_id) && exState.video_id) {
+          staged = {
+            video_id: exState.video_id,
+            filename: exState.filename || `${exState.title || '视频'}.mp4`,
+          };
+        }
+        if (!staged || !staged.video_id) {
           throw new Error('找不到本地视频文件');
         }
+        if (exState.cancelled) throw new Error('USER_CANCELLED');
 
         // Step 2: Launch real extraction job using current sidebar settings
         const reqPayload = _buildDlExtractProcessPayload(staged);
@@ -9058,38 +9929,58 @@ async function _pumpDownloadsExtractQueue() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(reqPayload)
         });
-        const procData = await procResp.json();
+        const procData = await procResp.json().catch(() => ({}));
         if (!procResp.ok || !procData.job_id) {
           throw new Error(procData.detail || '拆解任务创建失败');
         }
         const jobId = procData.job_id;
         exState.jobId = jobId;
+        if (exState.cancelled) {
+          fetch(`/api/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' }).catch(() => {});
+          throw new Error('USER_CANCELLED');
+        }
         exState.progress = 4;
         exState.message = '已启动分镜提取...';
-        _patchDownloadExtractCardDom(filePath);
+        _patchDownloadExtractCardDom(extractKey);
 
-        // Step 3: Poll until completion without leaving Downloads Inbox
+        // Step 3: Poll until completion right inside the card (supports instant user stop)
         await new Promise((resolve, reject) => {
           let tickBusy = false;
+          let settled = false;
+          const finish = (fn, arg) => {
+            if (settled) return;
+            settled = true;
+            clearInterval(timer);
+            exState._cancelReject = null;
+            fn(arg);
+          };
+          exState._cancelReject = (err) => finish(reject, err);
+
           const timer = setInterval(async () => {
+            if (exState.cancelled) {
+              finish(reject, new Error('USER_CANCELLED'));
+              return;
+            }
             if (tickBusy) return;
             tickBusy = true;
             try {
               const r = await fetch(`/api/jobs/${jobId}`);
               if (!r.ok) return;
               const j = await r.json();
+              if (exState.cancelled) {
+                finish(reject, new Error('USER_CANCELLED'));
+                return;
+              }
               const pct = Math.max(4, Math.min(100, Math.round(Number(j.progress ?? 0))));
               const msg = j.progress_message || j.message || '正在拆解分镜与文案...';
               exState.progress = pct;
               exState.message = msg;
-              _patchDownloadExtractCardDom(filePath);
+              _patchDownloadExtractCardDom(extractKey);
 
               if (j.status === 'completed') {
-                clearInterval(timer);
-                resolve(j);
+                finish(resolve, j);
               } else if (j.status === 'failed' || j.status === 'cancelled') {
-                clearInterval(timer);
-                reject(new Error(j.error || j.message || '拆解中断'));
+                finish(reject, new Error(exState.cancelled ? 'USER_CANCELLED' : (j.error || j.message || '拆解中断')));
               }
             } catch (err) {
               // Transient network glitch: keep polling
@@ -9099,18 +9990,25 @@ async function _pumpDownloadsExtractQueue() {
           }, 700);
         });
 
-        _dlExtractStates.delete(filePath);
+        _dlExtractStates.delete(extractKey);
+        _stagedUploadCards.delete(extractKey);
         await loadDownloadsBox(true);
         if (typeof fetchHistoryJobs === 'function') {
-          fetchHistoryJobs().catch(() => {});
+          await fetchHistoryJobs(new Set([jobId]), false);
         }
+        fetchStorageSummary();
         showToast(`✅ 《${exState.title || staged.filename}》拆解完成，可直接点「打开工作台」`);
       } catch (err) {
-        console.error('In-place download extract failed:', err);
-        _dlExtractStates.delete(filePath);
-        if (_currentViewName === 'downloads') renderDownloadsBox();
+        const wasCancelled = Boolean(exState.cancelled) || (err && err.message === 'USER_CANCELLED');
+        if (!wasCancelled) console.error('In-place card extract failed:', err);
+        _dlExtractStates.delete(extractKey);
+        if (_currentViewName === 'extractor') renderUnifiedHomeLibrary();
         else _updateDownloadsBadges();
-        showToast(`⚠️ 《${exState.title || '视频'}》拆解失败：${err.message || '请重试'}`);
+        if (wasCancelled) {
+          showToast(`⏹ 已停止拆解：《${exState.title || '视频'}》`);
+        } else {
+          showToast(`⚠️ 《${exState.title || '视频'}》拆解失败：${err.message || '请重试'}`);
+        }
       }
     }
   } finally {
@@ -9190,14 +10088,12 @@ async function pickDownloadsBoxFolder() {
   }
 }
 
-// Bind sidebar status filters inside #downloadsSettingsSection
-document.querySelectorAll('#dlSidebarFilters .dl-side-filter-btn').forEach(btn => {
+// Bind unified home status filter pills inside #homeLibFilters
+document.querySelectorAll('#homeLibFilters .home-filter-pill').forEach(btn => {
   btn.addEventListener('click', () => {
-    _dlFilter = btn.dataset.dlFilter || 'all';
-    document.querySelectorAll('#dlSidebarFilters .dl-side-filter-btn').forEach(b => b.classList.toggle('active', b === btn));
-    renderDownloadsBox();
+    setHomeLibraryFilter(btn.dataset.homeFilter || 'all');
   });
 });
 
-// Preload badge count shortly after startup
-setTimeout(() => loadDownloadsBox(true), 600);
+// Preload downloads + pending count shortly after startup
+setTimeout(() => loadDownloadsBox(true), 450);

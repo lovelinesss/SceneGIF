@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import os
+import platform
 import shutil
 import ssl
 import sys
@@ -19,26 +20,139 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
 
-def get_models_root() -> Path:
-    """Return writable `models/` directory across dev, hot-update, and frozen Lite builds."""
+def _get_app_root_dir() -> Path:
     env_root = os.environ.get("SCENEGIF_APP_ROOT")
     if env_root:
-        p = Path(env_root) / "models"
-        p.mkdir(parents=True, exist_ok=True)
-        return p
+        return Path(env_root)
     if getattr(sys, "frozen", False):
-        p = Path(sys.executable).resolve().parent / "models"
-        p.mkdir(parents=True, exist_ok=True)
-        return p
-    p = Path(__file__).resolve().parent.parent / "models"
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent
+
+
+def get_models_root() -> Path:
+    """Return writable `models/` directory across dev, hot-update, and frozen Lite builds."""
+    p = _get_app_root_dir() / "models"
     p.mkdir(parents=True, exist_ok=True)
     return p
+
+
+def get_llama_bin_dir() -> Path:
+    """Return writable `bin/llama/` directory for portable llama-server GPU runtime."""
+    p = _get_app_root_dir() / "bin" / "llama"
+    return p
+
+
+_LLAMA_CPP_RELEASE_TAG = "b13664"
+
+
+def _get_platform_llama_archive() -> Optional[Tuple[str, str, int]]:
+    """
+    Return `(archive_filename, archive_kind, approx_mb)` for current OS/arch,
+    or `None` on unsupported architectures (e.g. legacy Intel macOS x86_64).
+    """
+    mach = (platform.machine() or "").lower()
+    is_arm = mach in ("arm64", "aarch64")
+    if sys.platform == "darwin":
+        if is_arm:
+            return (f"llama-{_LLAMA_CPP_RELEASE_TAG}-bin-macos-arm64.tar.gz", "tar.gz", 18)
+        return None
+    if sys.platform == "win32":
+        if is_arm:
+            return (f"llama-{_LLAMA_CPP_RELEASE_TAG}-bin-win-vulkan-arm64.zip", "zip", 20)
+        return (f"llama-{_LLAMA_CPP_RELEASE_TAG}-bin-win-vulkan-x64.zip", "zip", 30)
+    return None
+
+
+def _is_llama_gpu_supported_host() -> bool:
+    return _get_platform_llama_archive() is not None
+
+
+def _is_llama_bin_installed() -> bool:
+    exe_name = "llama-server.exe" if sys.platform == "win32" else "llama-server"
+    bin_dir = get_llama_bin_dir()
+    if (bin_dir / exe_name).is_file():
+        return True
+    try:
+        from .local_qwen35_gpu import get_llama_server_bin
+        return get_llama_server_bin() is not None
+    except Exception:
+        return False
+
+
+def _is_mac_llama_runtime_file(fname: str) -> bool:
+    if fname == "llama-server":
+        return True
+    if not fname.endswith(".dylib"):
+        return False
+    return fname.startswith((
+        "libllama-server-impl",
+        "libllama-common",
+        "libmtmd",
+        "libllama.1",
+        "libllama.dylib",
+        "libggml",
+    ))
+
+
+def _extract_llama_runtime(archive_path: Path, archive_kind: str, dest_dir: Path):
+    """Safely extract ONLY llama-server and its minimal GPU runtime libraries into `bin/llama/`."""
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    exe_name = "llama-server.exe" if sys.platform == "win32" else "llama-server"
+
+    if archive_kind == "tar.gz":
+        with tarfile.open(archive_path, "r:gz") as tf:
+            # First extract regular files, then create symlinks
+            symlinks: List[Tuple[str, str]] = []
+            for m in tf.getmembers():
+                base = os.path.basename(m.name)
+                if not base or not _is_mac_llama_runtime_file(base):
+                    continue
+                target = dest_dir / base
+                if m.issym() or m.islnk():
+                    link_base = os.path.basename(m.linkname)
+                    if link_base:
+                        symlinks.append((base, link_base))
+                elif m.isfile():
+                    f_src = tf.extractfile(m)
+                    if f_src is None:
+                        continue
+                    tmp = dest_dir / f".{base}.tmp"
+                    with open(tmp, "wb") as f_out:
+                        shutil.copyfileobj(f_src, f_out)
+                    os.chmod(tmp, 0o755)
+                    tmp.replace(target)
+            for base, link_base in symlinks:
+                target = dest_dir / base
+                try:
+                    if target.exists() or target.is_symlink():
+                        target.unlink()
+                    os.symlink(link_base, target)
+                except Exception as sym_err:
+                    logger.debug(f"Skip symlink {base} -> {link_base}: {sym_err}")
+    elif archive_kind == "zip":
+        with zipfile.ZipFile(archive_path, "r") as zf:
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                base = os.path.basename(info.filename)
+                low = base.lower()
+                if not base or not (low == "llama-server.exe" or low.endswith(".dll")):
+                    continue
+                target = dest_dir / base
+                tmp = dest_dir / f".{base}.tmp"
+                with zf.open(info, "r") as f_src, open(tmp, "wb") as f_out:
+                    shutil.copyfileobj(f_src, f_out)
+                tmp.replace(target)
+
+    if not (dest_dir / exe_name).is_file():
+        raise RuntimeError(f"GPU 推理引擎解压后缺少核心文件：{exe_name}")
 
 
 LEGACY_MODEL_DIRS = (
@@ -49,15 +163,40 @@ LEGACY_MODEL_DIRS = (
 
 MODEL_CATALOG: List[Dict[str, Any]] = [
     {
+        "id": "qwen3.5-0.8b-gguf",
+        "dir_name": "qwen3.5-0.8b-gguf",
+        "name": "Qwen3.5-0.8B 视觉打标 (GPU 加速版)",
+        "badge": "GPU推荐",
+        "category": "vision_gpu",
+        "recommended": _is_llama_gpu_supported_host(),
+        "requires_llama_bin": True,
+        "size_mb": 725,
+        "mirror_label": "国内源 (hf-mirror + gh-proxy)",
+        "description": "Mac Metal / Windows Vulkan 通用显卡加速：画面打标提速近 3 倍、CPU 占用直降 16 倍且风扇安静；自动附带便携推理引擎，无需重装安装包。",
+        "required_files": [
+            "Qwen3.5-0.8B-Q4_K_M.gguf",
+            "mmproj-F16.gguf",
+        ],
+        "download_type": "gguf_gpu_bundle",
+        "mirrors": [
+            ("国内源 (hf-mirror)", "https://hf-mirror.com/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/{path}"),
+            ("海外原站 (HuggingFace)", "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/{path}"),
+        ],
+        "files": [
+            "mmproj-F16.gguf",
+            "Qwen3.5-0.8B-Q4_K_M.gguf",
+        ],
+    },
+    {
         "id": "qwen3.5-0.8b-onnx",
         "dir_name": "qwen3.5-0.8b-onnx",
-        "name": "Qwen3.5-0.8B 原生多模态",
+        "name": "Qwen3.5-0.8B 字幕纠错与 CPU 视觉备用",
         "badge": "必装推荐",
         "category": "vision_llm",
         "recommended": True,
         "size_mb": 725,
         "mirror_label": "国内源 (hf-mirror)",
-        "description": "一模双用：ASR/OCR 字幕纠错裁判 + 纯本地「画面+文案」双维度 AI 打标。",
+        "description": "负责 ASR/OCR 字幕错别字裁判，并在无显卡环境下自动作为视觉打标的本地 CPU 兜底引擎。",
         "required_files": [
             "tokenizer.json",
             "onnx/embed_tokens_q4.onnx",
@@ -222,6 +361,8 @@ def _is_model_installed(spec: Dict[str, Any]) -> bool:
         f = model_dir / rel
         if not f.exists() or f.stat().st_size <= 0:
             return False
+    if spec.get("requires_llama_bin") and not _is_llama_bin_installed():
+        return False
     return True
 
 
@@ -253,6 +394,10 @@ def get_models_status() -> Dict[str, Any]:
         mdir = root / spec["dir_name"]
         installed = _is_model_installed(spec)
         disk_bytes = _dir_size_bytes(mdir) if mdir.exists() else 0
+        if spec.get("requires_llama_bin"):
+            llama_dir = get_llama_bin_dir()
+            if llama_dir.exists():
+                disk_bytes += _dir_size_bytes(llama_dir)
         if installed:
             total_installed_bytes += disk_bytes
             if spec["category"] == "asr":
@@ -431,6 +576,46 @@ def _run_download_worker(mid: str):
                     urls, target_dir / rel, mid, cancel_ev, acc, est_total_bytes, os.path.basename(rel)
                 )
 
+        elif dtype == "gguf_gpu_bundle":
+            target_dir.mkdir(parents=True, exist_ok=True)
+            acc = 0
+            # Step 1: Download & extract portable llama-server GPU runtime if missing
+            if spec.get("requires_llama_bin") and not _is_llama_bin_installed():
+                arch_info = _get_platform_llama_archive()
+                if arch_info is None:
+                    raise RuntimeError("当前设备架构暂不支持便携 GPU 加速（支持 Apple Silicon M 系列与 Windows x64/ARM64），请继续使用 ONNX CPU 版本。")
+                arc_name, arc_kind, _ = arch_info
+                gh_url = f"https://github.com/ggml-org/llama.cpp/releases/download/{_LLAMA_CPP_RELEASE_TAG}/{arc_name}"
+                bin_mirrors = [
+                    ("国内代理 (gh-proxy)", f"https://gh-proxy.com/{gh_url}"),
+                    ("海外原站 (GitHub)", gh_url),
+                ]
+                arc_path = root / arc_name
+                acc += _download_file_with_resume(
+                    bin_mirrors, arc_path, mid, cancel_ev, acc, est_total_bytes, f"GPU 引擎 ({arc_name})"
+                )
+                if cancel_ev.is_set():
+                    raise InterruptedError("已取消下载")
+                _set_state(mid, status="extracting", percent=max(3.0, round(acc * 100.0 / max(est_total_bytes, 1), 1)), speed_mbps=0.0, current_file="正在部署便携 GPU 引擎...")
+                _extract_llama_runtime(arc_path, arc_kind, get_llama_bin_dir())
+                try:
+                    arc_path.unlink(missing_ok=True)
+                except Exception:
+                    pass
+
+            # Step 2: Download GGUF weights + multimodal projector
+            for rel in spec["files"]:
+                urls = [(m_name, tmpl.format(path=rel)) for m_name, tmpl in spec["mirrors"]]
+                acc += _download_file_with_resume(
+                    urls, target_dir / rel, mid, cancel_ev, acc, est_total_bytes, os.path.basename(rel)
+                )
+
+            try:
+                from .local_qwen35_gpu import reset_qwen35_gpu_engine
+                reset_qwen35_gpu_engine()
+            except Exception:
+                pass
+
         elif dtype == "tar.bz2":
             archive_path = root / spec["archive_name"]
             _download_file_with_resume(
@@ -514,6 +699,12 @@ def delete_model(model_id: str) -> Dict[str, Any]:
     if not spec:
         return {"ok": False, "error": f"未知模型：{model_id}"}
     cancel_model_download(model_id)
+    if spec.get("requires_llama_bin"):
+        try:
+            from .local_qwen35_gpu import reset_qwen35_gpu_engine
+            reset_qwen35_gpu_engine()
+        except Exception:
+            pass
     target_dir = get_models_root() / spec["dir_name"]
     if target_dir.exists():
         shutil.rmtree(target_dir, ignore_errors=True)

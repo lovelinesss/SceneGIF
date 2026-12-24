@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SceneGIF Lite</title>
   <link rel="icon" type="image/png" href="/frontend/icon.png">
-  <link rel="stylesheet" href="/frontend/style.css?v=20261220_v127">
+  <link rel="stylesheet" href="/frontend/style.css?v=20261224_v137">
 </head>
 <body>
   <div class="mac-window">
@@ -25,7 +25,7 @@
     <div class="window-content">
       <!-- Sidebar -->
       <div class="sidebar">
-        <!-- Sidebar Navigation -->
+        <!-- Sidebar Navigation (2 Clean Views: Unified Video Library + Inspiration Library) -->
         <div class="sidebar-nav">
           <button class="nav-item active" id="navExtractor" data-view="extractor">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -38,16 +38,8 @@
               <line x1="17" y1="17" x2="22" y2="17"></line>
               <line x1="17" y1="7" x2="22" y2="7"></line>
             </svg>
-            <span>视频分镜拆解</span>
-          </button>
-          <button class="nav-item" id="navDownloads" data-view="downloads">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-              <polyline points="7 10 12 15 17 10"></polyline>
-              <line x1="12" y1="15" x2="12" y2="3"></line>
-            </svg>
-            <span>素材下载箱</span>
-            <span class="nav-badge" id="dlBadge">0</span>
+            <span>视频拆解</span>
+            <span class="nav-badge" id="dlBadge" style="display: none;">0</span>
           </button>
           <button class="nav-item" id="navFavorites" data-view="favorites">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -98,11 +90,11 @@
             </div>
           </div>
 
-          <!-- Group 2: Speech Recognition Settings -->
+          <!-- Group 2: AI Speech & Visual Tagging Settings -->
           <div class="sidebar-group-card">
             <div class="sidebar-group-head">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
-              <span>语音识别设置</span>
+              <span>AI 识别与打标</span>
             </div>
 
             <div class="sidebar-switch-row">
@@ -131,9 +123,20 @@
                 </div>
               </div>
             </div>
+
+            <div class="sidebar-switch-row sidebar-switch-divider" title="开启后拆解时自动使用本地 AI（优先 GPU）为每个分镜打上画面标签；关闭可跳过画面打标进一步提速，事后随时可在首页「AI 批量重打标」补充">
+              <span class="sidebar-switch-label">
+                <span>画面智能打标</span>
+                <span class="sidebar-mini-badge">AI视觉</span>
+              </span>
+              <label class="switch">
+                <input type="checkbox" id="enableVisualTag" checked>
+                <span class="slider round"></span>
+              </label>
+            </div>
           </div>
 
-          <!-- Group 3: Export Location Settings -->
+          <!-- Group 3: Export & Download Location Settings -->
           <div class="sidebar-group-card">
             <div class="sidebar-group-head">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
@@ -141,80 +144,40 @@
             </div>
 
             <div class="form-group">
-              <label>输出目录</label>
+              <label>分镜输出目录</label>
               <div class="folder-picker-row">
                 <input type="text" id="output_root" class="form-control" placeholder="视频同级目录" readonly title="如果为空则保存在默认路径">
                 <button type="button" id="selectFolderBtn" class="form-control folder-picker-btn">更改</button>
                 <button type="button" id="clearFolderBtn" class="form-control folder-clear-btn" style="display: none;" title="清除自定义路径，恢复默认">✕</button>
               </div>
             </div>
-          </div>
 
-          <div class="sidebar-cta-group">
-            <button type="button" id="startBtn" class="btn-primary">开始处理</button>
-            <button type="button" id="resetBtn" class="btn-primary btn-sidebar-danger" style="display: none;">清空列表</button>
-          </div>
-        </div>
-
-        <!-- Section 1.5: Downloads Inbox Sidebar Options -->
-        <div id="downloadsSettingsSection" style="display: none;">
-          <div class="sidebar-group-card">
-            <div class="sidebar-group-head">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
-              <span>素材筛选</span>
-            </div>
-            <div class="dl-sidebar-filters" id="dlSidebarFilters">
-              <button type="button" class="dl-side-filter-btn active" data-dl-filter="all">
-                <span>全部下载素材</span>
-                <span class="dl-side-count" id="dlCountAll">0</span>
-              </button>
-              <button type="button" class="dl-side-filter-btn" data-dl-filter="pending">
-                <span>待拆解原片</span>
-                <span class="dl-side-count" id="dlCountPending">0</span>
-              </button>
-              <button type="button" class="dl-side-filter-btn" data-dl-filter="analyzed">
-                <span>已拆解（通工作台）</span>
-                <span class="dl-side-count" id="dlCountAnalyzed">0</span>
-              </button>
-              <button type="button" class="dl-side-filter-btn" data-dl-filter="images">
-                <span>小红书 / 图文集</span>
-                <span class="dl-side-count" id="dlCountImages">0</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="sidebar-group-card">
-            <div class="sidebar-group-head">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
-              <span>流向分工说明</span>
-            </div>
-            <div class="dl-flow-guide">
-              <div class="dl-flow-row">
-                <span class="dl-flow-dot is-inbox"></span>
-                <div><strong>插件「仅下载」</strong><br>存进这里（待拆解），囤片初筛不占算力</div>
-              </div>
-              <div class="dl-flow-row">
-                <span class="dl-flow-dot is-extract"></span>
-                <div><strong>插件「推送拆解」</strong><br>直接进首页拆解，同时在此留「已拆解」归档</div>
-              </div>
-              <div class="dl-flow-row">
-                <span class="dl-flow-dot is-fav"></span>
-                <div><strong>爆款灵感库</strong><br>只放从工作台摘出来的精选单镜与文案</div>
+            <div class="form-group" style="margin-bottom: 0; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border-color);">
+              <label>下载原片目录</label>
+              <div class="folder-picker-row">
+                <div class="dl-dir-path dl-dir-path-inline" id="dlDirPathDisplay" title="">默认下载目录</div>
+                <button type="button" class="form-control folder-picker-btn" onclick="pickDownloadsBoxFolder()" title="更改浏览器插件与链接下载的保存目录">更改</button>
+                <button type="button" class="form-control folder-clear-btn" onclick="openDownloadsBoxFolder()" title="在访达 / 资源管理器中打开下载目录">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                </button>
               </div>
             </div>
           </div>
 
-          <div class="sidebar-group-card">
-            <div class="sidebar-group-head">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
-              <span>下载保存目录</span>
+          <!-- Always-Visible Companion Browser Extension Entry -->
+          <button type="button" class="sidebar-ext-card" id="sidebarExtGuideCard" onclick="openExtensionGuideModal()" title="安装或更新 Chrome / Edge 浏览器伴侣插件，刷视频一键下载或推送拆解">
+            <div class="sidebar-ext-card-top">
+              <div class="sidebar-ext-title-wrap">
+                <span class="sidebar-ext-icon">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>
+                </span>
+                <span class="sidebar-ext-title">浏览器插件</span>
+                <span class="sidebar-ext-ver" id="sidebarExtVerTag">v1.0.19</span>
+              </div>
+              <span class="sidebar-ext-action">安装引导 →</span>
             </div>
-            <div class="dl-dir-path" id="dlDirPathDisplay" title="">正在读取...</div>
-            <div class="dl-dir-actions">
-              <button type="button" class="secondary-btn dl-dir-btn" onclick="pickDownloadsBoxFolder()">修改目录</button>
-              <button type="button" class="secondary-btn dl-dir-btn" onclick="openDownloadsBoxFolder()">打开目录</button>
-            </div>
-          </div>
+            <div class="sidebar-ext-desc">抖音 / 小红书 / 巨量刷到即一键无水印下载</div>
+          </button>
         </div>
 
         <!-- Section 2: Favorites Sidebar Options -->
@@ -311,118 +274,150 @@
       <!-- Main Stage -->
       <div class="main-area">
         
-        <!-- View 1: Video Extraction View (Default) -->
+        <!-- View 1: Unified Video Extraction & Video Library View (Default) -->
         <div id="viewExtractor" class="app-view active">
-          <div class="upload-zone" id="dropzone">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-              <polyline points="17 8 12 3 7 8"></polyline>
-              <line x1="12" y1="3" x2="12" y2="15"></line>
-            </svg>
-            <p>将视频文件拖放到这里</p>
-            <span>或者点击选择文件 (MP4, MOV, MKV)</span>
-            <input type="file" id="fileInput" multiple accept="video/mp4,video/quicktime,video/x-matroska,video/x-msvideo" style="display: none;">
-          </div>
-
-          <!-- URL / Share Text Import Bar -->
-          <div class="url-import-card" id="urlImportCard">
-            <div class="url-import-header">
-              <div class="url-import-title">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent);">
-                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
-                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
-                </svg>
-                <span>链接直达解析</span>
-              </div>
-              <div class="url-platform-badges">
-                <span class="platform-pill douyin">抖音无水印</span>
-                <span class="platform-pill xhs">小红书</span>
-                <span class="platform-pill bili">B站</span>
-                <span class="platform-pill mp4">MP4直链</span>
-              </div>
-            </div>
-            <div class="url-import-input-row">
-              <div class="url-input-wrapper">
-                <textarea id="videoUrlInput" class="url-input-field url-textarea" rows="1" placeholder="粘贴抖音 / 小红书分享口令、网页链接或 MP4 直链（支持多行批量粘贴）..." autocomplete="off"></textarea>
-              </div>
-              <button type="button" id="pasteUrlBtn" class="url-paste-btn" title="从剪贴板粘贴链接">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect>
-                  <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
-                </svg>
-                <span>粘贴</span>
-              </button>
-              <button type="button" id="fetchUrlBtn" class="url-fetch-btn">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <!-- Compact Dual-Column Import Deck (Local Dropzone + Link Import Side by Side) -->
+          <div class="home-import-deck" id="homeImportDeck">
+            <div class="upload-zone upload-zone-compact" id="dropzone">
+              <div class="upload-zone-icon-wrap">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                  <polyline points="7 10 12 15 17 10"></polyline>
-                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                  <polyline points="17 8 12 3 7 8"></polyline>
+                  <line x1="12" y1="3" x2="12" y2="15"></line>
                 </svg>
-                <span id="fetchUrlBtnText">解析导入</span>
-              </button>
-            </div>
-            <!-- Real-time Download Progress Bar -->
-            <div id="urlDownloadProgressBox" class="url-dl-progress-box" style="display: none;">
-              <div class="url-dl-progress-info">
-                <span id="urlDownloadStatusText" class="url-dl-status">正在解析分享链接...</span>
-                <span id="urlDownloadPercentText" class="url-dl-percent">0%</span>
               </div>
-              <div class="url-dl-progress-track">
-                <div id="urlDownloadProgressBar" class="url-dl-progress-fill" style="width: 0%;"></div>
+              <div class="upload-zone-copy">
+                <p>拖放或点击导入本地视频</p>
+                <span>支持多选 MP4 / MOV / MKV</span>
+              </div>
+              <input type="file" id="fileInput" multiple accept="video/mp4,video/quicktime,video/x-matroska,video/x-msvideo" style="display: none;">
+            </div>
+
+            <!-- URL / Share Text Import Bar -->
+            <div class="url-import-card url-import-card-compact" id="urlImportCard">
+              <div class="url-import-header">
+                <div class="url-import-title">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent);">
+                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+                  </svg>
+                  <span>链接直达解析</span>
+                </div>
+                <div class="url-platform-badges">
+                  <span class="platform-pill douyin">抖音无水印</span>
+                  <span class="platform-pill xhs">小红书</span>
+                  <span class="platform-pill bili">B站</span>
+                  <span class="platform-pill mp4">MP4直链</span>
+                </div>
+              </div>
+              <div class="url-import-input-row">
+                <div class="url-input-wrapper">
+                  <textarea id="videoUrlInput" class="url-input-field url-textarea" rows="1" placeholder="粘贴抖音 / 小红书分享口令、网页链接或 MP4 直链（支持批量粘贴）..." autocomplete="off"></textarea>
+                </div>
+                <button type="button" id="pasteUrlBtn" class="url-paste-btn" title="从剪贴板粘贴链接">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect>
+                    <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
+                  </svg>
+                  <span>粘贴</span>
+                </button>
+                <button type="button" id="fetchUrlBtn" class="url-fetch-btn">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="7 10 12 15 17 10"></polyline>
+                    <line x1="12" y1="15" x2="12" y2="3"></line>
+                  </svg>
+                  <span id="fetchUrlBtnText">解析导入</span>
+                </button>
               </div>
             </div>
           </div>
 
-          <div id="queue-container" style="display: none; margin-top: 24px;">
-            <div class="section-title">处理队列</div>
-            <div class="file-list" id="queueList">
-              <!-- Queue items injected here -->
-            </div>
-          </div>
-
-          <div id="history-container" style="margin-top: 28px;">
-            <div class="history-header-bar">
-              <div class="section-title" style="margin: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent);"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                <span>历史已处理视频 (随时打开工作台)</span>
-                <span class="count-tag" id="historyCountTag">0 个视频</span>
+          <!-- Unified Video Library (Pending Downloads + Analyzed Videos + Image Sets) -->
+          <div id="history-container" class="home-library-section">
+            <div class="home-lib-header">
+              <div class="home-lib-left">
+                <div class="home-lib-title">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent);"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
+                  <span>视频素材库</span>
+                  <span class="count-tag" id="historyCountTag">0 个视频</span>
+                </div>
+                <div class="home-lib-filters" id="homeLibFilters" role="tablist" aria-label="素材状态筛选">
+                  <button type="button" class="home-filter-pill active" data-home-filter="all">
+                    <span>全部</span>
+                    <span class="home-filter-num" id="dlCountAll">0</span>
+                  </button>
+                  <button type="button" class="home-filter-pill" data-home-filter="analyzed">
+                    <span>已拆解</span>
+                    <span class="home-filter-num" id="dlCountAnalyzed">0</span>
+                  </button>
+                  <button type="button" class="home-filter-pill" data-home-filter="pending">
+                    <span>待拆解</span>
+                    <span class="home-filter-num" id="dlCountPending">0</span>
+                  </button>
+                  <button type="button" class="home-filter-pill" data-home-filter="images" id="homeFilterImagesBtn" style="display: none;">
+                    <span>图文集</span>
+                    <span class="home-filter-num" id="dlCountImages">0</span>
+                  </button>
+                </div>
               </div>
+
               <div class="history-toolbar">
                 <div class="history-search-wrap">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="11" cy="11" r="8"></circle>
                     <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                   </svg>
-                  <input type="text" id="historySearchInput" class="history-search-input" placeholder="搜索视频名/台词/标签..." autocomplete="off">
+                  <input type="text" id="historySearchInput" class="history-search-input" placeholder="搜索视频名/博主/台词/标签..." autocomplete="off">
                 </div>
-                <button class="secondary-btn" id="cleanDownloadsCacheBtn" style="display: none; padding: 4px 10px; font-size: 11px;" title="清理 data/downloads 中重复的原始下载缓存（不影响已生成的分镜与灵感库）">
-                  <span>清理下载缓存</span>
+
+                <button class="secondary-btn audio-toggle-btn is-on" id="dlHoverPreviewToggleBtn" type="button" onclick="toggleHomeHoverVideoPreview()" title="悬停卡片自动播放视频：点击切换暂停/播放（暂停后滚动更流畅）">
+                  <svg class="preview-icon-play" width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                  <svg class="preview-icon-pause" width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="none" style="display: none;"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+                  <span class="preview-toggle-text">播放</span>
                 </button>
-                <button class="secondary-btn history-script-export-btn" id="historyScriptExportToggleBtn" style="padding: 4px 10px; font-size: 11px;" title="勾选历史视频，生成一行一个视频的图文脚本总表并导出 Excel">
+
+                <input type="hidden" id="dlViewModeInput" value="grid">
+                <div class="param-seg-group param-seg-compact dl-view-switcher" data-target="dlViewModeInput" role="radiogroup" aria-label="视图模式">
+                  <button type="button" class="param-seg-btn active" data-value="grid" onclick="setDownloadsViewMode('grid')">卡片</button>
+                  <button type="button" class="param-seg-btn" data-value="list" onclick="setDownloadsViewMode('list')">列表</button>
+                </div>
+
+                <button class="secondary-btn history-script-export-btn" id="historyScriptExportToggleBtn" style="padding: 4px 10px; font-size: 11px;" title="勾选已拆解视频，生成一行一个视频的图文脚本总表或分镜多子表并导出 Excel">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/></svg>
                   <span>脚本导出</span>
                 </button>
-                <button class="secondary-btn" id="historyBatchToggleBtn" style="padding: 4px 10px; font-size: 11px;" title="批量勾选历史视频进行 AI 重打标或删除">
+                <button class="secondary-btn" id="historyBatchToggleBtn" style="padding: 4px 10px; font-size: 11px;" title="批量勾选视频进行拆解、AI 重打标或删除">
                   <span>批量管理</span>
                 </button>
-                <button class="secondary-btn" id="refreshHistoryBtn" style="padding: 4px 10px; font-size: 11px;">
+                <button class="secondary-btn" id="cleanDownloadsCacheBtn" style="display: none; padding: 4px 9px; font-size: 11px;" title="清理 data/downloads 中重复的原始下载缓存（不影响已生成的分镜与灵感库）">
+                  <span>清理缓存</span>
+                </button>
+                <button class="secondary-btn" id="refreshHistoryBtn" style="padding: 4px 8px; font-size: 11px;" title="刷新视频素材库">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
-                  <span>刷新列表</span>
                 </button>
               </div>
             </div>
+
+            <!-- Unified Batch Action Bar (Supports both Pending Extract & Analyzed Export/Retag/Delete) -->
             <div id="historyBatchBar" class="history-batch-bar" style="display: none;">
-              <label class="history-batch-select-all">
-                <input type="checkbox" id="historySelectAllChk">
-                <span>全选当前</span>
-              </label>
-              <span class="history-batch-count" id="historyBatchCount">已选 0 个</span>
+              <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <label class="history-batch-select-all">
+                  <input type="checkbox" id="historySelectAllChk">
+                  <span>全选当前</span>
+                </label>
+                <span class="history-batch-count" id="historyBatchCount">已选 0 个</span>
+              </div>
               <div class="history-batch-actions">
-                <button class="workbench-btn" id="historyBatchScriptExportBtn" style="padding: 4px 12px; font-size: 11.5px;" title="预览并编辑选中视频的一行一视频脚本总表，再导出 Excel">
+                <button class="dl-primary-btn" id="homeBatchExtractBtn" style="display: none; height: 27px; padding: 0 11px; font-size: 11.5px;" onclick="sendSelectedDownloadsToQueue()">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                  <span>批量立即拆解</span>
+                </button>
+                <button class="workbench-btn" id="historyBatchScriptExportBtn" style="padding: 4px 12px; font-size: 11.5px;" title="预览并编辑选中视频的一行一视频脚本总表或分镜多子表，再导出 Excel">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/></svg>
                   <span>生成脚本总表</span>
                 </button>
-                <button class="secondary-btn" id="historyBatchRetagBtn" style="padding: 4px 10px; font-size: 11px;" title="使用最新优化的 AI 模型重新为选中视频打标">
+                <button class="secondary-btn" id="historyBatchRetagBtn" style="padding: 4px 10px; font-size: 11px;" title="使用最新优化的 AI 模型重新为选中已拆解视频打标">
                   <span>✨ AI 批量重打标</span>
                 </button>
                 <button class="secondary-btn" id="historyBatchDeleteBtn" style="padding: 4px 10px; font-size: 11px; color: #ef4444; border-color: rgba(239,68,68,0.35);">
@@ -430,8 +425,31 @@
                 </button>
               </div>
             </div>
-            <div class="file-list" id="historyList">
-              <!-- History items injected here -->
+
+            <!-- Unified Video Card Grid & Compact List -->
+            <div id="historyList" class="home-lib-body">
+              <div class="dl-grid" id="dlCardGrid"></div>
+              <div class="dl-list-wrap" id="dlListWrap" style="display: none;">
+                <div class="dl-list-head">
+                  <div></div>
+                  <div>视频素材</div>
+                  <div>来源 / 博主</div>
+                  <div>点赞</div>
+                  <div>评论</div>
+                  <div>收藏</div>
+                  <div>转发</div>
+                  <div>状态</div>
+                  <div style="text-align: right;">操作</div>
+                </div>
+                <div class="dl-list-body" id="dlListBody"></div>
+              </div>
+              <div class="empty-state home-lib-empty" id="dlEmptyState" style="display: none;">
+                <div class="empty-icon">
+                  <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-tertiary); margin: 0 auto;"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
+                </div>
+                <h3 id="homeEmptyTitle">暂无视频素材</h3>
+                <p id="homeEmptyDesc">拖入本地视频、粘贴链接解析，或用浏览器插件一键下载，所有视频都会整齐汇聚在这里。</p>
+              </div>
             </div>
           </div>
         </div>
@@ -509,90 +527,6 @@
 
           <div class="fav-grid" id="favGrid">
             <!-- Favorite cards injected here -->
-          </div>
-        </div>
-
-        <!-- View 2.5: Downloads Inbox View (素材下载箱) -->
-        <div id="viewDownloads" class="app-view dl-view" style="display: none;">
-          <div class="dl-header">
-            <div class="dl-header-left">
-              <div class="dl-title-row">
-                <h1 class="dl-page-title">素材下载箱</h1>
-              </div>
-              <div class="dl-page-sub" id="dlHeaderSummary">正在扫描本地下载素材...</div>
-            </div>
-
-            <div class="dl-header-right">
-              <div class="search-box dl-search-box">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                <input type="text" id="dlSearchInput" placeholder="搜索标题 / 博主 / 平台..." oninput="renderDownloadsBox()">
-              </div>
-
-              <button class="secondary-btn audio-toggle-btn is-on" id="dlHoverAudioToggleBtn" type="button" onclick="toggleHoverVideoAudio()" title="切换悬停预览原声/静音">
-                <svg class="audio-icon-on" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-                <svg class="audio-icon-off" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
-                <span class="audio-toggle-text">原声</span>
-              </button>
-
-              <input type="hidden" id="dlViewModeInput" value="grid">
-              <div class="param-seg-group param-seg-compact dl-view-switcher" data-target="dlViewModeInput" role="radiogroup" aria-label="视图模式">
-                <button type="button" class="param-seg-btn active" data-value="grid" onclick="setDownloadsViewMode('grid')">卡片</button>
-                <button type="button" class="param-seg-btn" data-value="list" onclick="setDownloadsViewMode('list')">列表</button>
-              </div>
-
-              <button type="button" class="dl-primary-btn" onclick="toggleDownloadsUrlBar()">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                <span>链接下载</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Collapsible Quick Link Download Bar (direct download into inbox) -->
-          <div class="dl-url-bar" id="dlQuickUrlBar" style="display: none;">
-            <input type="text" id="dlQuickUrlInput" class="dl-url-input" placeholder="粘贴抖音 / 小红书 / B站视频链接，仅下载保存到素材箱（不自动拆解）..." onkeydown="if(event.key==='Enter') submitDownloadsQuickUrl()">
-            <button type="button" class="dl-primary-btn" id="dlQuickUrlSubmitBtn" onclick="submitDownloadsQuickUrl()">开始下载</button>
-            <button type="button" class="secondary-btn" onclick="toggleDownloadsUrlBar(false)">收起</button>
-          </div>
-
-          <!-- Multi-Select Batch Action Bar -->
-          <div class="dl-batch-bar" id="dlBatchBar" style="display: none;">
-            <div class="dl-batch-left">
-              <span class="dl-batch-count" id="dlBatchCountText">已选 0 条素材</span>
-              <button type="button" class="dl-text-link" onclick="toggleSelectAllDownloads()">全选当前</button>
-              <button type="button" class="dl-text-link" onclick="clearDownloadsSelection()">取消选择</button>
-            </div>
-            <div class="dl-batch-right">
-              <button type="button" class="dl-primary-btn" onclick="sendSelectedDownloadsToQueue()">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                <span>批量立即拆解</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Scrollable Content Canvas (Card Grid or Compact Data List) -->
-          <div class="dl-scroll-canvas" id="dlScrollCanvas">
-            <div class="dl-grid" id="dlCardGrid"></div>
-            <div class="dl-list-wrap" id="dlListWrap" style="display: none;">
-              <div class="dl-list-head">
-                <div></div>
-                <div>视频素材</div>
-                <div>来源 / 博主</div>
-                <div>点赞</div>
-                <div>评论</div>
-                <div>收藏</div>
-                <div>转发</div>
-                <div>状态</div>
-                <div style="text-align: right;">操作</div>
-              </div>
-              <div class="dl-list-body" id="dlListBody"></div>
-            </div>
-            <div class="empty-state" id="dlEmptyState" style="display: none;">
-              <div class="empty-icon">
-                <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-tertiary); margin: 0 auto;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              </div>
-              <h3>暂无匹配的下载素材</h3>
-              <p>用浏览器插件点「仅下载」或点右上角「链接下载」，原片都会先汇聚在这里，挑完再一键送去拆解。</p>
-            </div>
           </div>
         </div>
 
@@ -1031,14 +965,14 @@
             <div class="update-ext-guide" id="updateExtGuide">
               <div class="update-ext-guide-header">
                 <span class="update-ext-guide-title">浏览器插件同步更新</span>
-                <span class="update-ext-ver-tag" id="updateExtVerTag">当前内置 v1.0.13</span>
+                <span class="update-ext-ver-tag" id="updateExtVerTag">当前内置 v1.0.19</span>
               </div>
               <div class="update-ext-guide-steps">
-                热更新会自动同步最新插件；打开 <code>chrome://extensions</code> → 开启「开发者模式」→ 点下方按钮，直接把高亮选中的 <code>browser_extension</code> <b>整个文件夹</b>拖入浏览器（已安装过的点插件 <b>刷新</b> 即可）。
+                热更新会自动同步最新插件源码；首次安装或需要升级时，可打开 3 步图文引导快速拖入 Chrome / Edge（已装过的在扩展页点 <b>刷新</b> 即可）。
               </div>
               <div class="update-ext-guide-actions">
+                <button type="button" class="update-ext-btn" onclick="closeUpdateModal(); openExtensionGuideModal();">打开 3 步安装引导</button>
                 <button type="button" class="update-ext-btn" onclick="openExtensionFolderFromUpdate()">定位插件文件夹</button>
-                <button type="button" class="update-ext-btn" onclick="copyExtensionsUrlFromUpdate()">复制扩展页地址</button>
               </div>
             </div>
           </div>
@@ -1285,10 +1219,99 @@
     </div>
   </div>
 
+  <!-- Browser Extension 3-Step Visual Guide Modal -->
+  <div id="extGuideModalOverlay" class="app-dialog-overlay" style="display: none;" onclick="if(event.target === this) closeExtensionGuideModal()">
+    <div class="app-dialog-box ext-guide-dialog-box">
+      <div class="ext-guide-header">
+        <div class="ext-guide-header-left">
+          <div class="ext-guide-logo-badge">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>
+          </div>
+          <div>
+            <div class="ext-guide-title-row">
+              <span class="ext-guide-title">SceneGIF 浏览器伴侣插件</span>
+              <span class="ext-guide-ver-pill" id="extGuideVerTag">v1.0.19</span>
+            </div>
+            <div class="ext-guide-subtitle">刷网页视频直接一键「推送拆解」或「仅下载无水印原片」，自动采集赞评藏转数据</div>
+          </div>
+        </div>
+        <button type="button" class="ext-guide-close-btn" onclick="closeExtensionGuideModal()" title="关闭 (Esc)">✕</button>
+      </div>
+
+      <div class="ext-guide-platforms">
+        <span class="ext-plat-chip">抖音</span>
+        <span class="ext-plat-chip">小红书（视频 / 原图）</span>
+        <span class="ext-plat-chip">巨量创意</span>
+        <span class="ext-plat-chip">蝉妈妈</span>
+        <span class="ext-plat-chip">TikTok</span>
+        <span class="ext-plat-chip">B站</span>
+      </div>
+
+      <div class="ext-guide-browser-row">
+        <span class="ext-guide-browser-label">选择你的浏览器</span>
+        <input type="hidden" id="extGuideBrowserInput" value="chrome">
+        <div class="param-seg-group param-seg-compact ext-guide-browser-seg" id="extGuideBrowserSeg" data-target="extGuideBrowserInput" role="radiogroup" aria-label="选择浏览器">
+          <button type="button" class="param-seg-btn active" data-value="chrome" onclick="selectExtensionGuideBrowser('chrome')">Chrome 浏览器</button>
+          <button type="button" class="param-seg-btn" data-value="edge" onclick="selectExtensionGuideBrowser('edge')">Edge 浏览器</button>
+        </div>
+      </div>
+
+      <div class="ext-guide-steps">
+        <div class="ext-step-card">
+          <div class="ext-step-num">1</div>
+          <div class="ext-step-body">
+            <div class="ext-step-head">
+              <span class="ext-step-title">打开扩展管理页，开启「开发者模式」</span>
+            </div>
+            <div class="ext-step-desc">复制下方地址粘贴到浏览器地址栏并回车，打开页面右上角的 <b>开发者模式</b> 开关。</div>
+            <div class="ext-step-action-row">
+              <code class="ext-step-url-chip" id="extGuideUrlText">chrome://extensions/</code>
+              <button type="button" class="ext-step-btn" id="extGuideCopyUrlBtn" onclick="copyExtGuideUrl(this)">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                <span>复制地址</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="ext-step-card">
+          <div class="ext-step-num">2</div>
+          <div class="ext-step-body">
+            <div class="ext-step-head">
+              <span class="ext-step-title">将 <code>browser_extension</code> 整个文件夹拖入浏览器</span>
+            </div>
+            <div class="ext-step-desc">点击下方按钮自动定位插件目录，把高亮选中的 <b>整个文件夹</b> 直接拖进扩展页面空白处松手即完成安装（Mac / Windows 通用）。</div>
+            <div class="ext-step-action-row">
+              <button type="button" class="ext-step-btn is-primary" onclick="openExtensionFolderFromUpdate()">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+                <span>打开并定位插件文件夹</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="ext-step-card">
+          <div class="ext-step-num">3</div>
+          <div class="ext-step-body">
+            <div class="ext-step-head">
+              <span class="ext-step-title">刷新视频网页，开始一键推送或下载</span>
+            </div>
+            <div class="ext-step-desc">装好后刷新抖音 / 小红书 / 巨量等页面，视频卡片会自动出现 <b>「推送拆解」</b> 与 <b>「仅下载」</b> 按钮；软件每次热更新后，只需在扩展页点一次插件的 <b>刷新 ↻</b> 图标即可同步最新版。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ext-guide-footer">
+        <span class="ext-guide-foot-note">本地通信 · 随软件热更新自动同步</span>
+        <button type="button" class="app-dialog-btn primary" onclick="closeExtensionGuideModal()">我知道了</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Global Toast -->
   <div id="toast" class="toast"></div>
 
-  <script src="/frontend/i18n.js?v=20261220_v127"></script>
-  <script src="/frontend/app.js?v=20261220_v127"></script>
+  <script src="/frontend/i18n.js?v=20261224_v137"></script>
+  <script src="/frontend/app.js?v=20261224_v137"></script>
 </body>
 </html>

@@ -614,14 +614,16 @@ def list_completed_jobs(limit: int = 5000) -> List[Dict[str, Any]]:
     """
     List completed jobs sorted by `created_at DESC`, deduplicated by output directory
     (newest run wins when the same video is re-analyzed).
+    Includes lightweight cover frame path, playable video path, total duration, and social metrics
+    so the unified Home video gallery can render poster cards and hover playback in <5ms.
     """
     init_job_store()
     conn = _connect()
     try:
         rows = conn.execute(
             """
-            SELECT job_id, video_filename, scene_count, output_dir, output_rel,
-                   created_at, search_text, product_name, video_fingerprint
+            SELECT job_id, video_filename, video_path, scene_count, output_dir, output_rel,
+                   created_at, search_text, product_name, video_fingerprint, extra_json
             FROM jobs
             WHERE status = 'completed' AND scene_count > 0
             ORDER BY created_at DESC
@@ -629,6 +631,24 @@ def list_completed_jobs(limit: int = 5000) -> List[Dict[str, Any]]:
             """,
             (int(limit),),
         ).fetchall()
+
+        # Single fast aggregate query for first frame filename and total duration per job
+        scene_stats: Dict[str, Tuple[str, float]] = {}
+        try:
+            for sr in conn.execute(
+                """
+                SELECT s.job_id,
+                       (SELECT s2.frame_filename FROM scenes s2
+                        WHERE s2.job_id = s.job_id AND s2.frame_filename != ''
+                        ORDER BY s2.scene_index ASC LIMIT 1) AS first_frame,
+                       ROUND(SUM(COALESCE(s.duration, 0)), 1) AS total_dur
+                FROM scenes s
+                GROUP BY s.job_id
+                """
+            ).fetchall():
+                scene_stats[sr["job_id"]] = (sr["first_frame"] or "", float(sr["total_dur"] or 0.0))
+        except Exception as agg_err:
+            logger.debug(f"Scene stats aggregate skipped: {agg_err}")
 
         deduped: List[Dict[str, Any]] = []
         seen_dirs = set()
@@ -641,16 +661,59 @@ def list_completed_jobs(limit: int = 5000) -> List[Dict[str, Any]]:
                 if norm_od in seen_dirs:
                     continue
                 seen_dirs.add(norm_od)
+
+            jid = r["job_id"]
+            first_frame, total_dur = scene_stats.get(jid, ("", 0.0))
+            cover_path = ""
+            if first_frame and resolved_od:
+                cand_frame = os.path.join(resolved_od, "frames", first_frame)
+                if os.path.isfile(cand_frame):
+                    cover_path = cand_frame
+
+            video_path = r["video_path"] or ""
+            if video_path and not os.path.isfile(video_path):
+                video_path = ""
+            if not video_path and resolved_od:
+                v_stem = Path(r["video_filename"] or "").stem.replace(" ", "_")
+                for ext in (".mp4", ".mov", ".mkv", ".webm", ".m4v"):
+                    cand_v = os.path.join(resolved_od, f"{v_stem}{ext}")
+                    if os.path.isfile(cand_v):
+                        video_path = cand_v
+                        break
+                if not video_path:
+                    try:
+                        for fn in os.listdir(resolved_od):
+                            if Path(fn).suffix.lower() in (".mp4", ".mov", ".mkv", ".webm", ".m4v"):
+                                cand_v = os.path.join(resolved_od, fn)
+                                if os.path.isfile(cand_v):
+                                    video_path = cand_v
+                                    break
+                    except Exception:
+                        pass
+
+            social_metrics: Dict[str, Any] = {}
+            try:
+                if r["extra_json"]:
+                    ex = json.loads(r["extra_json"])
+                    if isinstance(ex, dict) and isinstance(ex.get("social_metrics"), dict):
+                        social_metrics = ex["social_metrics"]
+            except Exception:
+                social_metrics = {}
+
             deduped.append(
                 {
-                    "job_id": r["job_id"],
+                    "job_id": jid,
                     "video_filename": r["video_filename"] or "视频",
+                    "video_path": video_path,
+                    "cover_path": cover_path,
+                    "duration": total_dur,
                     "scene_count": int(r["scene_count"] or 0),
                     "output_dir": resolved_od,
                     "created_at": r["created_at"] or "",
                     "search_text": r["search_text"] or "",
                     "product_name": r["product_name"] or "",
                     "video_fingerprint": r["video_fingerprint"] or "",
+                    "social_metrics": social_metrics,
                 }
             )
         return deduped

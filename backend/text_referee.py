@@ -1015,6 +1015,25 @@ def _referee_anchored_ocr_spans(
                 n_start_norm = pref_match if pref_match < best_w else 0
                 alt_seg = next_ocr_text[no_pos[n_start_norm] : no_pos[best_w - 1] + 1]
 
+                c_end = c_pos[-1] + 1
+                orig_seg = current[c_start:c_end]
+                # Never let next scene's OCR override a tail span already confirmed by THIS scene's
+                # own on-screen OCR (e.g. '到手1瓶正装精粹水' vs next '1瓶正装精粹乳').
+                if ocr_text and _probe_anchors_match(
+                    ocr_text, current, c_start, c_end, orig_seg, expand_numerals=True
+                ):
+                    return current, changes
+                # Reject non-homophone parallel-item swaps across adjacent scenes (e.g. 水->乳, 乳->霜).
+                orig_cjk = "".join(_CJK_RE.findall(orig_seg))
+                alt_cjk = "".join(_CJK_RE.findall(alt_seg))
+                if (
+                    orig_cjk
+                    and alt_cjk
+                    and lazy_pinyin is not None
+                    and _pinyin_similarity(orig_cjk, alt_cjk) < 0.45
+                ):
+                    return current, changes
+
                 # When scene cut has a trailing comma between verb/clause and next_ocr_text continues
                 # seamlessly into next_ctx without comma, score removing the boundary comma too.
                 orig_with_punc = current[c_start:]
@@ -1028,8 +1047,6 @@ def _referee_anchored_ocr_spans(
                         changes += 1
                         return current, changes
 
-                c_end = c_pos[-1] + 1
-                orig_seg = current[c_start:c_end]
                 new_txt = _apply_span_candidate(
                     eng, current, c_start, c_end, orig_seg, alt_seg,
                     prev_ctx, next_ctx, brands, 0.08, log_fn,

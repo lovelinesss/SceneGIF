@@ -97,7 +97,7 @@ DEFAULT_PRESET_TAGS: List[Dict[str, Any]] = [
         "tag": "机制",
         "category": "script",
         "prompt": "价格对比、买赠福利、赠品礼盒与直播间专属活动机制",
-        "keywords": "买一送,送正装,送旅行装,再送你,拍1发,拍一发,拍两瓶,到手,大几百,大几千,两位数,只要,一片才,半价,全场,一折,0元,零元,带回家,成本价,秒杀,礼盒礼袋,周年庆,双十一,618,宠粉,福利,专属福利,特批,立减,优惠,优惠券,机制,趁活动,直播间,赶紧冲,够用好久",
+        "keywords": "买一送,送正装,送旅行装,再送你,拍1发,拍一发,拍两瓶,拍1套,拍一套,到手,大几百,大几千,两位数,只要,一片才,半价,全场,一折,0元,零元,带回家,成本价,秒杀,礼盒礼袋,周年庆,双十一,双十二,618,宠粉,福利,专属福利,特批,立减,优惠,优惠券,机制,趁活动,直播间,赶紧冲,够用好久",
         "builtin": True,
     },
     {
@@ -693,102 +693,65 @@ def _resolve_visual_tag_with_text(
     prob_map = {tag: prob for tag, prob in preds}
     sanitized_text = (combined_text or "").replace("不加一滴水", "").replace("一滴水都", "")
 
-    # High-bar gate for visual 痛点: prevent pretty-face selfies / positive lines from being labeled 痛点
+    # Pure-visual high-bar gates (ZERO text inspection!)
     if visual_tag == "痛点":
-        pain_clean = _NEGATED_PAIN_RE.sub("", sanitized_text)
-        pain_clean = re.sub(r"不松不垮|不黄不垮|不垮不松", "", pain_clean)
-        has_pain_cue = bool(_PAIN_VISUAL_TEXT_RE.search(pain_clean))
-        if not has_pain_cue and visual_prob < 0.45:
-            fallback_tag = None
-            for alt_tag, alt_prob in preds[1:]:
-                if alt_tag not in ("痛点", "实验", "超级效果") and alt_prob >= 0.25:
-                    fallback_tag = alt_tag
-                    break
-            visual_tag = fallback_tag
-            if visual_tag is None:
-                return None
-
-    # High-bar gate for 超级效果 (never allow on pain-point lines or low-confidence faces)
-    if visual_tag == "超级效果":
-        has_effect_cue = bool(_SUPER_EFFECT_TEXT_RE.search(sanitized_text))
-        pain_clean = _NEGATED_PAIN_RE.sub("", sanitized_text)
-        pain_clean = re.sub(r"不松不垮|不黄不垮|不垮不松", "", pain_clean)
-        is_pain_line = bool(_PAIN_VISUAL_TEXT_RE.search(pain_clean))
-        if is_pain_line:
-            if prob_map.get("痛点", 0.0) >= 0.20:
-                return "痛点"
+        # 痛点 belongs strictly to script category; drop if returned by legacy CLIP path
+        fallback_tag = None
+        for alt_tag, alt_prob in preds[1:]:
+            if alt_tag not in ("痛点", "实验", "超级效果") and alt_prob >= 0.28:
+                fallback_tag = alt_tag
+                break
+        visual_tag = fallback_tag
+        if visual_tag is None:
             return None
-        if not has_effect_cue and visual_prob < 0.72:
-            fallback_tag = None
-            for alt_tag, alt_prob in preds[1:]:
-                if alt_tag not in ("超级效果", "实验", "痛点") and alt_prob >= 0.30:
-                    fallback_tag = alt_tag
-                    break
-            visual_tag = fallback_tag
-            if visual_tag is None:
-                return None
 
-    # High-bar gate for 实验: only true A-vs-B comparison tests (not ordinary oil-pouring/ingredient visuals)
-    if visual_tag == "实验":
-        has_exp_cue = bool(_EXPERIMENT_TEXT_RE.search(sanitized_text))
-        if not has_exp_cue and visual_prob < 0.78:
-            fallback_tag = None
-            for alt_tag, alt_prob in preds[1:]:
-                if alt_tag not in ("实验", "超级效果", "痛点") and alt_prob >= 0.32:
-                    fallback_tag = alt_tag
-                    break
-            visual_tag = fallback_tag
-            if visual_tag is None:
-                return None
+    # High-bar pure-visual gate for 超级效果 (true split-screen before/after or radiant bare-skin closeup)
+    if visual_tag == "超级效果" and visual_prob < 0.72:
+        fallback_tag = None
+        for alt_tag, alt_prob in preds[1:]:
+            if alt_tag not in ("超级效果", "实验", "痛点") and alt_prob >= 0.30:
+                fallback_tag = alt_tag
+                break
+        visual_tag = fallback_tag
+        if visual_tag is None:
+            return None
+
+    # High-bar pure-visual gate for 实验 (true A-vs-B comparison prop test)
+    if visual_tag == "实验" and visual_prob < 0.78:
+        fallback_tag = None
+        for alt_tag, alt_prob in preds[1:]:
+            if alt_tag not in ("实验", "超级效果", "痛点") and alt_prob >= 0.32:
+                fallback_tag = alt_tag
+                break
+        visual_tag = fallback_tag
+        if visual_tag is None:
+            return None
 
     # Guard against closed bottles / faces being labeled 效果质地 when liquid isn't clearly pouring/dripping out
+    # STRICT RULE: Visual tags NEVER inspect or depend on spoken/OCR text!
     promoted_from_texture = False
     if visual_tag == "效果质地":
-        has_tex_cue = bool(_TEXTURE_VISUAL_TEXT_RE.search(sanitized_text))
         prod_prob = prob_map.get("产品展示", 0.0)
         act_prob = prob_map.get("使用动作", 0.0)
         # Closed transparent/golden bottles in hand often score moderate 效果质地 + strong runner-up 产品展示
-        if not has_tex_cue and visual_prob < 0.68 and prod_prob >= 0.20:
+        if visual_prob < 0.72 and prod_prob >= 0.22:
             visual_tag = "产品展示"
             visual_prob = prod_prob
             promoted_from_texture = True
-        elif visual_prob < 0.50:
+        elif visual_prob < 0.52:
             for alt_tag, alt_prob in preds[1:]:
-                if alt_tag in ("产品展示", "使用动作", "痛点") and alt_prob >= visual_prob - 0.25:
+                if alt_tag in ("产品展示", "使用动作") and alt_prob >= visual_prob - 0.22:
                     visual_tag = alt_tag
                     visual_prob = alt_prob
                     promoted_from_texture = True
                     break
             else:
-                # Low-confidence 效果质地 with no texture cue and no bottle/action support (e.g. face morph S07)
-                if not has_tex_cue and prod_prob < 0.12 and act_prob < 0.25:
+                if prod_prob < 0.12 and act_prob < 0.25:
                     return None
 
-    # Guard against low-confidence 产品展示 fallback on pure talking-head / cartoon frames
-    if visual_tag == "产品展示" and visual_prob < 0.28 and not promoted_from_texture:
+    # Guard against low-confidence 产品展示 fallback on meme / cartoon / fire-text / talking-head frames
+    if visual_tag == "产品展示" and visual_prob < 0.34 and not promoted_from_texture:
         return None
-
-    if not sanitized_text:
-        return visual_tag
-
-    # Offer/bundle guard: hands holding closed bottles/boxes should prefer 特征 over 实验
-    if visual_tag == "实验" and _OFFER_HOLD_RE.search(sanitized_text):
-        if prob_map.get("特征", 0.0) >= 0.12:
-            return "特征"
-
-    strong_visual_cues = (
-        ("同框", ("@明星", "明星", "演员", "梳妆台", "代言人", "大牌同框"), 0.0),
-        ("实验", ("实验", "实测", "测试", "乳化", "碎纸屑", "橘子皮", "吸油纸", "碘伏", "水分仪"), 0.05),
-        ("使用动作", ("涂抹", "按压上脸", "搓热", "刮痧", "滚珠", "推开", "冰冰凉凉", "不用复杂手法", "上眼感受", "spa"), 0.04),
-        ("超级效果", ("左右对比", "分屏对比", "使用前后", "看我现在的脸", "透亮了不少", "细腻肌肤", "提亮紧致"), 0.05),
-    )
-    for target_tag, cues, min_support in strong_visual_cues:
-        if any(c in sanitized_text for c in cues):
-            target_prob = prob_map.get(target_tag, 0.0)
-            if visual_tag == target_tag:
-                return visual_tag
-            if visual_prob < 0.78 and target_prob >= min_support:
-                return target_tag
 
     return visual_tag
 
@@ -799,29 +762,24 @@ def _strip_leading_emoji(tag: str) -> str:
 
 
 _QWEN35_BUILTIN_VISUAL_DESCRIPTIONS: Dict[str, str] = {
-    "产品展示": "手里拿着产品瓶子/礼盒展示，或桌面摆满产品堆头/包装静物特写",
-    "效果质地": "微距特写滴管滴出液体、倒出精油/膏体/泡沫/粉质",
-    "使用动作": "人正拿着滚珠/滴管/瓶子/刮痧板往脸上或眼周涂抹按压护肤",
-    "痛点": "皮肤问题痛点特写（黑圈或箭头标注眼袋泪沟、手指法令纹或眼纹、显老垮脸皱纹暗沉）",
+    "产品展示": "手里拿着瓶子、礼盒开箱、试用装、按摩板或桌面产品堆头静物展示",
+    "效果质地": "微距倒出或滴出流动精油、精华液、膏体、泡沫，或手臂涂开大片质地",
+    "使用动作": "人正往脸上、眼周或手臂皮肤上涂抹、轻拍、滚涂或用刮痧板按摩护肤",
     "超级效果": "左右或上下分屏前后对比图，或纯水光紧致无瑕好皮肤近景",
-    "实验": "明显道具对比实测实验（碎纸屑、吸油纸、烧杯清水乳化、试纸或仪器测数值）",
-    "特征": "价格红圈截图、满屏金币礼花特效、大字报花字海报或检测证书文件特写",
-    "同框": "梳妆台摆满大牌化妆品、明星画中画或双人/多人同框出镜",
+    "实验": "明显道具对比实测实验（碎纸屑、吸油纸、烧杯清水乳化或仪器测数值）",
+    "特征": "满屏金币礼花特效画面或检测报告证书原件特写",
+    "同框": "梳妆台摆满多款大牌瓶罐，或明星画中画/多人拼图同框画面",
 }
 
 _USAGE_ACTION_PART_CHOICES: Tuple[Tuple[str, str, str], ...] = (
-    ("A", "脸部使用动作", "人脸、脸颊、额头或全脸出镜，正在往脸上涂抹、轻拍、捏脸或提拉护肤"),
-    ("B", "眼部使用动作", "眼周、眼下、眼袋或眼角局部特写，正在用滚珠、滴管或手指涂抹按摩眼周"),
+    ("A", "脸部使用动作", "人脸、脸颊、额头或下颌线出镜，正在往脸上涂抹、轻拍、滚涂、捏脸或刮痧按摩护肤"),
+    ("B", "眼部使用动作", "画面局部特写眼睛、眼周、眼袋或眼角，滴管/滚珠/手指正直接接触眼周皮肤（摸脸颊或下颌线不选此项）"),
     ("C", "手部使用动作", "一只手正在往另一只手臂或手背皮肤上涂抹推开护肤品"),
     ("D", "颈部使用动作", "脖子、颈部或锁骨皮肤特写，正在涂抹或提拉颈部"),
     ("E", "唇部使用动作", "嘴唇特写，正在涂抹唇膏、唇釉或口红"),
-    ("F", "产品展示", "手里只是提着礼袋或袋子，或拿着瓶子、礼盒、试用装、赠品、按摩板等实物对着镜头展示"),
-    ("G", "使用动作", "头发或身体其他部位涂抹护理，或撕封条、开箱倒出等操作动作"),
+    ("F", "产品展示", "手里只是拿着瓶子、礼盒、试用装、赠品、按摩板、礼袋展示，或双手打开礼盒/拆包装/拿瓶摇晃，没有往皮肤上涂抹"),
+    ("G", "_bg_生活空镜", "人物只是面对镜头说话、比心、自拍合影或拥抱，没有拿护肤品往皮肤上涂抹"),
 )
-
-_GIFT_DISPLAY_TEXT_RE = re.compile(r"试用装|礼袋|手提袋|袋子|赠品|加赠|再送|拍[0-9一二两三四五]+|到手")
-
-_EYE_ACTION_TEXT_RE = re.compile(r"眼周|眼下|眼尾|眼角|眼袋|泪沟|眼霜|眼油|上眼|黑眼圈")
 
 
 def _load_gif_video_frames(gif_path: Optional[str], num_frames: int = 3) -> Optional[List[Image.Image]]:
@@ -859,7 +817,7 @@ def _encode_scene_media_qwen35(
     """
     gif_frames = _load_gif_video_frames(gif_path, num_frames=num_frames)
     if gif_frames:
-        vid_feats, gt, lh, lw = engine.encode_video_frames(gif_frames, max_side=224)
+        vid_feats, gt, lh, lw = engine.encode_video_frames(gif_frames, max_side=256)
         return vid_feats, gt, lh, lw, True
 
     candidate = frame_path if (frame_path and os.path.exists(frame_path)) else gif_path
@@ -873,11 +831,12 @@ def _encode_scene_media_qwen35(
 def _refine_usage_action_part_qwen35(
     engine,
     encoded_media: Optional[Tuple[np.ndarray, int, int, int, bool]],
-    spoken_text: str = "",
-) -> str:
+) -> Optional[str]:
     """
-    Ultra-fast (~0.2s) 1-step body-part refinement reusing already-encoded video features
+    Ultra-fast (~0.2s) 1-step PURE-VISUAL body-part refinement reusing already-encoded video features
     whenever a scene is tagged as `使用动作` (e.g., 脸部使用动作 / 眼部使用动作 / 手部使用动作).
+    NEVER reads spoken or OCR text! Also rejects false positives (unboxing/holding -> 产品展示,
+    pure talking-head/selfie/hug -> None).
     """
     if engine is None or encoded_media is None:
         return "使用动作"
@@ -885,7 +844,7 @@ def _refine_usage_action_part_qwen35(
     choices = [ch for ch, _, _ in _USAGE_ACTION_PART_CHOICES]
     ch_to_label = {ch: label for ch, label, _ in _USAGE_ACTION_PART_CHOICES}
     prompt_lines = [
-        "看画面里的使用或护肤动作主要出现在哪个部位（只选最准确的一个字母）：",
+        "忽略画面文字，只看实际拍到的动作，最符合哪一项（只选最准确的一个字母）：",
         *[f"{ch}. {desc}" for ch, _, desc in _USAGE_ACTION_PART_CHOICES],
     ]
     prompt = "\n".join(prompt_lines)
@@ -903,41 +862,259 @@ def _refine_usage_action_part_qwen35(
     best_label = ch_to_label.get(ranked[0][0], "使用动作")
     best_prob = float(ranked[0][1])
 
-    # Eye vs Face tie-breaker when eye-area spoken cues are present and eye prob is competitive
-    if (
-        best_label == "脸部使用动作"
-        and _EYE_ACTION_TEXT_RE.search(spoken_text or "")
-        and prob_map.get("眼部使用动作", 0.0) >= 0.22
-    ):
-        return "眼部使用动作"
+    # Pure talking-head / selfie / couple hug / finger-heart -> suppress false action tag
+    bg_prob = prob_map.get("_bg_生活空镜", 0.0)
+    if best_label == "_bg_生活空镜" or (bg_prob >= 0.28 and bg_prob >= best_prob - 0.12):
+        return None
 
-    # Guard against hands merely holding a bag / bottle / sample / free gift being tagged 手部使用动作
+    # Guard against hands merely holding a bag / bottle / box / massage board or unboxing -> 产品展示
     prod_disp_prob = prob_map.get("产品展示", 0.0)
-    if best_label in ("手部使用动作", "使用动作"):
-        if prod_disp_prob >= best_prob - 0.10:
-            return "产品展示"
-        if _GIFT_DISPLAY_TEXT_RE.search(spoken_text or "") and prod_disp_prob >= 0.18:
-            return "产品展示"
+    if best_label == "产品展示":
+        return "产品展示"
+    if best_label in ("手部使用动作", "使用动作") and prod_disp_prob >= best_prob - 0.14:
+        return "产品展示"
+
+    # Guard against jawline / cheek touches being misclassified as 眼部使用动作 when 脸部 is close
+    if best_label == "眼部使用动作":
+        face_prob = prob_map.get("脸部使用动作", 0.0)
+        if best_prob < 0.52 and face_prob >= 0.22:
+            return "脸部使用动作"
 
     if best_prob < 0.25:
-        return "使用动作"
+        return None
     return best_label
+
+
+def _ask_debiased_binary_qwen35(
+    engine,
+    vis_cache_ctx: Tuple[int, int, Dict[str, np.ndarray]],
+    yes_desc: str,
+    no_desc: str,
+    threshold: float = 0.50,
+    low_b: Optional[float] = None,
+    high_b: Optional[float] = None,
+) -> Tuple[bool, float]:
+    """
+    Fast position-debiased pure-visual binary probe reusing prefilled visual KV/DeltaNet cache.
+    Runs `(A=no, B=yes)` first so 0.8B's Option-A prior acts as a clean de-saturated filter:
+    - If `p_ba` is clearly below `low_b` or above `high_b`, returns immediately in 1 short cached pass.
+    - Only in the narrow borderline gray zone does it run `(A=yes, B=no)` as an exact debiased tie-breaker.
+    """
+    pre_len, next_pos, prefix_cache = vis_cache_ctx
+    p_ba_map = dict(
+        engine.classify_from_video_cache(
+            pre_len,
+            next_pos,
+            prefix_cache,
+            f"A. {no_desc}\nB. {yes_desc}",
+            ["A", "B"],
+            assistant_prefix="答案：",
+        )
+    )
+    p_ba = float(p_ba_map.get("B", 0.0))
+    if low_b is not None and p_ba <= low_b:
+        return False, p_ba
+    if high_b is not None and p_ba >= high_b:
+        return True, max(p_ba, threshold)
+
+    p_ab_map = dict(
+        engine.classify_from_video_cache(
+            pre_len,
+            next_pos,
+            prefix_cache,
+            f"A. {yes_desc}\nB. {no_desc}",
+            ["A", "B"],
+            assistant_prefix="答案：",
+        )
+    )
+    p_avg = 0.5 * (float(p_ab_map.get("A", 0.0)) + p_ba)
+    return p_avg >= threshold, p_avg
+
+
+def _refine_face_action_part_qwen35(
+    engine,
+    vis_cache_ctx: Tuple[int, int, Dict[str, np.ndarray]],
+) -> str:
+    """Position-debiased pure-visual eye vs face check once real facial application is confirmed."""
+    is_eye, _ = _ask_debiased_binary_qwen35(
+        engine,
+        vis_cache_ctx,
+        "画面局部紧贴特写眼睛、眼袋或眼下皮肤，滚珠、滴管或手指正专门涂抹眼周",
+        "画面展示的是整张脸、脸颊、额头、下颌线，或双手涂抹全脸护肤（不是局部眼周特写）",
+        threshold=0.72,
+        low_b=0.38,
+        high_b=0.58,
+    )
+    if is_eye:
+        return "眼部使用动作"
+    return "脸部使用动作"
+
+
+def _ask_debiased_binary_qwen35_gpu(
+    gpu_engine,
+    img_b64s: List[str],
+    yes_desc: str,
+    no_desc: str,
+    threshold: float = 0.50,
+    low_b: Optional[float] = None,
+    high_b: Optional[float] = None,
+) -> Tuple[bool, float]:
+    """
+    Fast position-debiased pure-visual binary probe on `llama-server` GPU (Metal / Vulkan).
+    Runs `(A=no, B=yes)` first and exits in 1 pass (~110ms) outside the narrow gray zone.
+    """
+    p_ba_map = dict(
+        gpu_engine.classify_image_choices(
+            img_b64s,
+            f"A. {no_desc}\nB. {yes_desc}",
+            ["A", "B"],
+            shared_prefix="忽略画面文字。\n",
+            assistant_prefix="答案：",
+        )
+    )
+    p_ba = float(p_ba_map.get("B", 0.0))
+    if low_b is not None and p_ba <= low_b:
+        return False, p_ba
+    if high_b is not None and p_ba >= high_b:
+        return True, max(p_ba, threshold)
+
+    p_ab_map = dict(
+        gpu_engine.classify_image_choices(
+            img_b64s,
+            f"A. {yes_desc}\nB. {no_desc}",
+            ["A", "B"],
+            shared_prefix="忽略画面文字。\n",
+            assistant_prefix="答案：",
+        )
+    )
+    p_avg = 0.5 * (float(p_ab_map.get("A", 0.0)) + p_ba)
+    return p_avg >= threshold, p_avg
+
+
+def _predict_visual_tag_qwen35_gpu(
+    image_path: Optional[str] = None,
+    gif_path: Optional[str] = None,
+) -> Optional[List[Tuple[str, float]]]:
+    """
+    GPU-first pure-visual hierarchical decision tree on `Qwen3.5-0.8B` GGUF (`llama-server`
+    Apple Metal / Windows Vulkan). Thresholds calibrated across 68 real multi-brand scenes.
+    Returns `None` if GPU backend is unavailable/failed so caller seamlessly falls back to ONNX CPU.
+    """
+    try:
+        from .local_qwen35_gpu import (
+            encode_scene_frames_b64,
+            get_qwen35_gpu_engine,
+            is_qwen35_gpu_available,
+        )
+    except Exception:
+        return None
+    if not is_qwen35_gpu_available():
+        return None
+    gpu_engine = get_qwen35_gpu_engine()
+    if gpu_engine is None or not gpu_engine.has_vision():
+        return None
+
+    img_b64s = encode_scene_frames_b64(frame_path=image_path, gif_path=gif_path, num_frames=3, max_side=256)
+    if not img_b64s:
+        return []
+
+    try:
+        # Branch root: clear close-up real human face? (calibrated: non-face <=0.35 vs face >=0.42)
+        is_face, _ = _ask_debiased_binary_qwen35_gpu(
+            gpu_engine,
+            img_b64s,
+            "画面里有清晰近景的真人女性或人物脸部特写",
+            "画面里没有真人脸部近景（例如只有手、瓶子、礼盒、奥特曼卡通、远景或纯背景特效）",
+            threshold=0.42,
+            low_b=0.26,
+            high_b=0.46,
+        )
+
+        if is_face:
+            # Real close-up face branch: actively applying skincare vs talking/holding (<=0.47 vs >=0.51)
+            is_apply, p_apply = _ask_debiased_binary_qwen35_gpu(
+                gpu_engine,
+                img_b64s,
+                "真人正用手或工具直接接触皮肤涂抹、轻拍、滚涂或刮痧护肤",
+                "没有往皮肤涂抹护肤（只是手拿瓶子、开礼盒、拿按摩板、说话或无护肤动作）",
+                threshold=0.49,
+                low_b=0.28,
+                high_b=0.45,
+            )
+            if is_apply:
+                # Close-up eye area vs full-face applying (<=0.50 vs >=0.54)
+                is_eye, _ = _ask_debiased_binary_qwen35_gpu(
+                    gpu_engine,
+                    img_b64s,
+                    "画面局部紧贴特写眼睛、眼袋或眼下皮肤，滚珠、滴管或手指正专门涂抹眼周",
+                    "画面展示的是整张脸、脸颊、额头、下颌线，或双手涂抹全脸护肤（不是局部眼周特写）",
+                    threshold=0.52,
+                    low_b=0.26,
+                    high_b=0.46,
+                )
+                return [("眼部使用动作" if is_eye else "脸部使用动作", p_apply)]
+
+            # Face visible without active application: holding/showing product vs pure talking/selfie
+            is_prod, p_prod = _ask_debiased_binary_qwen35_gpu(
+                gpu_engine,
+                img_b64s,
+                "画面里有实体护肤品瓶子、礼盒包装、试用装或白色刮痧按摩板",
+                "画面里完全没有实体护肤品或包装盒（例如奥特曼卡通、纯火焰背景、纯人脸或风景）",
+                threshold=0.40,
+                low_b=0.25,
+                high_b=0.42,
+            )
+            if is_prod:
+                return [("产品展示", p_prod)]
+            return []
+
+        # No close-up face branch: genuine pouring/dripping oil or large smeared texture (<=0.51 vs >=0.60)
+        is_tex, p_tex = _ask_debiased_binary_qwen35_gpu(
+            gpu_engine,
+            img_b64s,
+            "清楚看到倒出流动的液体精油，或手臂皮肤上大面积抹开的白色面霜油液质地",
+            "没有流出液体也没有大片涂开质地（只是闭口瓶子、礼盒或普通人物画面）",
+            threshold=0.56,
+            low_b=0.36,
+            high_b=0.46,
+        )
+        if is_tex:
+            return [("效果质地", p_tex)]
+
+        # Concrete skincare product/box/unboxing/massage-board vs non-product/meme/empty B-roll (<=0.39 vs >=0.40)
+        is_prod, p_prod = _ask_debiased_binary_qwen35_gpu(
+            gpu_engine,
+            img_b64s,
+            "画面里有实体护肤品瓶子、礼盒包装、试用装或白色刮痧按摩板",
+            "画面里完全没有实体护肤品或包装盒（例如奥特曼卡通、纯火焰背景、纯人脸或风景）",
+            threshold=0.395,
+            low_b=0.28,
+            high_b=0.42,
+        )
+        if is_prod:
+            return [("产品展示", p_prod)]
+        return []
+    except Exception as e:
+        logger.warning(f"Qwen3.5 GPU visual tagging failed on {gif_path or image_path}, falling back to ONNX CPU: {e}")
+        return None
 
 
 def _predict_visual_tag_qwen35(
     image_path: Optional[str] = None,
     top_k: int = 3,
-    spoken_text: str = "",
     gif_path: Optional[str] = None,
     return_encoded: bool = False,
 ):
     """
-    Use the shared local Qwen3.5-0.8B native multimodal ONNX engine with concise
-    joint video/image+text 1-step logit scoring for fast (~1.0s/scene) visual tagging —
-    preferring 6-frame native video from the scene GIF so motion actions (涂抹/拍脸/摇瓶)
-    are recognized accurately instead of relying on a single static frame.
-    Returns `None` (or `(None, None)` when `return_encoded=True`) if Qwen3.5 is unavailable.
+    Pure-local, pure-visual hierarchical decision tree on Qwen3.5-0.8B:
+      - Prefers GPU (`llama-server` Apple Metal / Windows Vulkan): ~2.5-3x faster & ~18x lower CPU load.
+      - Transparently falls back to ONNX Runtime CPU with KV/DeltaNet prefix cache if GPU is unavailable.
+      - NEVER reads or references spoken/OCR text!
     """
+    gpu_out = _predict_visual_tag_qwen35_gpu(image_path=image_path, gif_path=gif_path)
+    if gpu_out is not None:
+        return (gpu_out, None) if return_encoded else gpu_out
+
     try:
         from .local_qwen35 import get_qwen35_engine, is_qwen35_available
     except Exception:
@@ -948,11 +1125,6 @@ def _predict_visual_tag_qwen35(
     if engine is None or not engine.has_vision():
         return (None, None) if return_encoded else None
 
-    all_tags = get_tag_dictionary()
-    visual_items = [t for t in all_tags if t.get("category") == "visual" and (t.get("tag") or "").strip()]
-    if not visual_items:
-        return ([], None) if return_encoded else []
-
     try:
         encoded = _encode_scene_media_qwen35(engine, frame_path=image_path, gif_path=gif_path, num_frames=3)
     except Exception as e:
@@ -961,75 +1133,86 @@ def _predict_visual_tag_qwen35(
     if encoded is None:
         return ([], None) if return_encoded else []
 
-    vid_feats, gt, lh, lw, is_video = encoded
-
-    # Build concise, non-overlapping letter-coded choices with neutral talking-head anchor first
-    letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-    letter_to_tag: Dict[str, str] = {}
-    clean_speech = re.sub(r"\s+", " ", (spoken_text or "")).strip()[:50]
-    prompt_lines: List[str] = []
-    if clean_speech:
-        prompt_lines.append(f"这镜台词：「{clean_speech}」")
-    if is_video:
-        prompt_lines.append("看这段视频连续画面实际拍到的动作与主体，最符合哪一项（只选最准确的一个字母）：")
-    else:
-        prompt_lines.append("看截图实际拍到的画面，最符合哪一项（只选最准确的一个字母）：")
-
-    # Option A: neutral talking-head / no-product / cartoon anchor
-    idx = 0
-    bg_ch = letters[idx]
-    idx += 1
-    letter_to_tag[bg_ch] = "_bg_生活空镜"
-    prompt_lines.append(f"{bg_ch}. 纯人物面对镜头说话、日常居家自拍或二次元插画，手里没拿产品也没展示皮肤瑕疵")
-
-    by_name = {t["tag"].strip(): t for t in visual_items}
-    # Include builtin visual tags + visual 痛点 (pain-point close-ups even when spoken words hide sensitive terms)
-    ordered_pairs: List[Tuple[str, str]] = []
-    for key, desc in _QWEN35_BUILTIN_VISUAL_DESCRIPTIONS.items():
-        if key == "痛点" or key in by_name:
-            ordered_pairs.append((key, desc))
-            by_name.pop(key, None)
-    # Preserve any custom user-defined visual tags (skip generic "类型" which causes talking-head spam)
-    for extra_name, extra_item in by_name.items():
-        if extra_name == "类型":
-            continue
-        extra_desc = (extra_item.get("prompt") or _strip_leading_emoji(extra_name)).split("|")[0].strip()[:36]
-        ordered_pairs.append((extra_name, extra_desc))
-
-    for full_tag, desc in ordered_pairs:
-        if idx >= len(letters):
-            break
-        ch = letters[idx]
-        idx += 1
-        letter_to_tag[ch] = full_tag
-        prompt_lines.append(f"{ch}. {desc}")
-
-    prompt = "\n".join(prompt_lines)
+    vid_feats, gt, lh, lw, _is_video = encoded
     try:
-        ranked = engine.classify_encoded_video_choices(
-            vid_feats, gt, lh, lw, prompt, list(letter_to_tag.keys()), assistant_prefix="答案："
+        vis_cache_ctx = engine.prefill_encoded_video_cache(
+            vid_feats, gt, lh, lw, shared_prefix="忽略画面文字。\n"
         )
+
+        # Branch root: Is a clear close-up real human face present? (clean B/A gap: <=0.08 vs >=0.34)
+        is_face, _ = _ask_debiased_binary_qwen35(
+            engine,
+            vis_cache_ctx,
+            "画面里有清晰近景的真人女性或人物脸部特写",
+            "画面里没有真人脸部近景（例如只有手、瓶子、礼盒、奥特曼卡通、远景或纯背景特效）",
+            threshold=0.45,
+            low_b=0.14,
+            high_b=0.32,
+        )
+
+        if is_face:
+            # Real close-up face branch: actively applying skincare to skin vs talking/holding/posing
+            is_apply, p_apply = _ask_debiased_binary_qwen35(
+                engine,
+                vis_cache_ctx,
+                "真人正用手或工具直接接触皮肤涂抹、轻拍、滚涂或刮痧护肤",
+                "没有往皮肤涂抹护肤（只是手拿瓶子、开礼盒、拿按摩板、说话或无护肤动作）",
+                threshold=0.61,
+                low_b=0.34,
+                high_b=0.52,
+            )
+            if is_apply:
+                part_tag = _refine_face_action_part_qwen35(engine, vis_cache_ctx)
+                out = [(part_tag, p_apply)]
+                return (out, encoded) if return_encoded else out
+
+            # Face visible without active application: check if holding/displaying product vs pure talking/selfie
+            is_prod, p_prod = _ask_debiased_binary_qwen35(
+                engine,
+                vis_cache_ctx,
+                "画面里有实体护肤品瓶子、礼盒包装、试用装或白色刮痧按摩板",
+                "画面里完全没有实体护肤品或包装盒（例如奥特曼卡通、纯火焰背景、纯人脸或风景）",
+                threshold=0.54,
+                low_b=0.22,
+                high_b=0.42,
+            )
+            if is_prod:
+                out = [("产品展示", p_prod)]
+                return (out, encoded) if return_encoded else out
+            return ([], encoded) if return_encoded else []
+
+        # No close-up face branch: NEVER outputs face/eye/lip/neck action, and NEVER mislabels unboxing as hand action!
+        # Step 2B: Genuine pouring/dripping oil or large smeared cream/oil texture on skin?
+        is_tex, p_tex = _ask_debiased_binary_qwen35(
+            engine,
+            vis_cache_ctx,
+            "清楚看到倒出流动的液体精油，或手臂皮肤上大面积抹开的白色面霜油液质地",
+            "没有流出液体也没有大片涂开质地（只是闭口瓶子、礼盒或普通人物画面）",
+            threshold=0.70,
+            low_b=0.36,
+            high_b=0.62,
+        )
+        if is_tex:
+            out = [("效果质地", p_tex)]
+            return (out, encoded) if return_encoded else out
+
+        # Step 3B: Concrete skincare product/box/unboxing/massage-board vs meme/fire-effect/empty B-roll
+        is_prod, p_prod = _ask_debiased_binary_qwen35(
+            engine,
+            vis_cache_ctx,
+            "画面里有实体护肤品瓶子、礼盒包装、试用装或白色刮痧按摩板",
+            "画面里完全没有实体护肤品或包装盒（例如奥特曼卡通、纯火焰背景、纯人脸或风景）",
+            threshold=0.44,
+            low_b=0.16,
+            high_b=0.34,
+        )
+        if is_prod:
+            out = [("产品展示", p_prod)]
+            return (out, encoded) if return_encoded else out
+        return ([], encoded) if return_encoded else []
     except Exception as e:
-        logger.warning(f"Qwen3.5 vision classification failed on {gif_path or image_path}: {e}")
+        logger.warning(f"Qwen3.5 debiased visual classification failed on {gif_path or image_path}: {e}")
         return (None, None) if return_encoded else None
-
-    if not ranked:
-        return ([], encoded) if return_encoded else []
-    # Suppress generic talking-head / empty B-roll when distractor wins cleanly
-    if letter_to_tag.get(ranked[0][0]) == "_bg_生活空镜" and ranked[0][1] >= 0.30:
-        return ([], encoded) if return_encoded else []
-
-    out: List[Tuple[str, float]] = []
-    for ch, prob in ranked:
-        tag_name = letter_to_tag.get(ch, "")
-        if not tag_name or tag_name.startswith("_bg_"):
-            continue
-        out.append((tag_name, prob))
-        if len(out) >= max(1, top_k):
-            break
-    if not out or out[0][1] < 0.25:
-        return ([], encoded) if return_encoded else []
-    return (out, encoded) if return_encoded else out
 
 
 def _clean_visual_desc_text(raw: str) -> str:
@@ -1057,10 +1240,25 @@ def _clean_visual_desc_text(raw: str) -> str:
 def describe_scene_visual_qwen35(image_path: str, spoken_text: str = "") -> str:
     """
     Generate a faithful raw visual observation for a single scene keyframe using
-    local Qwen3.5-0.8B (native neutral prompt avoids 0.8B negative-prompt hallucinations).
+    local Qwen3.5-0.8B (GPU Metal/Vulkan preferred, automatic ONNX CPU fallback).
     """
     if not image_path or not os.path.exists(image_path):
         return ""
+    prompt = "用简短的一句话描述这张图里的画面内容。"
+
+    # 1. GPU fast path (Apple Metal / Windows Vulkan)
+    try:
+        from .local_qwen35_gpu import get_qwen35_gpu_engine, is_qwen35_gpu_available
+        if is_qwen35_gpu_available():
+            gpu_eng = get_qwen35_gpu_engine()
+            if gpu_eng is not None and gpu_eng.has_vision():
+                raw = gpu_eng.generate_vision(image_path, prompt, max_new_tokens=44, max_side=320)
+                if raw:
+                    return _clean_visual_desc_text(raw)
+    except Exception as e:
+        logger.warning(f"Qwen3.5 GPU visual description failed on {image_path}, falling back to CPU: {e}")
+
+    # 2. ONNX CPU fallback
     try:
         from .local_qwen35 import get_qwen35_engine, is_qwen35_available
     except Exception:
@@ -1071,7 +1269,6 @@ def describe_scene_visual_qwen35(image_path: str, spoken_text: str = "") -> str:
     if engine is None or not engine.has_vision():
         return ""
 
-    prompt = "用简短的一句话描述这张图里的画面内容。"
     try:
         with Image.open(image_path) as im:
             raw = engine.generate_vision(im, prompt, max_new_tokens=44, max_side=320)
@@ -1182,6 +1379,8 @@ def analyze_scenes_visual_batch(
         if progress_callback:
             try:
                 progress_callback(idx + 1, total)
+            except InterruptedError:
+                raise
             except Exception:
                 pass
         existing = (sc.get("visual_desc") or "").strip()
@@ -1199,6 +1398,83 @@ def analyze_scenes_visual_batch(
     return updated
 
 
+def split_tags_by_category(tags_str: str) -> Tuple[List[str], List[str]]:
+    """
+    Split a comma-separated tags string into `(visual_tags, script_tags)` strictly by tag dictionary category.
+    All `*使用动作` refined labels belong to `visual_tags`; unknown custom tags default to `visual_tags`
+    unless explicitly marked `category == 'script'`.
+    """
+    raw = str(tags_str or "").strip()
+    if not raw:
+        return [], []
+    # Also gracefully parse already-labeled strings like "画面：产品展示\n文案：机制"
+    visual_list: List[str] = []
+    script_list: List[str] = []
+    if "画面：" in raw or "文案：" in raw:
+        for line in raw.splitlines():
+            ln = line.strip()
+            if ln.startswith("画面："):
+                for t in re.split(r"[,，、]+", ln[3:]):
+                    t = t.strip()
+                    if t and t not in visual_list:
+                        visual_list.append(t)
+            elif ln.startswith("文案："):
+                for t in re.split(r"[,，、]+", ln[3:]):
+                    t = t.strip()
+                    if t and t not in script_list:
+                        script_list.append(t)
+        return visual_list, script_list
+
+    cat_map: Dict[str, str] = {}
+    try:
+        for item in get_tag_dictionary():
+            name = (item.get("tag") or "").strip()
+            if name:
+                cat_map[name] = item.get("category") or "visual"
+    except Exception:
+        pass
+    for item in DEFAULT_PRESET_TAGS:
+        name = (item.get("tag") or "").strip()
+        if name and name not in cat_map:
+            cat_map[name] = item.get("category") or "visual"
+
+    for part in re.split(r"[,，]+", raw):
+        t = part.strip()
+        if not t:
+            continue
+        clean_t = _strip_leading_emoji(t)
+        cat = cat_map.get(t) or cat_map.get(clean_t)
+        if not cat:
+            if "使用动作" in clean_t:
+                cat = "visual"
+            elif clean_t in ("需求", "人群", "痛点", "场景", "品类PK", "USP", "机制", "权威背书", "情绪"):
+                cat = "script"
+            else:
+                cat = "visual"
+        if cat == "script":
+            if t not in script_list:
+                script_list.append(t)
+        else:
+            if t not in visual_list:
+                visual_list.append(t)
+    return visual_list, script_list
+
+
+def format_tags_for_table(tags_str: str) -> str:
+    """
+    Format scene tags into a clean single-column labeled string for Excel/report cells:
+      画面：产品展示
+      文案：机制
+    """
+    visual_tags, script_tags = split_tags_by_category(tags_str)
+    lines: List[str] = []
+    if visual_tags:
+        lines.append(f"画面：{'、'.join(visual_tags)}")
+    if script_tags:
+        lines.append(f"文案：{'、'.join(script_tags)}")
+    return "\n".join(lines)
+
+
 def predict_tags_for_scene(
     frame_path: Optional[str] = None,
     gif_path: Optional[str] = None,
@@ -1209,23 +1485,20 @@ def predict_tags_for_scene(
     fav_type: str = "all"
 ) -> str:
     """
-    Predict combined tags (e.g., '🪝 黄金钩子, 🤲 手持展示' or '💧 效果质地') for a scene.
-    - Pure 'quote' favorites only get script tags.
-    - Pure 'visual' favorites prioritize the visual tag (Qwen3.5-0.8B -> Chinese-CLIP fallback).
-    - 'all' / workbench scenes get matched script tag and/or visual tag.
+    Predict cleanly decoupled tags:
+    - Visual tag: 100% PURE VISUAL (NEVER reads or references spoken/OCR text!).
+    - Script tag: 100% PURE TEXT semantics (from ASR/OCR script only).
     """
     selected: List[str] = []
 
-    # 1. Visual prediction: prefer 6-frame native Qwen3.5-0.8B video tagging, fallback to static frame / CLIP
+    # 1. PURE VISUAL prediction (3-frame Qwen3.5-0.8B -> static frame / CLIP fallback; ZERO text passed!)
     media_candidate = frame_path if (frame_path and os.path.exists(frame_path)) else gif_path
     has_gif = bool(gif_path and os.path.exists(gif_path))
     visual_tag = None
-    combined_text = f"{golden_quote or ''} {text or ''}".strip()
     if fav_type != "quote" and (has_gif or (media_candidate and os.path.exists(media_candidate))):
         preds, encoded_media = _predict_visual_tag_qwen35(
             image_path=frame_path,
             top_k=3,
-            spoken_text=combined_text,
             gif_path=gif_path,
             return_encoded=True,
         )
@@ -1234,17 +1507,18 @@ def predict_tags_for_scene(
                 preds = _ClipEngine.predict_visual_tag(media_candidate, top_k=3)
             else:
                 preds = []
-        visual_tag = _resolve_visual_tag_with_text(preds, combined_text)
+            visual_tag = _resolve_visual_tag_with_text(preds, "")
+        else:
+            # Qwen3.5 hierarchical debiased tree already returns the final calibrated visual tag
+            visual_tag = preds[0][0] if preds else None
         if visual_tag == "使用动作" and encoded_media is not None:
             try:
                 from .local_qwen35 import get_qwen35_engine
-                visual_tag = _refine_usage_action_part_qwen35(
-                    get_qwen35_engine(), encoded_media, spoken_text=combined_text
-                )
+                visual_tag = _refine_usage_action_part_qwen35(get_qwen35_engine(), encoded_media)
             except Exception as e:
                 logger.debug(f"Skip usage-action body-part refinement: {e}")
 
-    # 2. Script prediction via refined keywords (no blanket '效果展示' spam)
+    # 2. PURE SCRIPT prediction from spoken/OCR text only
     script_tag = None
     if fav_type != "visual":
         script_tag = predict_script_tag_from_text(
@@ -1257,18 +1531,14 @@ def predict_tags_for_scene(
     if fav_type == "visual":
         if visual_tag:
             selected.append(visual_tag)
-        elif script_tag:
-            selected.append(script_tag)
     elif fav_type == "quote":
         if script_tag:
             selected.append(script_tag)
     else:
-        if script_tag:
+        if visual_tag:
+            selected.append(visual_tag)
+        if script_tag and script_tag not in selected:
             selected.append(script_tag)
-        if visual_tag and visual_tag not in selected:
-            # Never append low-signal generic "类型" on top of a specific script tag
-            if not (script_tag and visual_tag == "类型"):
-                selected.append(visual_tag)
 
     return ", ".join(selected)
 
@@ -1277,19 +1547,25 @@ def tag_scenes_batch(
     scenes: List[Dict[str, Any]],
     force: bool = False,
     progress_callback=None,
+    enable_visual: bool = True,
 ) -> int:
     """
     Run AI visual + script auto-tagging across a list of scene dicts in-place.
+    When `enable_visual=False`, skips visual model inference completely and only assigns
+    lightweight rule-based script tags (if spoken text exists).
     Returns the number of scenes with non-empty assigned tags.
     """
     if not scenes:
         return 0
     total = len(scenes)
     updated = 0
+    fav_mode = "all" if enable_visual else "quote"
     for idx, sc in enumerate(scenes):
         if progress_callback:
             try:
                 progress_callback(idx + 1, total)
+            except InterruptedError:
+                raise
             except Exception:
                 pass
         existing = (sc.get("tags") or "").strip()
@@ -1306,7 +1582,7 @@ def tag_scenes_batch(
             golden_quote=sc.get("golden_quote", ""),
             scene_index=s_idx,
             total_scenes=total,
-            fav_type="all"
+            fav_type=fav_mode
         )
         if pred_tags or force:
             sc["tags"] = pred_tags

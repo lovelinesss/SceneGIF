@@ -537,7 +537,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "cover_path": "",
                     "file_size": 0,
                     "duration": 0,
-                    "mtime": time.time(),
+                    "mtime": ad.get("created_ts") or time.time(),
                     "created_at": ad.get("created_at") or time.strftime("%m-%d %H:%M"),
                     "percent": prog.get("percent", 15),
                     "status_text": prog.get("status_text", "正在下载无水印原片..."),
@@ -1188,7 +1188,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "downloads_dir": "",
                     "social_metrics": social_metrics,
                     "error": "",
-                    "created_at": time.strftime("%H:%M:%S"),
+                    "created_ts": time.time(),
+                    "created_at": time.strftime("%m-%d %H:%M"),
                 }
                 with _EXT_PUSH_LOCK:
                     _EXT_PUSH_ITEMS.insert(0, entry)
@@ -1231,7 +1232,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "downloads_dir": dl_dir,
                     "social_metrics": social_metrics,
                     "error": "",
-                    "created_at": time.strftime("%H:%M:%S"),
+                    "created_ts": time.time(),
+                    "created_at": time.strftime("%m-%d %H:%M"),
                 }
                 with _EXT_PUSH_LOCK:
                     _EXT_PUSH_ITEMS.insert(0, entry)
@@ -1342,6 +1344,79 @@ class RequestHandler(BaseHTTPRequestHandler):
                         "downloads_dir": str(p.parent),
                     })
                 self.send_json(200, {"ok": True, "queued": queued})
+                return
+
+            if path == "/api/downloads/delete":
+                from backend.url_downloader import get_standalone_downloads_dir
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                req = json.loads(body.decode("utf-8")) if body else {}
+                raw_paths = req.get("file_paths") or []
+                if isinstance(raw_paths, str):
+                    raw_paths = [raw_paths]
+                raw_vids = req.get("video_ids") or []
+                if isinstance(raw_vids, str):
+                    raw_vids = [raw_vids]
+
+                standalone_dir = Path(get_standalone_downloads_dir(UPLOADS_DIR.parent / "downloads")).resolve()
+                internal_dl_dir = (UPLOADS_DIR.parent / "downloads").resolve()
+                uploads_dir = UPLOADS_DIR.resolve()
+                allowed_roots = [standalone_dir, internal_dl_dir, uploads_dir]
+
+                def _is_under_root(candidate: Path, root: Path) -> bool:
+                    try:
+                        return candidate != root and candidate.is_relative_to(root)
+                    except Exception:
+                        return False
+
+                deleted = 0
+                errors = []
+                seen_resolved = set()
+                for fp in raw_paths:
+                    raw_s = str(fp or "").strip()
+                    if not raw_s:
+                        continue
+                    try:
+                        p = Path(raw_s).resolve()
+                    except Exception:
+                        continue
+                    p_key = str(p)
+                    if p_key in seen_resolved:
+                        continue
+                    seen_resolved.add(p_key)
+
+                    if not any(_is_under_root(p, r) for r in allowed_roots):
+                        errors.append(f"禁止删除目录外路径: {raw_s}")
+                        continue
+                    if not p.exists():
+                        continue
+                    try:
+                        if p.is_file() or p.is_symlink():
+                            p.unlink()
+                            deleted += 1
+                        elif p.is_dir() and p.parent == standalone_dir:
+                            shutil.rmtree(p)
+                            deleted += 1
+                    except Exception as ex:
+                        logger.warning(f"Failed to delete pending media {p}: {ex}")
+                        errors.append(str(ex))
+
+                for vid in raw_vids:
+                    v = str(vid or "").strip()
+                    if not v or "/" in v or "\\" in v or ".." in v:
+                        continue
+                    for cand in uploads_dir.glob(f"{v}.*"):
+                        try:
+                            rc = cand.resolve()
+                            rc_key = str(rc)
+                            if rc_key not in seen_resolved and _is_under_root(rc, uploads_dir) and rc.is_file():
+                                seen_resolved.add(rc_key)
+                                rc.unlink()
+                                deleted += 1
+                        except Exception as ex:
+                            logger.warning(f"Failed to delete staged upload {cand}: {ex}")
+
+                self.send_json(200, {"ok": True, "deleted": deleted, "errors": errors})
                 return
 
             if path == "/api/download-url":
@@ -1573,7 +1648,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                     return
                 try:
                     from backend.local_qwen35 import is_qwen35_available
-                    if not is_qwen35_available():
+                    from backend.local_qwen35_gpu import is_qwen35_gpu_available
+                    use_gpu = is_qwen35_gpu_available()
+                    if not use_gpu and not is_qwen35_available():
                         self.send_json(400, {"success": False, "detail": "本地 Qwen3.5-0.8B 视觉模型未就绪"})
                         return
                     from backend.visual_tagger import analyze_scenes_visual_batch
@@ -1589,7 +1666,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     self.send_json(200, {
                         "success": True,
                         "updated": updated,
-                        "engine": "qwen3.5-0.8b",
+                        "engine": "qwen3.5-0.8b-gpu" if use_gpu else "qwen3.5-0.8b",
                         "scenes": [
                             {"index": s.get("index"), "visual_desc": s.get("visual_desc", "")}
                             for s in scenes
@@ -1776,7 +1853,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 # 100% local Qwen3.5-0.8B combined image + script tagging (offline, zero cloud dependency)
                 updated_job = auto_tag_job_scenes(job_id, force=True)
                 if updated_job:
-                    self.send_json(200, {"success": True, "engine": "qwen3.5-local", "job": updated_job})
+                    from backend.local_qwen35_gpu import is_qwen35_gpu_available
+                    self.send_json(200, {"success": True, "engine": "qwen3.5-gpu" if is_qwen35_gpu_available() else "qwen3.5-local", "job": updated_job})
                 else:
                     self.send_json(400, {"success": False, "detail": "自动打标失败"})
                 return
