@@ -7997,6 +7997,8 @@ let _lastModelStatusData = null;
 let _lastModelStatusTs = 0;
 let _lastModelRenderSig = '';
 let _activeUpdateCenterTab = 'app';
+let _pendingAutoOpenModelGuide = false;
+const MODEL_FIRST_RUN_SESSION_KEY = 'scenegif_model_guide_shown';
 
 function _hasActiveModelDownload(data) {
   if (!data || !Array.isArray(data.models)) return false;
@@ -8044,6 +8046,8 @@ function _renderModelManagerModal(data, force = false) {
   const listEl = document.getElementById('modelManagerList');
   const diskEl = document.getElementById('modelManagerDiskSummary');
   const dlAllBtn = document.getElementById('modelDownloadAllBtn');
+  const firstRunBanner = document.getElementById('modelFirstRunBanner');
+  const firstRunTitle = document.getElementById('modelFirstRunTitle');
   const legacyBanner = document.getElementById('modelLegacyBanner');
   const legacyText = document.getElementById('modelLegacyText');
   if (!listEl || !data) return;
@@ -8057,11 +8061,19 @@ function _renderModelManagerModal(data, force = false) {
   const models = data.models || [];
   const installedCnt = models.filter(m => m.installed).length;
   const missingRec = Number(data.missing_recommended || 0);
+  const anyDownloading = _hasActiveModelDownload(data);
   if (diskEl) {
     diskEl.innerHTML = `已安装 <b>${installedCnt}</b> 个本地模型 · 占用 <b>${_formatDiskSizeMb(data.total_disk_mb)}</b>`;
   }
   if (dlAllBtn) {
     dlAllBtn.style.display = missingRec > 0 ? 'inline-flex' : 'none';
+  }
+  if (firstRunBanner) {
+    const showFirstRun = missingRec > 0 && !anyDownloading;
+    firstRunBanner.style.display = showFirstRun ? 'flex' : 'none';
+    if (showFirstRun && firstRunTitle) {
+      firstRunTitle.textContent = `首次使用轻量版 · 还需下载 ${missingRec} 个推荐本地模型`;
+    }
   }
   if (legacyBanner && legacyText) {
     const leg = data.legacy || { items: [], total_mb: 0 };
@@ -8131,6 +8143,43 @@ function _renderModelManagerModal(data, force = false) {
   }).join('');
 }
 
+function dismissFirstRunModelGuide() {
+  try { sessionStorage.setItem(MODEL_FIRST_RUN_SESSION_KEY, '1'); } catch (e) {}
+  _pendingAutoOpenModelGuide = false;
+  if (typeof closeUpdateModal === 'function') closeUpdateModal();
+  showToast('随时可点击左下角版本号进入「AI 模型管理」下载推荐模型');
+}
+
+function _maybeAutoOpenFirstRunModelGuide(data) {
+  if (!data || document.body.classList.contains('standalone-mode')) return false;
+  const missingRec = Number(data.missing_recommended || 0);
+  if (missingRec <= 0 || _hasActiveModelDownload(data)) return false;
+  try {
+    if (sessionStorage.getItem(MODEL_FIRST_RUN_SESSION_KEY) === '1') return false;
+  } catch (e) {}
+
+  // If the welcome splash / interactive spotlight tour is running or about to start,
+  // defer opening the AI Model Center until the tour finishes or is skipped.
+  if (_onboardingWelcomeOpen || _onboardingActive || !_onboardingDone) {
+    _pendingAutoOpenModelGuide = true;
+    return true;
+  }
+
+  try { sessionStorage.setItem(MODEL_FIRST_RUN_SESSION_KEY, '1'); } catch (e) {}
+  setTimeout(() => {
+    const updateModal = document.getElementById('updateModalOverlay');
+    if (updateModal && updateModal.style.display !== 'none') return;
+    if (_onboardingWelcomeOpen || _onboardingActive) {
+      _pendingAutoOpenModelGuide = true;
+      return;
+    }
+    if (typeof openUpdateModal === 'function') {
+      openUpdateModal('models');
+    }
+  }, 360);
+  return true;
+}
+
 async function refreshModelManagerStatus(showMissingToast = false) {
   try {
     const res = await fetch('/api/models/status');
@@ -8149,7 +8198,10 @@ async function refreshModelManagerStatus(showMissingToast = false) {
       _modelPollTimer = null;
     }
     if (showMissingToast && Number(data.missing_recommended || 0) > 0) {
-      showToast(`当前为轻量版（缺少 ${data.missing_recommended} 个推荐模型），点击左下角版本号进入「AI 模型管理」可一键通过国内源下载`);
+      const guided = _maybeAutoOpenFirstRunModelGuide(data);
+      if (!guided) {
+        showToast(`当前为轻量版（缺少 ${data.missing_recommended} 个推荐模型），点击左下角版本号进入「AI 模型管理」可一键通过国内源下载`);
+      }
     }
     return data;
   } catch (e) {
@@ -8722,6 +8774,20 @@ function finishOnboardingTour(markDone = true) {
     setTimeout(() => {
       if (!_onboardingActive) overlay.style.display = 'none';
     }, 360);
+  }
+  if (_pendingAutoOpenModelGuide) {
+    _pendingAutoOpenModelGuide = false;
+    const d = _lastModelStatusData;
+    let alreadyShown = false;
+    try { alreadyShown = sessionStorage.getItem(MODEL_FIRST_RUN_SESSION_KEY) === '1'; } catch (e) {}
+    if (!alreadyShown && d && Number(d.missing_recommended || 0) > 0 && !_hasActiveModelDownload(d)) {
+      try { sessionStorage.setItem(MODEL_FIRST_RUN_SESSION_KEY, '1'); } catch (e) {}
+      setTimeout(() => {
+        if (!_onboardingWelcomeOpen && !_onboardingActive && typeof openUpdateModal === 'function') {
+          openUpdateModal('models');
+        }
+      }, 480);
+    }
   }
 }
 

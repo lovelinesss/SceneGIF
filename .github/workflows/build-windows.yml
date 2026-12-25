@@ -26,6 +26,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install --prefer-binary -r requirements.txt
+          pip install --prefer-binary dmgbuild
           python -c "import onnxruntime as ort; print('Windows ORT version:', ort.__version__, 'providers:', ort.get_available_providers())"
 
       - name: Download FFmpeg & FFprobe for Windows
@@ -73,6 +74,7 @@ jobs:
             --hidden-import "backend.speech_recognition" ^
             --hidden-import "backend.subtitle_ocr" ^
             --hidden-import "backend.local_qwen35" ^
+            --hidden-import "backend.local_qwen35_gpu" ^
             --hidden-import "backend.text_referee" ^
             --hidden-import "backend.scene_detector" ^
             --hidden-import "backend.gif_exporter" ^
@@ -99,19 +101,41 @@ jobs:
             --collect-all "onnxruntime" ^
             app.py
 
-      - name: Package Windows Lite ZIP
+      - name: Package Windows Lite ZIP & Setup Installer EXE
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "dist/SceneGIF/models" | Out-Null
           Copy-Item -Recurse -Force "browser_extension" "dist/SceneGIF/browser_extension"
+          Copy-Item -Force "installer/首次使用与安装说明.txt" "dist/SceneGIF/首次使用与安装说明.txt"
           Compress-Archive -Path "dist/SceneGIF/*" -DestinationPath "dist/SceneGIF-Windows-x64-Lite.zip" -Force
-          Get-Item "dist/SceneGIF-Windows-x64-Lite.zip" | Select-Object Name, @{N='SizeMB';E={[math]::Round($_.Length/1MB,1)}}
 
-      - name: Upload Windows Lite Artifact
+          $ver = (Get-Content -Raw -Encoding UTF8 "version.json" | ConvertFrom-Json).version
+          Write-Host "Building Inno Setup installer for version: $ver"
+          $iscc = @(
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+            if ($cmd) { $iscc = $cmd.Source }
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc "/DMyAppVersion=$ver" "installer\SceneGIF_Setup.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+
+          Get-Item "dist/SceneGIF-Windows-x64-Lite.zip", "dist/SceneGIF-Windows-x64-Lite-Setup.exe" |
+            Select-Object Name, @{N='SizeMB';E={[math]::Round($_.Length/1MB,1)}}
+
+      - name: Upload Windows Lite Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: SceneGIF-Windows-x64-Lite
-          path: dist/SceneGIF-Windows-x64-Lite.zip
+          path: |
+            dist/SceneGIF-Windows-x64-Lite-Setup.exe
+            dist/SceneGIF-Windows-x64-Lite.zip
 
   build-macos-lite:
     runs-on: macos-latest
@@ -128,6 +152,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install --prefer-binary -r requirements.txt
+          pip install --prefer-binary dmgbuild
 
       - name: Download Static FFmpeg & FFprobe for macOS arm64
         run: |
@@ -169,6 +194,7 @@ jobs:
             --hidden-import "backend.speech_recognition" \
             --hidden-import "backend.subtitle_ocr" \
             --hidden-import "backend.local_qwen35" \
+            --hidden-import "backend.local_qwen35_gpu" \
             --hidden-import "backend.text_referee" \
             --hidden-import "backend.scene_detector" \
             --hidden-import "backend.gif_exporter" \
@@ -193,19 +219,33 @@ jobs:
             --collect-all "onnxruntime" \
             app.py
 
-      - name: Package macOS Lite ZIP
+      - name: Package macOS Lite DMG & ZIP
         run: |
+          APP_VER=$(python -c "import json; print(json.load(open('version.json', encoding='utf-8')).get('version', '1.2.2'))")
+          echo "Building macOS visual DMG & ZIP for version: ${APP_VER}"
+
+          python installer/build_macos_dmg.py \
+            --app dist/SceneGIF.app \
+            --ext browser_extension \
+            --icon SceneGIF.icns \
+            --version "${APP_VER}" \
+            --output dist/SceneGIF-macOS-arm64-Lite.dmg
+
           mkdir -p dist/SceneGIF_macOS_Lite
           cp -R dist/SceneGIF.app dist/SceneGIF_macOS_Lite/SceneGIF.app
           cp -R browser_extension dist/SceneGIF_macOS_Lite/browser_extension
+          cp installer/首次使用与安装说明.txt dist/SceneGIF_macOS_Lite/首次使用与安装说明.txt
+          python -c "from pathlib import Path; import sys; sys.path.insert(0, 'installer'); import build_macos_dmg; build_macos_dmg.write_gatekeeper_script(Path('dist/SceneGIF_macOS_Lite/首次打开修复工具.command'))"
           ditto -c -k --sequesterRsrc --keepParent dist/SceneGIF_macOS_Lite dist/SceneGIF-macOS-arm64-Lite.zip
-          ls -lh dist/SceneGIF-macOS-arm64-Lite.zip
+          ls -lh dist/SceneGIF-macOS-arm64-Lite.dmg dist/SceneGIF-macOS-arm64-Lite.zip
 
-      - name: Upload macOS Lite Artifact
+      - name: Upload macOS Lite Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: SceneGIF-macOS-arm64-Lite
-          path: dist/SceneGIF-macOS-arm64-Lite.zip
+          path: |
+            dist/SceneGIF-macOS-arm64-Lite.dmg
+            dist/SceneGIF-macOS-arm64-Lite.zip
 
   publish-release:
     needs: [build-windows-lite, build-macos-lite]
@@ -252,11 +292,16 @@ jobs:
               "### 本次核心更新",
               *bullet_lines,
               "",
-              "### 安装与使用说明",
-              "- **Windows**：下载 `SceneGIF-Windows-x64-Lite.zip` 解压后运行 `SceneGIF.exe`（同级目录附带 `browser_extension/` 浏览器插件文件夹）",
-              "- **macOS (Apple Silicon)**：下载 `SceneGIF-macOS-arm64-Lite.zip` 解压后将 `SceneGIF.app` 拖入「应用程序」（若提示安全拦截，右键打开或在终端执行 `xattr -cr /Applications/SceneGIF.app`）",
-              "- **模型下载**：首次打开后，点击左下角版本号 →「AI 模型管理」，即可按需从国内高速源一键下载本地语音与视觉打标模型。",
-              "- **已有旧版用户**：软件内直接点击「检查更新」即可秒级热更新，无需重装。",
+              "### 下载与安装指南",
+              "- **Windows（推荐安装向导）**：下载 `SceneGIF-Windows-x64-Lite-Setup.exe`，双击按中文向导一步步安装（默认安装至用户可写目录，自动创建桌面快捷方式，内置 `browser_extension/` 浏览器插件）",
+              "- **Windows（绿色便携版）**：下载 `SceneGIF-Windows-x64-Lite.zip`，先右键完整解压到文件夹后再运行 `SceneGIF.exe`",
+              "- **macOS Apple Silicon（推荐可视化 DMG）**：下载 `SceneGIF-macOS-arm64-Lite.dmg`，将 `SceneGIF.app` 拖入右侧 `Applications`；如首次打开提示「已损坏 / 无法验证开发者」，直接双击 DMG 内置的 **`首次打开修复工具.command`** 一键放行并启动",
+              "- **macOS（绿色压缩包）**：下载 `SceneGIF-macOS-arm64-Lite.zip` 解压使用（同样内置一键修复工具与插件文件夹）",
+              "",
+              "### 首次启动：一键国内源下载模型",
+              "- 本安装包为**轻量无模型版**（下载体积更小）；首次打开完成欢迎引导后，软件会**自动弹出「AI 模型管理」**。",
+              "- 点击「一键下载全部推荐模型」即可从国内镜像高速补齐 **GPU 加速版 Qwen3.5 视觉打标（Mac Metal / Win Vulkan）+ SenseVoice 本地语音 + RapidOCR 字幕 + 音频分类**（支持断点续传，GPU 版与 CPU 版二选一）。",
+              "- **已有旧版用户**：无需重新下载完整安装包，打开软件点击左下角版本号 →「检查更新」即可秒级热更新。",
               "",
           ]
           body = "\n".join(lines)
@@ -270,4 +315,6 @@ jobs:
           name: "SceneGIF ${{ github.ref_name }} (Windows + macOS 轻量无模型版)"
           body_path: release_body.md
           files: |
+            release_assets/*.exe
+            release_assets/*.dmg
             release_assets/*.zip

@@ -56,10 +56,12 @@ if exist dist\SceneGIF_Lite rmdir /s /q dist\SceneGIF_Lite
     --hidden-import "server" ^
     --hidden-import "backend" ^
     --hidden-import "backend.job_manager" ^
+    --hidden-import "backend.job_store" ^
     --hidden-import "backend.favorites_db" ^
     --hidden-import "backend.speech_recognition" ^
     --hidden-import "backend.subtitle_ocr" ^
     --hidden-import "backend.local_qwen35" ^
+    --hidden-import "backend.local_qwen35_gpu" ^
     --hidden-import "backend.text_referee" ^
     --hidden-import "backend.scene_detector" ^
     --hidden-import "backend.gif_exporter" ^
@@ -67,7 +69,10 @@ if exist dist\SceneGIF_Lite rmdir /s /q dist\SceneGIF_Lite
     --hidden-import "backend.html_report" ^
     --hidden-import "backend.html_grid" ^
     --hidden-import "backend.video_info" ^
+    --hidden-import "backend.video_meta" ^
     --hidden-import "backend.visual_tagger" ^
+    --hidden-import "backend.vlm_analyzer" ^
+    --hidden-import "backend.script_rewriter" ^
     --hidden-import "backend.model_manager" ^
     --hidden-import "backend.audio_classifier" ^
     --hidden-import "backend.url_downloader" ^

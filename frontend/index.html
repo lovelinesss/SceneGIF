@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SceneGIF Lite</title>
   <link rel="icon" type="image/png" href="/frontend/icon.png">
-  <link rel="stylesheet" href="/frontend/style.css?v=20261224_v138">
+  <link rel="stylesheet" href="/frontend/style.css?v=20261225_v139">
 </head>
 <body>
   <div class="mac-window">
@@ -992,6 +992,22 @@
         <!-- Tab 2: Local AI Model Manager (Domestic Mirrors) -->
         <div id="updateTabPanelModels" class="update-tab-panel" style="display: none;">
           <div class="update-tab-scroll">
+            <div id="modelFirstRunBanner" class="model-firstrun-banner" style="display: none;">
+              <div class="model-firstrun-body">
+                <div class="model-firstrun-head">
+                  <span class="model-firstrun-pill">首次使用引导</span>
+                  <span class="model-firstrun-title" id="modelFirstRunTitle">还差一步即可开启完整本地 AI 拆解</span>
+                </div>
+                <div class="model-firstrun-desc">
+                  当前为轻量无模型安装包（体积更小）。点击右侧按钮将通过国内高速源一次性下载推荐模型包（GPU 视觉打标 + 本地语音识别 + 字幕 OCR + 音频识别），支持断点续传，下载完即可离线使用。
+                </div>
+              </div>
+              <div class="model-firstrun-actions">
+                <button type="button" class="model-card-btn is-primary" onclick="handleDownloadAllModels()">一键下载全部推荐模型</button>
+                <button type="button" class="model-card-btn" onclick="dismissFirstRunModelGuide()">稍后再说</button>
+              </div>
+            </div>
+
             <div id="modelLegacyBanner" class="model-legacy-bar">
               <span id="modelLegacyText">检测到旧版遗留模型，可一键清理释放空间</span>
               <button type="button" class="model-card-btn" onclick="handleCleanLegacyModels()">一键清理旧模型</button>
@@ -1311,7 +1327,7 @@
   <!-- Global Toast -->
   <div id="toast" class="toast"></div>
 
-  <script src="/frontend/i18n.js?v=20261224_v138"></script>
-  <script src="/frontend/app.js?v=20261224_v138"></script>
+  <script src="/frontend/i18n.js?v=20261225_v139"></script>
+  <script src="/frontend/app.js?v=20261225_v139"></script>
 </body>
 </html>

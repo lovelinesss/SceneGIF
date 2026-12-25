@@ -4774,6 +4774,74 @@ body.standalone-mode #wbPopoutBtn {
 }
 
 /* Unified AI Model Cards (shares exact surface, border, typography & footer meta grammar with Update tab) */
+.model-firstrun-banner {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  text-align: left;
+  flex-shrink: 0;
+}
+
+.model-firstrun-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.model-firstrun-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.model-firstrun-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--text-main);
+  color: var(--window-bg);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.model-firstrun-title {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-main);
+  line-height: 1.35;
+}
+
+.model-firstrun-desc {
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.model-firstrun-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.model-firstrun-actions .model-card-btn {
+  height: 30px;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
 .model-legacy-bar {
   display: none;
   align-items: center;
