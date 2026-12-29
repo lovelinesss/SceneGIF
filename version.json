@@ -1,8 +1,8 @@
 {
-  "version": "1.2.4",
-  "build": 2026122911,
-  "released_at": "2026-12-29 11:36",
-  "notes": "彻底修复 Windows 浏览器插件「推送到软件」不显示与不自动拆解的问题：统一推送与仅下载目录至「SceneGIF下载」确保卡片不丢失；修复 WebView2 窗口被浏览器遮挡时轮询节流与筛选状态遮挡；插件升级至 v1.0.20 支持 8000-8010 端口智能识别当前活跃可见窗口，避开后台残留进程",
+  "version": "1.2.5",
+  "build": 2026122913,
+  "released_at": "2026-12-29 13:28",
+  "notes": "优化左侧边栏排版与间距，Mac 与 Windows 默认窗口尺寸下完整一屏展示无竖向滚动条；左下角浏览器插件与 SceneGIF MCP 入口精简为竖排单行卡片；全面重设计 SceneGIF MCP 弹窗，锁定固定尺寸切换 0px 零抖动，新增「豆包工作台」与「通用提示词」预设、JSON 语法高亮及原位「端口与工具」设置面板",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
   "patch_urls": [
     "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
@@ -10,7 +10,7 @@
     "https://raw.githubusercontent.com/lovelinesss/SceneGIF/updates/scenegif_patch.zip",
     "https://api.github.com/repos/lovelinesss/SceneGIF/contents/scenegif_patch.zip?ref=updates"
   ],
-  "patch_size": 541768,
-  "sha256": "bb30b34504b5511f04c48663310eb663be9faf89597df963cadb65264a1920a2",
+  "patch_size": 546009,
+  "sha256": "1a5eb58652909ba3a75c4dff8e626b70868781f6b3147c2e9145aaf5fc034d8a",
   "files_count": 42
 }
