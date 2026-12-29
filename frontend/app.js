@@ -10357,17 +10357,60 @@ setTimeout(() => loadDownloadsBox(true), 450);
 // =========================================================================
 let _mcpStatusCache = null;
 let _mcpActiveTab = 'connect';
-let _mcpClientPreset = 'antigravity';
+let _mcpClientPreset = 'doubao';
+let _mcpCurrentConfigRaw = '';
 let _mcpProductsCache = [];
 let _mcpDefaultProduct = '';
 let _mcpProductCategoryFilter = '';
 let _mcpScriptsCache = [];
 
+const _MCP_TOOL_LABELS = {
+  list_videos: '浏览爆款视频库',
+  get_video_storyboard: '读取逐镜分镜与文案',
+  get_scene_frames: '查看指定分镜关键帧',
+  search_favorites: '检索灵感收藏库',
+  list_product_profiles: '读取多产品档案库',
+  save_product_profile: '新建或更新产品档案',
+  save_new_script: '保存新脚本与拍摄表',
+  list_saved_scripts: '查看已沉淀 AI 脚本',
+};
+
+function _highlightMcpJson(raw) {
+  return escapeHtml(raw).replace(
+    /(&quot;[^&]*?&quot;)(\s*:)|(&quot;[^&]*?&quot;)|([{}[\],:])/g,
+    (m, key, colon, str, punct) => {
+      if (key) return `<span class="mcp-json-key">${key}</span><span class="mcp-json-punct">${colon}</span>`;
+      if (str) return `<span class="mcp-json-str">${str}</span>`;
+      return `<span class="mcp-json-punct">${punct}</span>`;
+    }
+  );
+}
+
 function _buildMcpConfigForClient(clientKey, endpointUrl) {
   const url = endpointUrl || 'http://localhost:18765/scenegif-mcp';
+  const prod = _mcpDefaultProduct || '我的产品';
+  if (clientKey === 'doubao') {
+    return {
+      title: '豆包工作台 · MCP 连接配置',
+      btnText: '一键复制配置',
+      isPrompt: false,
+      hint: '打开豆包桌面端 / 工作台 → 连接器或 MCP 设置 → 添加 MCP 连接器，协议选 Streamable HTTP，填入本机地址或粘贴下方 JSON。',
+      code: JSON.stringify({
+        mcpServers: {
+          'scenegif-mcp': {
+            type: 'streamableHttp',
+            url: url
+          }
+        }
+      }, null, 2),
+    };
+  }
   if (clientKey === 'antigravity') {
     return {
-      hint: '打开 Antigravity 的 MCP Servers 配置文件，将下方配置粘贴进 mcpServers 中并保存，即可直接让 AI 调用 SceneGIF 本地数据。',
+      title: 'Antigravity · mcp_config.json',
+      btnText: '一键复制配置',
+      isPrompt: false,
+      hint: '打开 Antigravity 的 MCP Servers 配置文件，将下方内容粘贴进 mcpServers 中并保存，即可直接读取 SceneGIF 本地爆款库。',
       code: JSON.stringify({
         mcpServers: {
           'scenegif-mcp': {
@@ -10379,7 +10422,10 @@ function _buildMcpConfigForClient(clientKey, endpointUrl) {
   }
   if (clientKey === 'cursor') {
     return {
-      hint: '在 Cursor 设置 → MCP → Add new global MCP server（~/.cursor/mcp.json）中粘贴下方配置即可生效。',
+      title: 'Cursor · ~/.cursor/mcp.json',
+      btnText: '一键复制配置',
+      isPrompt: false,
+      hint: '在 Cursor 设置 → MCP → Add new global MCP server（~/.cursor/mcp.json）中粘贴下方配置，保存后自动发现 8 个本地工具。',
       code: JSON.stringify({
         mcpServers: {
           'scenegif-mcp': {
@@ -10391,7 +10437,10 @@ function _buildMcpConfigForClient(clientKey, endpointUrl) {
   }
   if (clientKey === 'cherry') {
     return {
-      hint: '在 Cherry Studio → 设置 → MCP 服务器 → 添加服务器 → 类型选「可流式传输的 HTTP (Streamable HTTP)」，URL 填入上方地址或直接导入下方 JSON。',
+      title: 'Cherry Studio · Streamable HTTP',
+      btnText: '一键复制配置',
+      isPrompt: false,
+      hint: '在 Cherry Studio → 设置 → MCP 服务器 → 添加服务器，类型选「可流式传输的 HTTP」，填入本机地址或直接导入下方 JSON。',
       code: JSON.stringify({
         mcpServers: {
           'scenegif-mcp': {
@@ -10404,7 +10453,10 @@ function _buildMcpConfigForClient(clientKey, endpointUrl) {
   }
   if (clientKey === 'claude') {
     return {
-      hint: '在支持远程/本地 Streamable HTTP 的 Claude 客户端（或通过 mcp-remote 桥接）中配置如下；保持 SceneGIF 运行即可随时直连。',
+      title: 'Claude · MCP Streamable HTTP',
+      btnText: '一键复制配置',
+      isPrompt: false,
+      hint: '在支持 Streamable HTTP 的 Claude 客户端（或通过 mcp-remote 桥接）中配置如下；保持 SceneGIF 运行即可随时直连。',
       code: JSON.stringify({
         mcpServers: {
           'scenegif-mcp': {
@@ -10415,14 +10467,15 @@ function _buildMcpConfigForClient(clientKey, endpointUrl) {
     };
   }
   return {
-    hint: '标准 MCP Streamable HTTP (JSON-RPC 2.0) 配置，适用于所有兼容官方 MCP 协议的外部 AI 客户端。',
-    code: JSON.stringify({
-      mcpServers: {
-        'scenegif-mcp': {
-          url: url
-        }
-      }
-    }, null, 2),
+    title: '通用编导提示词 · 粘贴发给任意 AI',
+    btnText: '一键复制提示词',
+    isPrompt: true,
+    hint: '连接好 MCP 后，把下方整段通用提示词直接发给豆包、Claude、Antigravity 或 Cursor，AI 会自动查爆款、读卖点并回写拍摄脚本。',
+    code: `你现在是我的资深短视频爆款编导，已连接本地 SceneGIF MCP（${url}）。请按 4 步产出可直接开拍的新脚本：
+1. 调用 list_videos 挑 2~3 条高赞视频，用 get_video_storyboard 读取分镜节奏、黄金前3秒与口播结构（需看画面细节时调用 get_scene_frames）。
+2. 调用 list_product_profiles 读取「${prod}」的卖点、活动机制与禁用词红线（若尚未建档，先向我询问并调用 save_product_profile 入库）。
+3. 结合爆款节奏与产品卖点，写出 2 版不同钩子的新口播文案 + 逐镜拍摄分镜表，严格避开禁用词。
+4. 定稿后调用 save_new_script 保存回 SceneGIF，方便我一键导出带参考图与合规检测的拍摄 Excel。`,
   };
 }
 
@@ -10438,22 +10491,23 @@ function _renderMcpSidebarAndConnectUI(status) {
   if (pill) pill.classList.toggle('is-ready', running);
   if (pillText) pillText.textContent = running ? '已就绪' : '已关闭';
 
-  // Modal hero status
+  // Modal header status
   const dot = document.getElementById('mcpModalStatusDot');
   const badge = document.getElementById('mcpModalStatusBadge');
+  const badgeLabel = document.getElementById('mcpModalStatusLabel');
   const meta = document.getElementById('mcpModalMetaLine');
   const toggle = document.getElementById('mcpEnabledToggle');
   const urlEl = document.getElementById('mcpEndpointUrlText');
+  const chipEl = document.getElementById('mcpCodeEndpointChip');
   const portInput = document.getElementById('mcpPortInput');
   const toolsBox = document.getElementById('mcpToolsChips');
 
   if (dot) dot.classList.toggle('is-on', running);
-  if (badge) {
-    badge.classList.toggle('is-on', running);
-    badge.textContent = running ? '运行中' : '已停用';
-  }
+  if (badge) badge.classList.toggle('is-on', running);
+  if (badgeLabel) badgeLabel.textContent = running ? '运行中' : '已停用';
   if (toggle) toggle.checked = Boolean(status.enabled);
   if (urlEl) urlEl.textContent = url;
+  if (chipEl) chipEl.textContent = url.replace(/^https?:\/\//, '');
   if (portInput && document.activeElement !== portInput) {
     portInput.value = String(status.port || status.desired_port || 18765);
   }
@@ -10467,12 +10521,15 @@ function _renderMcpSidebarAndConnectUI(status) {
       const lastTool = status.last_tool_name ? ` · 最近调用 ${status.last_tool_name} (${status.last_call_at})` : '';
       meta.textContent = `已接入 ${cli} · 累计响应 ${status.request_count} 次${lastTool}`;
     } else {
-      meta.textContent = `已开放 ${status.tool_count || 8} 个工具与 ${status.prompt_count || 3} 套编导公式 · 仅本机安全访问`;
+      meta.textContent = `已开放 ${status.tool_count || 8} 个工具 · ${status.prompt_count || 3} 套编导公式 · 仅本机安全访问`;
     }
   }
   if (toolsBox && Array.isArray(status.tools)) {
     toolsBox.innerHTML = status.tools
-      .map(t => `<span class="mcp-tool-chip" title="${escapeHtml(t.description || '')}">${escapeHtml(t.name)}</span>`)
+      .map(t => {
+        const cn = _MCP_TOOL_LABELS[t.name] || '';
+        return `<div class="mcp-tool-row" title="${escapeHtml(t.description || '')}"><span class="mcp-tool-name">${escapeHtml(t.name)}</span>${cn ? `<span class="mcp-tool-cn">${escapeHtml(cn)}</span>` : ''}</div>`;
+      })
       .join('');
   }
   selectMcpClientPreset(_mcpClientPreset);
@@ -10491,25 +10548,88 @@ async function refreshMcpStatus() {
 }
 
 function selectMcpClientPreset(clientKey) {
-  _mcpClientPreset = clientKey || 'antigravity';
+  _mcpClientPreset = clientKey || 'doubao';
   document.querySelectorAll('#mcpClientPills .mcp-client-pill').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.client === _mcpClientPreset);
   });
   const url = (_mcpStatusCache && _mcpStatusCache.endpoint_url) || 'http://localhost:18765/scenegif-mcp';
   const cfg = _buildMcpConfigForClient(_mcpClientPreset, url);
+  _mcpCurrentConfigRaw = cfg.code || '';
   const hintEl = document.getElementById('mcpClientHint');
+  const titleEl = document.getElementById('mcpCodeTitle');
   const codeEl = document.getElementById('mcpConfigCode');
+  const copyBtn = document.getElementById('mcpCopyConfigBtn');
   if (hintEl) hintEl.textContent = cfg.hint;
-  if (codeEl) codeEl.textContent = cfg.code;
+  if (titleEl) titleEl.textContent = cfg.title || 'scenegif-mcp · JSON 配置';
+  if (copyBtn) {
+    copyBtn.classList.remove('is-copied');
+    const sp = copyBtn.querySelector('span');
+    if (sp) sp.textContent = cfg.btnText || '一键复制配置';
+  }
+  if (codeEl) {
+    codeEl.classList.toggle('is-prompt', Boolean(cfg.isPrompt));
+    if (cfg.isPrompt) {
+      codeEl.textContent = cfg.code;
+    } else {
+      codeEl.innerHTML = _highlightMcpJson(cfg.code);
+    }
+    codeEl.scrollTop = 0;
+  }
+}
+
+function toggleMcpAdvancedDrawer(forceState = null) {
+  const mainView = document.getElementById('mcpConnectMainView');
+  const drawer = document.getElementById('mcpAdvancedDrawer');
+  const btn = document.getElementById('mcpAdvToggleBtn');
+  const label = document.getElementById('mcpAdvToggleLabel');
+  if (!drawer || !mainView) return;
+  const open = forceState === null ? (drawer.style.display === 'none') : Boolean(forceState);
+  drawer.style.display = open ? 'flex' : 'none';
+  mainView.style.display = open ? 'none' : 'flex';
+  if (btn) btn.classList.toggle('is-open', open);
+  if (label) label.textContent = open ? '返回配置' : '端口与工具';
+}
+
+async function copyMcpEndpointUrl() {
+  const url = (_mcpStatusCache && _mcpStatusCache.endpoint_url) || 'http://localhost:18765/scenegif-mcp';
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast(`已复制本机地址：${url}`);
+  } catch (e) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      showToast(`已复制本机地址：${url}`);
+    } catch (e2) {
+      showToast('复制失败，请手动复制地址');
+    }
+  }
 }
 
 async function copyMcpConfigJson() {
-  const codeEl = document.getElementById('mcpConfigCode');
-  const text = codeEl ? codeEl.textContent : '';
+  const btn = document.getElementById('mcpCopyConfigBtn');
+  const text = _mcpCurrentConfigRaw || (document.getElementById('mcpConfigCode') || {}).textContent || '';
   if (!text) return;
+  const isPrompt = _mcpClientPreset === 'prompt';
+  const defaultLabel = isPrompt ? '一键复制提示词' : '一键复制配置';
+  const flashCopied = () => {
+    if (!btn) return;
+    btn.classList.add('is-copied');
+    const sp = btn.querySelector('span');
+    if (sp) sp.textContent = '已复制 ✓';
+    setTimeout(() => {
+      btn.classList.remove('is-copied');
+      if (sp) sp.textContent = defaultLabel;
+    }, 1600);
+  };
   try {
     await navigator.clipboard.writeText(text);
-    showToast('已复制 scenegif-mcp 配置 JSON');
+    flashCopied();
+    showToast(isPrompt ? '已复制通用编导提示词，直接发给 AI 即可' : '已复制 scenegif-mcp 配置 JSON');
   } catch (e) {
     try {
       const ta = document.createElement('textarea');
@@ -10518,9 +10638,10 @@ async function copyMcpConfigJson() {
       ta.select();
       document.execCommand('copy');
       ta.remove();
-      showToast('已复制 scenegif-mcp 配置 JSON');
+      flashCopied();
+      showToast(isPrompt ? '已复制通用编导提示词，直接发给 AI 即可' : '已复制 scenegif-mcp 配置 JSON');
     } catch (e2) {
-      showToast('请手动框选上方配置并复制');
+      showToast('请手动框选上方内容并复制');
     }
   }
 }
@@ -10639,7 +10760,14 @@ function openMcpModal(initialTab = 'connect') {
   const overlay = document.getElementById('mcpModalOverlay');
   if (!overlay) return;
   overlay.style.display = 'flex';
+  toggleMcpAdvancedDrawer(false);
   switchMcpModalTab(initialTab, false);
+  requestAnimationFrame(() => {
+    const tabGroup = document.getElementById('mcpCenterTabGroup');
+    if (tabGroup && typeof _positionSegThumb === 'function') {
+      _positionSegThumb(tabGroup, '.param-seg-btn.active', true);
+    }
+  });
   refreshMcpStatus();
   refreshMcpProducts();
   refreshMcpScripts();
@@ -10662,6 +10790,7 @@ async function refreshMcpProducts() {
     if (pill) pill.textContent = String(_mcpProductsCache.length);
     _renderMcpProductCategories(data.categories || []);
     renderMcpProductsList();
+    if (_mcpClientPreset === 'prompt') selectMcpClientPreset('prompt');
   } catch (e) {}
 }
 
@@ -10681,7 +10810,7 @@ function _renderMcpProductCategories(categories) {
   box.innerHTML = allCats.map(c => {
     const label = c || '全部品类';
     const active = _mcpProductCategoryFilter === c ? ' active' : '';
-    return `<button type="button" class="mcp-client-pill${active}" onclick="setMcpProductCategory('${escapeJsString(c)}')">${escapeHtml(label)}</button>`;
+    return `<button type="button" class="mcp-cat-chip${active}" onclick="setMcpProductCategory('${escapeJsString(c)}')">${escapeHtml(label)}</button>`;
   }).join('');
 }
 
@@ -10704,7 +10833,14 @@ function renderMcpProductsList() {
   });
 
   if (filtered.length === 0) {
-    listEl.innerHTML = `<div class="model-card-empty">${_mcpProductsCache.length === 0 ? '还没有保存产品档案。点右上角「+ 新建产品」，或直接把产品介绍发给外部 AI 自动建档。' : '没有匹配的产品档案'}</div>`;
+    listEl.innerHTML = `
+      <div class="mcp-empty-state">
+        <div class="mcp-empty-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+        </div>
+        <div class="mcp-empty-title">${_mcpProductsCache.length === 0 ? '还没有保存产品档案' : '没有匹配的产品档案'}</div>
+        <div class="mcp-empty-sub">${_mcpProductsCache.length === 0 ? '点右上角「+ 新建产品」录入卖点与禁用词，或直接把产品介绍发给外部 AI 让它自动建档。' : '试试更换搜索关键词或切换到「全部品类」。'}</div>
+      </div>`;
     return;
   }
 
@@ -10712,15 +10848,14 @@ function renderMcpProductsList() {
     const isDef = p.name === _mcpDefaultProduct || p.is_default;
     const catPill = p.category ? `<span class="model-card-tag">${escapeHtml(p.category)}</span>` : '';
     const defPill = isDef ? `<span class="model-card-tag is-rec">默认</span>` : '';
-    const aliasText = p.aliases ? `简称：${escapeHtml(p.aliases)}` : '';
-    const metaParts = [];
-    if (aliasText) metaParts.push(aliasText);
-    if (p.price) metaParts.push(`机制：${escapeHtml(p.price)}`);
-    if (p.audience) metaParts.push(`人群：${escapeHtml(p.audience)}`);
-    if (p.forbidden) metaParts.push(`禁用词：${escapeHtml(p.forbidden)}`);
+    const chips = [];
+    if (p.aliases) chips.push(`<span class="mcp-meta-chip"><strong>简称</strong>${escapeHtml(p.aliases)}</span>`);
+    if (p.price) chips.push(`<span class="mcp-meta-chip"><strong>机制</strong>${escapeHtml(p.price)}</span>`);
+    if (p.audience) chips.push(`<span class="mcp-meta-chip"><strong>人群</strong>${escapeHtml(p.audience)}</span>`);
+    if (p.forbidden) chips.push(`<span class="mcp-meta-chip is-warn"><strong>禁用词</strong>${escapeHtml(p.forbidden)}</span>`);
     const safeNameJs = escapeJsString(p.name);
     return `
-      <div class="mcp-item-card">
+      <div class="mcp-item-card${isDef ? ' is-default' : ''}">
         <div class="mcp-item-head">
           <div class="mcp-item-title-wrap">
             <span class="mcp-item-title">${escapeHtml(p.name)}</span>
@@ -10734,7 +10869,7 @@ function renderMcpProductsList() {
           </div>
         </div>
         ${p.points ? `<div class="mcp-item-desc">${escapeHtml(p.points)}</div>` : ''}
-        ${metaParts.length ? `<div class="mcp-item-meta">${metaParts.map(x => `<span>${x}</span>`).join('<span>·</span>')}</div>` : ''}
+        ${chips.length ? `<div class="mcp-meta-chips">${chips.join('')}</div>` : ''}
       </div>
     `;
   }).join('');
@@ -10872,7 +11007,15 @@ function renderMcpScriptsList() {
   });
 
   if (filtered.length === 0) {
-    listEl.innerHTML = `<div class="model-card-empty">${_mcpScriptsCache.length === 0 ? '暂无 AI 保存的新脚本。连上外部 AI 后让它调用 save_new_script，生成的新口播与拍摄分镜表会自动沉淀在这里。' : '没有匹配的脚本记录'}</div>`;
+    listEl.innerHTML = `
+      <div class="mcp-empty-state">
+        <div class="mcp-empty-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        </div>
+        <div class="mcp-empty-title">${_mcpScriptsCache.length === 0 ? '暂无 AI 保存的新脚本' : '没有匹配的脚本记录'}</div>
+        <div class="mcp-empty-sub">${_mcpScriptsCache.length === 0 ? '连接豆包、Claude 或 Antigravity 后，发送通用编导提示词，AI 生成的新口播与分镜拍摄表会自动沉淀在这里。' : '试试更换搜索关键词。'}</div>
+        ${_mcpScriptsCache.length === 0 ? `<button type="button" class="model-card-btn is-primary" style="margin-top: 4px;" onclick="switchMcpModalTab('connect'); toggleMcpAdvancedDrawer(false); selectMcpClientPreset('prompt');">查看通用提示词</button>` : ''}
+      </div>`;
     return;
   }
 
