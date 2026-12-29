@@ -6561,10 +6561,16 @@ function _renderExtensionDownloadingBar(downloadingList) {
     }
   }
 
-  if (structureChanged && _currentViewName === 'extractor' && typeof renderUnifiedHomeLibrary === 'function') {
-    renderUnifiedHomeLibrary();
-  } else if (structureChanged && typeof _updateDownloadsBadges === 'function') {
-    _updateDownloadsBadges();
+  if (structureChanged) {
+    // Ensure a newly pushed video from the browser extension is never hidden behind an "analyzed" or "images" filter
+    if (incoming.length > 0 && (_dlFilter === 'analyzed' || _dlFilter === 'images')) {
+      setHomeLibraryFilter('all', false);
+    }
+    if (_currentViewName === 'extractor' && typeof renderUnifiedHomeLibrary === 'function') {
+      renderUnifiedHomeLibrary();
+    } else if (typeof _updateDownloadsBadges === 'function') {
+      _updateDownloadsBadges();
+    }
   }
 }
 
@@ -6576,7 +6582,7 @@ async function pollExtensionInbox() {
     if (!resp.ok) return;
     const data = await resp.json();
     _renderExtensionDownloadingBar(Array.isArray(data.downloading_items) ? data.downloading_items : []);
-    // Auto-refresh unified library immediately whenever browser extension starts/finishes a download-only item
+    // Auto-refresh unified library immediately whenever browser extension starts/finishes a download or push
     const nextDlSeq = Number(data.download_only_seq || 0);
     const nextDlActive = Number(data.download_only_active || 0);
     if (nextDlSeq !== _lastExtDownloadOnlySeq || nextDlActive > 0) {
@@ -6604,34 +6610,29 @@ async function pollExtensionInbox() {
           || (lowUrl.includes('douyin') ? 'douyin' : (lowUrl.includes('xiaohongshu') ? 'xhs' : (lowUrl.includes('bilibili') ? 'bilibili' : 'web')));
         const playable = item.playable_path || '';
         const exKey = playable || `vid_${item.video_id}`;
+        const itemMtime = Number(item.created_ts || (Date.now() / 1000));
         lastAddedName = cleanTitle;
 
+        const cardMeta = {
+          extractKey: exKey,
+          file_path: playable,
+          playable_path: playable,
+          video_id: item.video_id,
+          filename: fname,
+          title: cleanTitle,
+          file_size: item.file_size || 0,
+          platform,
+          source_url: item.page_url || '',
+          social_metrics: item.social_metrics || {},
+          mtime: itemMtime,
+        };
+        // Always stage the card first so even if extraction fails or is stopped by the user,
+        // the pushed video remains visible on the Home Video Wall instead of vanishing.
+        _upsertStagedUploadCard(cardMeta);
+
         if (item.auto_process !== false) {
-          autoExtractEntries.push({
-            extractKey: exKey,
-            file_path: playable,
-            video_id: item.video_id,
-            filename: fname,
-            title: cleanTitle,
-            file_size: item.file_size || 0,
-            platform,
-            source_url: item.page_url || '',
-            social_metrics: item.social_metrics || {},
-            mtime: Number(item.created_ts || (Date.now() / 1000)),
-          });
+          autoExtractEntries.push(cardMeta);
         } else {
-          _upsertStagedUploadCard({
-            video_id: item.video_id,
-            filename: fname,
-            title: cleanTitle,
-            file_path: playable,
-            playable_path: playable,
-            file_size: item.file_size || 0,
-            platform,
-            source_url: item.page_url || '',
-            social_metrics: item.social_metrics || {},
-            mtime: Number(item.created_ts || (Date.now() / 1000)),
-          });
           stagedCount += 1;
         }
       } else if (item.status === 'failed') {
@@ -6647,12 +6648,19 @@ async function pollExtensionInbox() {
       }).catch(() => {});
     }
 
+    // If the user was filtering on "analyzed" or "images", switch back to "all" so pushed videos show immediately
+    if ((autoExtractEntries.length > 0 || stagedCount > 0) && (_dlFilter === 'analyzed' || _dlFilter === 'images')) {
+      setHomeLibraryFilter('all', false);
+    }
+
     if (autoExtractEntries.length > 0) {
       fetchStorageSummary();
       _enqueueInPlaceDownloadExtract(autoExtractEntries);
+      if (typeof loadDownloadsBox === 'function') loadDownloadsBox(true);
     } else if (stagedCount > 0) {
       fetchStorageSummary();
       renderUnifiedHomeLibrary();
+      if (typeof loadDownloadsBox === 'function') loadDownloadsBox(true);
       showToast(
         stagedCount > 1
           ? `🧩 已接收 ${stagedCount} 条浏览器视频到素材库`
@@ -6662,7 +6670,7 @@ async function pollExtensionInbox() {
       renderUnifiedHomeLibrary();
     }
   } catch (e) {
-    // Ignore transient polling errors
+    console.warn('pollExtensionInbox error:', e);
   } finally {
     _extInboxBusy = false;
   }
@@ -6673,7 +6681,8 @@ function startExtensionInboxPoller() {
   setTimeout(pollExtensionInbox, 150);
   _extInboxTimer = setInterval(pollExtensionInbox, 1800);
 
-  // Dedicated Web Worker heartbeat: resists Chromium/WebView2 minimized-window timer throttling
+  // Dedicated Web Worker heartbeat: resists Chromium/WebView2 occluded & minimized window timer throttling
+  // (Crucial on Windows when SceneGIF sits behind Chrome/Edge while user clicks Push in the browser!)
   try {
     const workerSrc = 'setInterval(function(){ postMessage(1); }, 1000);';
     const blob = new Blob([workerSrc], { type: 'application/javascript' });
@@ -6685,7 +6694,8 @@ function startExtensionInboxPoller() {
       if (typeof state._activePollOnce === 'function') {
         state._activePollOnce();
       }
-      if (document.hidden && tickCount % 2 === 0) {
+      // Poll unconditionally every 2s from Web Worker (even when window is behind Chrome where document.hidden===false)
+      if (tickCount % 2 === 0) {
         pollExtensionInbox();
       }
     };
@@ -9223,11 +9233,10 @@ function _getUnifiedVideoLibraryItems() {
     }));
   }
 
-  // 4. Standalone in-place extracting cards (e.g. browser extension push not yet listed in downloads dir)
+  // 4. Standalone in-place extracting cards (ALWAYS show active extracting/queued cards,
+  //    even if a previous analyzed copy of the same file already existed in Downloads)
   for (const [exKey, exState] of _dlExtractStates.entries()) {
     if (seenExtractKeys.has(exKey)) continue;
-    const normFp = _normPathKey(exState.file_path);
-    if (normFp && seenFilePaths.has(normFp)) continue;
     seenExtractKeys.add(exKey);
     const exTs = exState.startedAt || Date.now();
     combined.push({
@@ -9529,7 +9538,8 @@ function renderUnifiedHomeLibrary(highlightJobIds = null, scrollToHistory = fals
   const hlSig = highlightJobIds ? Array.from(highlightJobIds).sort().join(',') : '';
   const itemsSig = items.map(it => {
     const exKey = it._extractKey || it.file_path || '';
-    const ex = exKey ? _dlExtractStates.get(exKey) : null;
+    const exFound = exKey ? _findExtractStateEntry(exKey, it.file_path) : null;
+    const ex = exFound ? exFound.state : null;
     const sel = (it.status === 'analyzed' && it.job_id) ? selectedHistoryJobIds.has(it.job_id) : _dlSelectedIds.has(it.id);
     const sm = it.social_metrics || {};
     return `${it.id}|${it.status}|${it.job_id || ''}|${it.scene_count || 0}|${it.title || ''}|${it.cover_path || ''}|${it.created_at || ''}|${Math.round((it._sortTs || 0) / 1000)}|${ex ? `${ex.status}:${ex.cancelling ? 1 : 0}` : ''}|${sel ? 1 : 0}|${sm.likes || ''}:${sm.comments || ''}:${sm.collects || ''}`;
@@ -9571,7 +9581,8 @@ function renderUnifiedHomeLibrary(highlightJobIds = null, scrollToHistory = fals
 
     grid.innerHTML = items.map(item => {
       const exKey = item._extractKey || item.file_path || '';
-      const exState = exKey ? _dlExtractStates.get(exKey) : null;
+      const exFound = exKey ? _findExtractStateEntry(exKey, item.file_path) : null;
+      const exState = exFound ? exFound.state : null;
       const isExtracting = Boolean(exState && exState.status === 'extracting');
       const isQueued = Boolean(exState && exState.status === 'queued');
       const isBusyExtract = isExtracting || isQueued;
@@ -9747,7 +9758,8 @@ function renderUnifiedHomeLibrary(highlightJobIds = null, scrollToHistory = fals
 
     listBody.innerHTML = items.map(item => {
       const exKey = item._extractKey || item.file_path || '';
-      const exState = exKey ? _dlExtractStates.get(exKey) : null;
+      const exFound = exKey ? _findExtractStateEntry(exKey, item.file_path) : null;
+      const exState = exFound ? exFound.state : null;
       const isExtracting = Boolean(exState && exState.status === 'extracting');
       const isQueued = Boolean(exState && exState.status === 'queued');
       const isBusyExtract = isExtracting || isQueued;

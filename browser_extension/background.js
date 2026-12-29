@@ -1,6 +1,6 @@
 // SceneGIF Browser Extension Service Worker v1.0.4 (Chrome & Edge Manifest V3)
 
-const CANDIDATE_PORTS = [8000, 8001, 8002, 8003, 8004, 8005];
+const CANDIDATE_PORTS = [8000, 8001, 8002, 8003, 8004, 8005, 8006, 8007, 8008, 8009, 8010];
 let cachedBaseUrl = null;
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 900) {
@@ -13,33 +13,48 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 900) {
   }
 }
 
+async function _probeSceneGifPort(base, timeoutMs = 550) {
+  try {
+    const r = await fetchWithTimeout(`${base}/api/extension/ping`, {}, timeoutMs);
+    if (!r.ok) return null;
+    const d = await r.json();
+    if (!d || !d.ok) return null;
+    return {
+      base,
+      uiActive: Boolean(d.ui_active),
+      heartbeatTs: Number(d.ui_heartbeat_ts || 0),
+      startedAt: Number(d.started_at || 0),
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
 async function findSceneGifBaseUrl() {
+  // Fast path: reuse cached instance only if its visible UI is still actively heartbeating
   if (cachedBaseUrl) {
-    try {
-      const r = await fetchWithTimeout(`${cachedBaseUrl}/api/extension/ping`, {}, 600);
-      if (r.ok) {
-        const d = await r.json();
-        if (d && d.ok) return cachedBaseUrl;
-      }
-    } catch (_) {
-      cachedBaseUrl = null;
+    const cached = await _probeSceneGifPort(cachedBaseUrl, 600);
+    if (cached && cached.uiActive) {
+      return cached.base;
     }
+    cachedBaseUrl = null;
   }
 
-  for (const port of CANDIDATE_PORTS) {
-    const base = `http://127.0.0.1:${port}`;
-    try {
-      const r = await fetchWithTimeout(`${base}/api/extension/ping`, {}, 550);
-      if (r.ok) {
-        const d = await r.json();
-        if (d && d.ok) {
-          cachedBaseUrl = base;
-          return base;
-        }
-      }
-    } catch (_) {}
-  }
-  return null;
+  // Probe all candidate ports in parallel and prefer the live visible SceneGIF window
+  // (avoids routing pushes to a stale/headless zombie process left on port 8000 on Windows)
+  const results = await Promise.all(
+    CANDIDATE_PORTS.map(port => _probeSceneGifPort(`http://127.0.0.1:${port}`, 600))
+  );
+  const alive = results.filter(Boolean);
+  if (alive.length === 0) return null;
+
+  alive.sort((a, b) => {
+    if (a.uiActive !== b.uiActive) return a.uiActive ? -1 : 1;
+    if (b.heartbeatTs !== a.heartbeatTs) return b.heartbeatTs - a.heartbeatTs;
+    return b.startedAt - a.startedAt;
+  });
+  cachedBaseUrl = alive[0].base;
+  return cachedBaseUrl;
 }
 
 async function getAutoProcessSetting() {

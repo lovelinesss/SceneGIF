@@ -911,29 +911,49 @@ def _download_with_ytdlp(url: str, uploads_dir: Path, video_id: str, prefer_tikt
 
 def _finalize_download_result(res: Dict[str, Any], uploads_dir: Path) -> Dict[str, Any]:
     """
-    Save a human-readable named copy into data/downloads/{filename} so the user can
-    play or locate the downloaded watermark-free video at any time.
+    Save a human-readable named copy into the unified user Downloads folder
+    (`~/Downloads/SceneGIF下载` or custom download_dir, falling back to `data/downloads`)
+    so pushed & URL-imported videos ALWAYS appear in the unified Home video wall alongside
+    download-only videos and preserve exact download timestamps.
     """
     try:
         import filecmp
-        downloads_dir = (uploads_dir.resolve().parent / "downloads").resolve()
+        fallback_dl_dir = (uploads_dir.resolve().parent / "downloads").resolve()
+        downloads_dir = get_standalone_downloads_dir(fallback_dl_dir)
         downloads_dir.mkdir(parents=True, exist_ok=True)
-        filename = res.get("filename") or "下载视频.mp4"
-        named_path = (downloads_dir / filename).resolve()
+        raw_filename = res.get("filename") or "下载视频.mp4"
+        ext = Path(raw_filename).suffix or ".mp4"
+        safe_stem = _safe_download_name(Path(raw_filename).stem, max_len=42, default="下载视频")
+        named_path = (downloads_dir / f"{safe_stem}{ext}").resolve()
         src_path = Path(res["save_path"]).resolve()
         if src_path.exists():
-            # Remove any previously saved duplicate of the exact same video under a wrong/old name
-            src_size = src_path.stat().st_size
-            for existing in downloads_dir.glob("*.mp4"):
-                if existing != named_path and existing.stat().st_size == src_size:
-                    try:
+            src_stat = src_path.stat()
+            src_size = src_stat.st_size
+            # Reuse existing identical file if already downloaded; avoid clobbering a different video with same stem
+            matched_same = None
+            for existing in downloads_dir.glob(f"*{ext}"):
+                try:
+                    if existing.is_file() and existing.stat().st_size == src_size:
                         if filecmp.cmp(str(src_path), str(existing), shallow=False):
-                            existing.unlink(missing_ok=True)
-                    except Exception:
-                        pass
-            shutil.copy2(src_path, named_path)
+                            matched_same = existing
+                            break
+                except Exception:
+                    pass
+            if matched_same is not None:
+                # Refresh mtime to the new push/import time so re-pushed video surfaces at the top
+                try:
+                    os.utime(str(matched_same), (src_stat.st_atime, src_stat.st_mtime))
+                except Exception:
+                    pass
+                named_path = matched_same.resolve()
+            else:
+                if named_path.exists():
+                    named_path = _unique_path(downloads_dir, safe_stem, ext).resolve()
+                shutil.copy2(src_path, named_path)
+            res["filename"] = named_path.name
             res["playable_path"] = str(named_path)
             res["downloads_dir"] = str(downloads_dir)
+            res["mtime"] = float(named_path.stat().st_mtime)
     except Exception as e:
         logger.warning(f"Failed to copy to downloads_dir: {e}")
         res["playable_path"] = res.get("save_path", "")

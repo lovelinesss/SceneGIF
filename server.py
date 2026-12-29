@@ -88,6 +88,13 @@ for d in [UPLOADS_DIR, OUTPUTS_DIR]:
 _EXT_PUSH_LOCK = threading.Lock()
 _EXT_PUSH_ITEMS = []  # Most recent items (max 30)
 _EXT_DOWNLOAD_ONLY_SEQ = 0
+_SERVER_STARTED_AT = time.time()
+_LAST_UI_HEARTBEAT_TS = 0.0
+
+
+def _touch_ui_heartbeat():
+    global _LAST_UI_HEARTBEAT_TS
+    _LAST_UI_HEARTBEAT_TS = time.time()
 
 
 def _bump_download_only_seq():
@@ -126,8 +133,11 @@ def _start_extension_push_worker(
                         it["playable_path"] = res.get("playable_path") or res.get("save_path") or ""
                         it["downloads_dir"] = res.get("downloads_dir") or ""
                         it["social_metrics"] = res.get("social_metrics") or social_metrics or {}
+                        if res.get("mtime"):
+                            it["created_ts"] = float(res["mtime"])
                         it["error"] = ""
                         break
+                _bump_download_only_seq()
         except Exception as e:
             logger.warning(f"Browser extension push download failed ({push_id}): {e}")
             with _EXT_PUSH_LOCK:
@@ -136,6 +146,7 @@ def _start_extension_push_worker(
                         it["status"] = "failed"
                         it["error"] = str(e)
                         break
+                _bump_download_only_seq()
 
     threading.Thread(target=_worker, daemon=True).start()
 
@@ -369,7 +380,16 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/extension/ping":
-            self.send_json(200, {"ok": True, "app": "SceneGIF", "version": "1.0"})
+            now_ts = time.time()
+            self.send_json(200, {
+                "ok": True,
+                "app": "SceneGIF",
+                "version": "1.0",
+                "pid": os.getpid(),
+                "started_at": _SERVER_STARTED_AT,
+                "ui_active": (now_ts - _LAST_UI_HEARTBEAT_TS) < 15.0,
+                "ui_heartbeat_ts": _LAST_UI_HEARTBEAT_TS,
+            })
             return
 
         if path == "/api/extension/status":
@@ -385,6 +405,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/extension/inbox":
+            _touch_ui_heartbeat()
             from backend.url_downloader import get_download_progress
             with _EXT_PUSH_LOCK:
                 pending = [
@@ -482,6 +503,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/downloads/list":
+            _touch_ui_heartbeat()
             from backend.url_downloader import get_standalone_downloads_dir, get_download_progress
             from backend.job_manager import list_completed_jobs
             dl_dir_path = Path(get_standalone_downloads_dir(UPLOADS_DIR.parent / "downloads"))
@@ -1405,6 +1427,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 with _EXT_PUSH_LOCK:
                     _EXT_PUSH_ITEMS.insert(0, entry)
                     del _EXT_PUSH_ITEMS[30:]
+                    _bump_download_only_seq()
                 _start_extension_push_worker(push_id, page_url, media_url, title, referer, auto_process, social_metrics=social_metrics)
                 self.send_json(200, {"ok": True, "push_id": push_id, "status": "downloading"})
                 return
