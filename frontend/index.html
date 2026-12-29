@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SceneGIF Lite</title>
   <link rel="icon" type="image/png" href="/frontend/icon.png">
-  <link rel="stylesheet" href="/frontend/style.css?v=20261225_v139">
+  <link rel="stylesheet" href="/frontend/style.css?v=20261229_v142">
 </head>
 <body>
   <div class="mac-window">
@@ -177,6 +177,21 @@
               <span class="sidebar-ext-action">安装引导 →</span>
             </div>
             <div class="sidebar-ext-desc">抖音 / 小红书 / 巨量刷到即一键无水印下载</div>
+          </button>
+
+          <!-- Always-Visible SceneGIF MCP AI Connector Entry -->
+          <button type="button" class="sidebar-ext-card sidebar-mcp-card" id="sidebarMcpCard" onclick="openMcpModal('connect')" title="连接外部 AI (Antigravity / Claude / Cursor / Cherry Studio)，管理多产品档案与 AI 新脚本">
+            <div class="sidebar-ext-card-top">
+              <div class="sidebar-ext-title-wrap">
+                <span class="sidebar-ext-icon">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><line x1="10.8" y1="7.2" x2="6.3" y2="15.8"/><line x1="13.2" y1="7.2" x2="17.7" y2="15.8"/><line x1="7.5" y1="18" x2="16.5" y2="18"/></svg>
+                </span>
+                <span class="sidebar-ext-title">SceneGIF MCP</span>
+                <span class="sidebar-mcp-pill is-ready" id="sidebarMcpStatusPill"><span class="sidebar-mcp-dot"></span><span id="sidebarMcpStatusText">已就绪</span></span>
+              </div>
+              <span class="sidebar-ext-action">连接 AI →</span>
+            </div>
+            <div class="sidebar-ext-desc">开放本地爆款库与多产品档案给 AI 写新文案</div>
           </button>
         </div>
 
@@ -473,7 +488,7 @@
                 </svg>
                 <input type="text" id="favSearchInput" placeholder="搜索金句、台词、视频名或笔记...">
               </div>
-              <button class="secondary-btn audio-toggle-btn is-on" id="favHoverAudioToggleBtn" type="button" onclick="toggleHoverVideoAudio()" title="切换悬停播放视频时的声音开关（与工作台同步）">
+              <button class="secondary-btn audio-toggle-btn is-on" id="favHoverAudioToggleBtn" type="button" onclick="toggleFavVideoAudio()" title="切换爆款灵感库悬停播放的声音开关（独立于工作台）">
                 <svg class="audio-icon-on" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
                 <svg class="audio-icon-off" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
                 <span class="audio-toggle-text">原声</span>
@@ -546,7 +561,7 @@
               <span class="meta-stats" id="wbStats">正在加载分镜数据...</span>
             </div>
             <div class="workbench-actions">
-              <button class="secondary-btn audio-toggle-btn is-on" id="wbHoverAudioToggleBtn" type="button" onclick="toggleHoverVideoAudio()" title="切换视频播放时的声音开关（与灵感库同步）">
+              <button class="secondary-btn audio-toggle-btn is-on" id="wbHoverAudioToggleBtn" type="button" onclick="toggleHoverVideoAudio()" title="切换工作台内视频播放的声音开关（仅影响工作台，不影响首页与灵感库）">
                 <svg class="audio-icon-on" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
                 <svg class="audio-icon-off" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
                 <span class="audio-toggle-text">原声</span>
@@ -628,7 +643,7 @@
                   <div class="wb-player-ctrl-right">
                     <span class="wb-tl-hover-readout" id="wbTlHoverReadout">点击或拖动进度与节奏轨</span>
                     <button type="button" class="wb-ctrl-pill-btn" id="wbSpeedBtn" onclick="cycleWorkbenchPlaybackRate()" title="切换倍速">1x</button>
-                    <button type="button" class="wb-ctrl-icon-btn" id="wbPlayerMuteBtn" onclick="toggleHoverVideoAudio()" title="静音 / 原声" aria-label="静音 / 原声">
+                    <button type="button" class="wb-ctrl-icon-btn" id="wbPlayerMuteBtn" onclick="toggleHoverVideoAudio()" title="工作台静音 / 原声（仅影响工作台）" aria-label="工作台静音 / 原声">
                       <svg class="wb-mute-on" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
                       <svg class="wb-mute-off" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
                     </button>
@@ -1324,10 +1339,177 @@
     </div>
   </div>
 
+  <!-- SceneGIF MCP AI Connector, Multi-Product Library & AI Scripts Modal -->
+  <div id="mcpModalOverlay" class="app-dialog-overlay" style="display: none;" onclick="if(event.target===this) closeMcpModal()">
+    <div class="app-dialog-box mcp-modal-box">
+      <div class="update-modal-header">
+        <div class="ext-guide-head-left">
+          <span class="ext-guide-head-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><line x1="10.8" y1="7.2" x2="6.3" y2="15.8"/><line x1="13.2" y1="7.2" x2="17.7" y2="15.8"/><line x1="7.5" y1="18" x2="16.5" y2="18"/></svg>
+          </span>
+          <div style="text-align: left;">
+            <div class="update-modal-title" style="display: flex; align-items: center; gap: 7px;">
+              <span>SceneGIF MCP</span>
+              <span class="mcp-name-pill">scenegif-mcp</span>
+            </div>
+            <div class="update-modal-sub">让外部 AI 直接调用你的本地爆款视频库、灵感库与多产品档案写出新脚本</div>
+          </div>
+        </div>
+        <button type="button" class="update-modal-close" onclick="closeMcpModal()" title="关闭 (Esc)" aria-label="关闭">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <!-- 3-Tab Sliding Segmented Bar -->
+      <div class="param-seg-group mcp-tab-bar" id="mcpCenterTabGroup" role="tablist">
+        <button type="button" class="param-seg-btn active" id="mcpTabBtnConnect" role="tab" aria-selected="true" onclick="switchMcpModalTab('connect')">连接 AI</button>
+        <button type="button" class="param-seg-btn" id="mcpTabBtnProducts" role="tab" aria-selected="false" onclick="switchMcpModalTab('products')">
+          <span>多产品档案</span>
+          <span class="mcp-tab-count" id="mcpProductsCountPill">0</span>
+        </button>
+        <button type="button" class="param-seg-btn" id="mcpTabBtnScripts" role="tab" aria-selected="false" onclick="switchMcpModalTab('scripts')">
+          <span>AI 新脚本</span>
+          <span class="mcp-tab-count" id="mcpScriptsCountPill">0</span>
+        </button>
+      </div>
+
+      <!-- Tab 1: Connect External AI -->
+      <div id="mcpTabPanelConnect" class="mcp-tab-panel" style="display: flex;">
+        <div class="mcp-hero-card">
+          <div class="mcp-hero-left">
+            <div class="mcp-hero-title-row">
+              <span class="mcp-status-dot is-on" id="mcpModalStatusDot"></span>
+              <span class="mcp-hero-title">scenegif-mcp 本地服务</span>
+              <span class="mcp-hero-badge is-on" id="mcpModalStatusBadge">运行中</span>
+            </div>
+            <div class="mcp-hero-meta" id="mcpModalMetaLine">8 个读写工具 · 3 套编导公式 · 仅本机安全访问</div>
+          </div>
+          <label class="toggle-switch" title="开启或关闭本地 SceneGIF MCP 服务">
+            <input type="checkbox" id="mcpEnabledToggle" checked onchange="handleToggleMcpEnabled(this.checked)">
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+
+        <div class="mcp-client-section">
+          <div class="mcp-client-head">
+            <span class="mcp-section-label">选择你的 AI 客户端</span>
+            <div class="mcp-client-pills" id="mcpClientPills">
+              <button type="button" class="mcp-client-pill active" data-client="antigravity" onclick="selectMcpClientPreset('antigravity')">Antigravity</button>
+              <button type="button" class="mcp-client-pill" data-client="claude" onclick="selectMcpClientPreset('claude')">Claude</button>
+              <button type="button" class="mcp-client-pill" data-client="cursor" onclick="selectMcpClientPreset('cursor')">Cursor</button>
+              <button type="button" class="mcp-client-pill" data-client="cherry" onclick="selectMcpClientPreset('cherry')">Cherry Studio</button>
+              <button type="button" class="mcp-client-pill" data-client="generic" onclick="selectMcpClientPreset('generic')">通用 JSON</button>
+            </div>
+          </div>
+          <div class="mcp-client-hint" id="mcpClientHint">在 Antigravity 的 MCP Servers 配置文件中粘贴下方配置，保存后即可直接让 AI 调用 SceneGIF 本地数据。</div>
+          <pre class="mcp-code-block" id="mcpConfigCode"></pre>
+          <div class="mcp-connect-actions">
+            <button type="button" class="app-dialog-btn primary" id="mcpCopyConfigBtn" onclick="copyMcpConfigJson()">一键复制配置</button>
+            <button type="button" class="app-dialog-btn secondary" onclick="testMcpConnectivity()">测试连通性</button>
+            <button type="button" class="app-dialog-btn secondary" onclick="copyMcpPromptExample()">复制示例提问</button>
+          </div>
+        </div>
+
+        <details class="mcp-advanced-box">
+          <summary class="mcp-advanced-summary">高级连接信息（服务端口与已开放工具）</summary>
+          <div class="mcp-advanced-body">
+            <div class="mcp-port-row">
+              <span class="mcp-port-label">本地服务地址</span>
+              <code class="mcp-port-url" id="mcpEndpointUrlText">http://localhost:18765/scenegif-mcp</code>
+              <input type="number" id="mcpPortInput" class="mcp-port-input" min="1024" max="65535" value="18765" title="自定义本机端口">
+              <button type="button" class="model-card-btn" onclick="handleSaveMcpPort()">保存端口</button>
+            </div>
+            <div class="mcp-tools-grid" id="mcpToolsChips"></div>
+            <div class="mcp-safety-note">安全护栏：仅监听本机回环（localhost），只开放数据查询、产品建档与保存新脚本，绝不开放删除视频或清空数据库接口。</div>
+          </div>
+        </details>
+      </div>
+
+      <!-- Tab 2: Multi-Product Profiles Library -->
+      <div id="mcpTabPanelProducts" class="mcp-tab-panel" style="display: none;">
+        <div class="mcp-toolbar">
+          <input type="text" id="mcpProductSearchInput" class="mcp-search-input" placeholder="搜索产品名、简称、品类或卖点..." oninput="renderMcpProductsList()">
+          <button type="button" class="app-dialog-btn primary" onclick="openMcpProductEditor(null)">+ 新建产品</button>
+        </div>
+
+        <div class="mcp-cat-pills" id="mcpProductCatPills" style="display: none;"></div>
+
+        <!-- Inline Multi-Product Editor -->
+        <div class="mcp-prod-editor" id="mcpProductEditorCard" style="display: none;">
+          <div class="mcp-prod-editor-head">
+            <span id="mcpProdEditorTitle">新建产品档案</span>
+            <button type="button" class="model-card-btn" onclick="closeMcpProductEditor()">收起</button>
+          </div>
+          <input type="hidden" id="mcpProdOriginalName" value="">
+          <div class="mcp-prod-form-grid">
+            <div class="rewrite-field">
+              <label for="mcpProdName">产品名称 *</label>
+              <input type="text" id="mcpProdName" class="rewrite-input" placeholder="如：绿瓶抗老精华油" autocomplete="off">
+            </div>
+            <div class="rewrite-field">
+              <label for="mcpProdCategory">品牌 / 品类</label>
+              <input type="text" id="mcpProdCategory" class="rewrite-input" placeholder="如：护肤-精华油" autocomplete="off">
+            </div>
+            <div class="rewrite-field">
+              <label for="mcpProdAliases">常用简称 / 别名</label>
+              <input type="text" id="mcpProdAliases" class="rewrite-input" placeholder="如：绿瓶, 小绿瓶（AI 点名即命中）" autocomplete="off">
+            </div>
+            <div class="rewrite-field">
+              <label for="mcpProdPrice">价格 / 活动机制</label>
+              <input type="text" id="mcpProdPrice" class="rewrite-input" placeholder="如：199元买一送一、送小样" autocomplete="off">
+            </div>
+            <div class="rewrite-field">
+              <label for="mcpProdAudience">目标人群 / 痛点</label>
+              <input type="text" id="mcpProdAudience" class="rewrite-input" placeholder="如：25-40岁熬夜干纹、怕油腻" autocomplete="off">
+            </div>
+            <div class="rewrite-field">
+              <label for="mcpProdForbidden">禁用词 / 避坑红线（逗号分隔）</label>
+              <input type="text" id="mcpProdForbidden" class="rewrite-input" placeholder="如：第一, 根治, 竞品名" autocomplete="off">
+            </div>
+          </div>
+          <div class="rewrite-field" style="margin-top: 7px;">
+            <label for="mcpProdPoints">核心卖点 / 成分 / 差异化优势</label>
+            <textarea id="mcpProdPoints" class="rewrite-profile-textarea" rows="2" placeholder="写清核心成分、体感与差异化优势；也可直接把产品资料发给外部 AI 让它自动调用 save_product_profile 入库"></textarea>
+          </div>
+          <div class="mcp-prod-editor-foot">
+            <label class="mcp-checkbox-inline">
+              <input type="checkbox" id="mcpProdSetDefault">
+              <span>设为当前默认产品</span>
+            </label>
+            <div style="display: flex; gap: 8px;">
+              <button type="button" class="model-card-btn" onclick="closeMcpProductEditor()">取消</button>
+              <button type="button" class="model-card-btn is-primary" onclick="submitMcpProductEditor()">保存产品档案</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="mcp-list-scroll" id="mcpProductsList">
+          <div class="model-card-empty">正在加载本地产品档案...</div>
+        </div>
+      </div>
+
+      <!-- Tab 3: AI Generated & Saved Scripts -->
+      <div id="mcpTabPanelScripts" class="mcp-tab-panel" style="display: none;">
+        <div class="mcp-toolbar">
+          <input type="text" id="mcpScriptSearchInput" class="mcp-search-input" placeholder="搜索脚本标题、产品名或台词..." oninput="renderMcpScriptsList()">
+          <button type="button" class="app-dialog-btn secondary" onclick="refreshMcpScripts()">刷新</button>
+          <button type="button" class="app-dialog-btn secondary" onclick="openMcpScriptsExportDir()">打开导出目录</button>
+        </div>
+
+        <div class="mcp-list-scroll" id="mcpScriptsList">
+          <div class="model-card-empty">暂无 AI 保存的新脚本，连接外部 AI 后说一句「参考爆款库写新文案并保存」即可自动沉淀在这里。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Global Toast -->
   <div id="toast" class="toast"></div>
 
-  <script src="/frontend/i18n.js?v=20261225_v139"></script>
-  <script src="/frontend/app.js?v=20261225_v139"></script>
+  <script src="/frontend/i18n.js?v=20261229_v142"></script>
+  <script src="/frontend/app.js?v=20261229_v142"></script>
 </body>
 </html>

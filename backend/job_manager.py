@@ -1305,7 +1305,16 @@ def run_job(job_id: str):
                     if not os.path.exists(target_video_copy):
                         shutil.copy2(video_path, target_video_copy)
                     saved_video_copy = target_video_copy
-                    os.remove(video_path)
+                    # Windows WebView2 / AV scanners can briefly hold a handle; retry unlink cleanly
+                    for _rm_try in range(4):
+                        try:
+                            os.remove(video_path)
+                            break
+                        except PermissionError:
+                            if _rm_try < 3:
+                                time.sleep(0.18)
+                            else:
+                                raise
                     log(f"[{safe_name}] 🎬 已保存原视频至结果目录并清理临时缓存")
             except Exception as clean_err:
                 logger.warning(f"Failed to copy/remove temp uploaded video {video_path}: {clean_err}")

@@ -716,6 +716,18 @@ def list_completed_jobs(limit: int = 5000) -> List[Dict[str, Any]]:
                     "social_metrics": social_metrics,
                 }
             )
+
+        def _created_sort_key(item: Dict[str, Any]) -> float:
+            raw = str(item.get("created_at") or "").strip()
+            if not raw:
+                return 0.0
+            try:
+                norm = raw.replace("/", "-").replace(" ", "T")
+                return datetime.fromisoformat(norm).timestamp()
+            except Exception:
+                return 0.0
+
+        deduped.sort(key=_created_sort_key, reverse=True)
         return deduped
     except Exception as e:
         logger.error(f"SQLite list_completed_jobs failed: {e}")

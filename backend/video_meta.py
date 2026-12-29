@@ -267,7 +267,8 @@ def embed_video_social_metrics(video_path: Any, metrics: Optional[Dict[str, Any]
 
         from backend.utils import get_ffmpeg_path, get_subprocess_kwargs
         ffmpeg = get_ffmpeg_path()
-        orig_size = p.stat().st_size
+        orig_stat = p.stat()
+        orig_size = orig_stat.st_size
         tmp_out = p.with_name(f".{p.stem}_sgmeta{p.suffix}")
 
         cmd = [
@@ -288,6 +289,11 @@ def embed_video_social_metrics(video_path: Any, metrics: Optional[Dict[str, Any]
             except Exception:
                 shutil.copy2(str(tmp_out), str(p))
                 tmp_out.unlink(missing_ok=True)
+            # Preserve the original file download/modification timestamp across metadata re-muxing
+            try:
+                os.utime(str(p), (orig_stat.st_atime, orig_stat.st_mtime))
+            except Exception:
+                pass
             with _CACHE_LOCK:
                 # Invalidate cached entry for this path
                 for k in list(_READ_CACHE.keys()):

@@ -571,8 +571,24 @@ class RequestHandler(BaseHTTPRequestHandler):
                 except Exception as e:
                     logger.warning(f"Scan downloads dir failed: {e}")
 
+            def _resolve_true_dl_mtime(file_mtime: float, sm: dict) -> float:
+                rec_str = str((sm or {}).get("recorded_at") or "").strip()
+                if rec_str:
+                    try:
+                        from datetime import datetime as _dt
+                        norm_s = rec_str.replace("/", "-").replace(" ", "T")
+                        rec_ts = _dt.fromisoformat(norm_s).timestamp()
+                        # If file mtime drifted >2 min AFTER original recorded download time
+                        # (e.g. from Windows copy/cloud sync/older metadata rewrite), trust recorded_at.
+                        if rec_ts > 0 and (file_mtime - rec_ts) > 120:
+                            return rec_ts
+                    except Exception:
+                        pass
+                return float(file_mtime or 0)
+
             disk_entries.sort(key=lambda x: x[2], reverse=True)
-            for rec in disk_entries[:80]:
+            disk_items = []
+            for rec in disk_entries[:500]:
                 kind = rec[0]
                 entry = rec[1]
                 mtime = rec[2]
@@ -604,7 +620,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                                             social_metrics[mk] = mv
                         except Exception:
                             pass
-                    items.append({
+                    eff_mtime = _resolve_true_dl_mtime(mtime, social_metrics)
+                    disk_items.append({
                         "id": f"file_{abs(hash(str(entry))) & 0xffffffff:08x}",
                         "kind": "video",
                         "status": "analyzed" if job_id else "pending",
@@ -614,8 +631,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                         "cover_path": cover_path,
                         "file_size": size_bytes,
                         "duration": duration,
-                        "mtime": mtime,
-                        "created_at": time.strftime("%m-%d %H:%M", time.localtime(mtime)),
+                        "mtime": eff_mtime,
+                        "created_at": time.strftime("%m-%d %H:%M", time.localtime(eff_mtime)),
                         "source_url": social_metrics.get("source_url", ""),
                         "author": social_metrics.get("author", ""),
                         "platform": social_metrics.get("platform") or "local",
@@ -627,7 +644,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 else:
                     imgs = rec[4]
                     embedded_sm = read_video_social_metrics(entry)
-                    items.append({
+                    eff_mtime = _resolve_true_dl_mtime(mtime, embedded_sm)
+                    disk_items.append({
                         "id": f"imgdir_{abs(hash(str(entry))) & 0xffffffff:08x}",
                         "kind": "images",
                         "status": "images",
@@ -639,8 +657,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                         "image_count": len(imgs),
                         "file_size": size_bytes,
                         "duration": 0,
-                        "mtime": mtime,
-                        "created_at": time.strftime("%m-%d %H:%M", time.localtime(mtime)),
+                        "mtime": eff_mtime,
+                        "created_at": time.strftime("%m-%d %H:%M", time.localtime(eff_mtime)),
                         "source_url": embedded_sm.get("source_url", ""),
                         "author": embedded_sm.get("author", ""),
                         "platform": embedded_sm.get("platform") or "local",
@@ -649,6 +667,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                         "scene_count": 0,
                         "social_metrics": embedded_sm,
                     })
+            disk_items.sort(key=lambda x: float(x.get("mtime") or 0), reverse=True)
+            items.extend(disk_items)
 
             counts = {
                 "total": len(items),
@@ -673,30 +693,97 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/pending-downloads":
-            downloads_dir = UPLOADS_DIR.parent / "downloads"
+            from backend.url_downloader import get_standalone_downloads_dir
+            from backend.job_manager import list_completed_jobs
+            from backend.job_store import compute_file_fingerprint
+
+            video_exts = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi"}
+            internal_dl_dir = UPLOADS_DIR.parent / "downloads"
+            standalone_dl_dir = Path(get_standalone_downloads_dir(internal_dl_dir))
+
+            def _norm_pending_stem(name: str) -> str:
+                return Path(name or "").stem.strip().lower().rstrip("._… ")
+
+            # Build lookup sets for already-analyzed jobs so stale uploads never resurface as pending
+            completed_jobs = list_completed_jobs()
+            completed_fps = {str(j.get("video_fingerprint") or "") for j in completed_jobs if j.get("video_fingerprint")}
+            completed_stems = {_norm_pending_stem(j.get("video_filename") or "") for j in completed_jobs if j.get("video_filename")}
+            completed_stems.discard("")
+
+            # Index named videos from BOTH standalone downloads folder and internal data/downloads folder
+            dl_by_size = {}
+            standalone_paths_norm = set()
+            for scan_dir in (standalone_dl_dir, internal_dl_dir):
+                if not scan_dir.exists() or not scan_dir.is_dir():
+                    continue
+                try:
+                    for df in scan_dir.iterdir():
+                        if df.is_file() and df.suffix.lower() in video_exts and not df.name.startswith("."):
+                            try:
+                                st_df = df.stat()
+                                if scan_dir == standalone_dl_dir:
+                                    standalone_paths_norm.add(str(df.resolve()).lower())
+                                # Prefer standalone dir match when same size exists
+                                if st_df.st_size not in dl_by_size or scan_dir == standalone_dl_dir:
+                                    dl_by_size[st_df.st_size] = (df, st_df.st_mtime)
+                            except Exception:
+                                pass
+                except Exception:
+                    pass
+
             items = []
             if UPLOADS_DIR.exists():
-                dl_by_size = {}
-                if downloads_dir.exists():
-                    for df in downloads_dir.glob("*.mp4"):
+                upload_files = []
+                for uf in UPLOADS_DIR.iterdir():
+                    if uf.is_file() and uf.suffix.lower() in video_exts and not uf.name.startswith("."):
                         try:
-                            dl_by_size[df.stat().st_size] = df
+                            upload_files.append((uf, uf.stat()))
                         except Exception:
                             pass
-                for uf in sorted(UPLOADS_DIR.glob("*.mp4"), key=lambda p: p.stat().st_mtime):
+                # Strictly newest -> oldest by true file mtime
+                upload_files.sort(key=lambda pair: pair[1].st_mtime, reverse=True)
+
+                for uf, st_uf in upload_files:
                     try:
-                        sz = uf.stat().st_size
-                        matched_dl = dl_by_size.get(sz)
+                        sz = st_uf.st_size
+                        matched_pair = dl_by_size.get(sz)
+                        matched_dl = matched_pair[0] if matched_pair else None
+                        matched_mtime = matched_pair[1] if matched_pair else None
+
+                        # Check if this uploaded temp file already corresponds to a completed job -> prune silently
+                        fp = compute_file_fingerprint(str(uf))
+                        display_name = matched_dl.name if matched_dl else uf.name
+                        if (fp and fp in completed_fps) or (_norm_pending_stem(display_name) in completed_stems):
+                            try:
+                                uf.unlink(missing_ok=True)
+                            except Exception:
+                                pass
+                            continue
+
+                        # If this file is ALREADY visible in standalone downloads_dir (/api/downloads/list),
+                        # avoid creating a duplicate staged card on startup.
+                        if matched_dl and str(matched_dl.resolve()).lower() in standalone_paths_norm:
+                            continue
+
+                        # Use real file download/modification time (never current software-open time!)
+                        real_mtime = float(matched_mtime if matched_mtime is not None else st_uf.st_mtime)
+                        emb_sm = read_video_social_metrics(matched_dl if matched_dl else uf)
                         items.append({
                             "video_id": uf.stem,
-                            "filename": matched_dl.name if matched_dl else uf.name,
+                            "filename": display_name,
                             "file_size": sz,
                             "save_path": str(uf),
                             "playable_path": str(matched_dl) if matched_dl else str(uf),
-                            "downloads_dir": str(downloads_dir) if matched_dl else str(UPLOADS_DIR)
+                            "downloads_dir": str(matched_dl.parent) if matched_dl else str(UPLOADS_DIR),
+                            "mtime": real_mtime,
+                            "created_at": time.strftime("%m-%d %H:%M", time.localtime(real_mtime)),
+                            "social_metrics": emb_sm,
+                            "platform": emb_sm.get("platform") or "local",
+                            "source_url": emb_sm.get("source_url") or "",
                         })
                     except Exception:
                         pass
+            items.sort(key=lambda x: float(x.get("mtime") or 0), reverse=True)
             self.send_json(200, {"items": items})
             return
 
@@ -738,6 +825,27 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path == "/api/models/status":
             from backend.model_manager import get_models_status
             self.send_json(200, get_models_status())
+            return
+
+        if path == "/api/mcp/status":
+            from backend.mcp_server import get_mcp_status
+            self.send_json(200, get_mcp_status())
+            return
+
+        if path == "/api/mcp/products":
+            from backend.mcp_server import list_product_profiles
+            qs = urllib.parse.parse_qs(parsed.query)
+            q = (qs.get("q", [""])[0] or "").strip()
+            cat = (qs.get("category", [""])[0] or "").strip()
+            self.send_json(200, {"ok": True, **list_product_profiles(query=q, category=cat)})
+            return
+
+        if path == "/api/mcp/scripts":
+            from backend.mcp_server import list_saved_scripts
+            qs = urllib.parse.parse_qs(parsed.query)
+            q = (qs.get("q", [""])[0] or "").strip()
+            prod = (qs.get("product", [""])[0] or "").strip()
+            self.send_json(200, {"ok": True, **list_saved_scripts(product_name=prod, query=q, limit=60)})
             return
 
         if path == "/api/jobs/history":
@@ -940,7 +1048,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "video_id": video_id,
                     "filename": filename,
                     "file_size": length,
-                    "save_path": str(save_path)
+                    "save_path": str(save_path),
+                    "mtime": float(save_path.stat().st_mtime) if save_path.is_file() else time.time(),
                 })
                 return
 
@@ -1083,6 +1192,108 @@ class RequestHandler(BaseHTTPRequestHandler):
                 root = get_models_root()
                 open_folder(str(root))
                 self.send_json(200, {"ok": True, "models_dir": str(root)})
+                return
+
+            if path == "/api/mcp/config":
+                from backend.mcp_server import configure_mcp
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                req = json.loads(body.decode("utf-8")) if body else {}
+                try:
+                    enabled = req.get("enabled") if "enabled" in req else None
+                    port = req.get("port") if ("port" in req and req.get("port") not in ("", None)) else None
+                    status = configure_mcp(enabled=enabled, port=port)
+                    self.send_json(200, status)
+                except Exception as mcp_err:
+                    self.send_json(400, {"ok": False, "error": str(mcp_err)})
+                return
+
+            if path == "/api/mcp/products/save":
+                from backend.mcp_server import save_product_profile
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                req = json.loads(body.decode("utf-8")) if body else {}
+                try:
+                    res = save_product_profile(
+                        name=str(req.get("name") or ""),
+                        category=str(req.get("category") or ""),
+                        aliases=str(req.get("aliases") or ""),
+                        audience=str(req.get("audience") or ""),
+                        points=str(req.get("points") or ""),
+                        price=str(req.get("price") or ""),
+                        forbidden=str(req.get("forbidden") or ""),
+                        set_as_default=bool(req.get("set_as_default", False)),
+                        original_name=str(req.get("original_name") or ""),
+                    )
+                    self.send_json(200, res)
+                except Exception as p_err:
+                    self.send_json(400, {"ok": False, "error": str(p_err)})
+                return
+
+            if path == "/api/mcp/products/delete":
+                from backend.mcp_server import delete_product_profile
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                req = json.loads(body.decode("utf-8")) if body else {}
+                try:
+                    res = delete_product_profile(str(req.get("name") or ""))
+                    self.send_json(200, res)
+                except Exception as p_err:
+                    self.send_json(400, {"ok": False, "error": str(p_err)})
+                return
+
+            if path == "/api/mcp/products/set-default":
+                from backend.mcp_server import _write_preferences
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                req = json.loads(body.decode("utf-8")) if body else {}
+                pname = str(req.get("name") or "").strip()
+                if not pname:
+                    self.send_json(400, {"ok": False, "error": "产品名称不能为空"})
+                    return
+                _write_preferences({"rewrite_last_product": pname})
+                self.send_json(200, {"ok": True, "default_product": pname})
+                return
+
+            if path == "/api/mcp/scripts/export":
+                from backend.mcp_server import (
+                    export_ai_script_to_excel,
+                    export_ai_script_to_txt,
+                    list_saved_scripts,
+                )
+                from backend.utils import reveal_in_file_manager
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                req = json.loads(body.decode("utf-8")) if body else {}
+                sid = str(req.get("script_id") or "").strip()
+                fmt = str(req.get("format") or "excel").strip().lower()
+                all_scripts = list_saved_scripts(limit=300).get("scripts") or []
+                target = next((s for s in all_scripts if str(s.get("id") or "") == sid), None)
+                if not target:
+                    self.send_json(404, {"ok": False, "error": "未找到对应的 AI 脚本记录"})
+                    return
+                out_path = export_ai_script_to_txt(target) if fmt == "txt" else export_ai_script_to_excel(target)
+                reveal_in_file_manager(str(out_path))
+                self.send_json(200, {"ok": True, "path": str(out_path), "filename": out_path.name})
+                return
+
+            if path == "/api/mcp/scripts/delete":
+                from backend.mcp_server import delete_saved_script
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                req = json.loads(body.decode("utf-8")) if body else {}
+                try:
+                    self.send_json(200, delete_saved_script(str(req.get("script_id") or "")))
+                except Exception as s_err:
+                    self.send_json(400, {"ok": False, "error": str(s_err)})
+                return
+
+            if path == "/api/mcp/scripts/open-dir":
+                from backend.mcp_server import AI_SCRIPTS_EXPORT_DIR
+                from backend.utils import open_in_file_manager
+                AI_SCRIPTS_EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+                open_in_file_manager(str(AI_SCRIPTS_EXPORT_DIR))
+                self.send_json(200, {"ok": True, "dir": str(AI_SCRIPTS_EXPORT_DIR)})
                 return
 
             if path == "/api/script/rewrite":
@@ -1431,6 +1642,12 @@ class RequestHandler(BaseHTTPRequestHandler):
                 try:
                     from backend.url_downloader import download_video_from_url
                     result = download_video_from_url(raw_url, UPLOADS_DIR, task_id=task_id)
+                    try:
+                        p_ref = Path(result.get("playable_path") or result.get("save_path") or "")
+                        if p_ref.is_file():
+                            result["mtime"] = float(p_ref.stat().st_mtime)
+                    except Exception:
+                        pass
                     self.send_json(200, result)
                 except ValueError as ve:
                     self.send_json(400, {"detail": str(ve)})
@@ -2060,6 +2277,14 @@ def run_server(port=None):
     if port is None:
         port = get_free_port()
         
+    try:
+        from backend.mcp_server import ensure_mcp_started_from_prefs
+        mcp_info = ensure_mcp_started_from_prefs()
+        if mcp_info.get("running"):
+            print(f"SceneGIF MCP ready at {mcp_info.get('endpoint_url')}", flush=True)
+    except Exception as mcp_boot_err:
+        print(f"[WARN] MCP startup skipped: {mcp_boot_err}", flush=True)
+
     try:
         server = FastThreadingHTTPServer(("127.0.0.1", port), RequestHandler)
         print(f"Serving on http://127.0.0.1:{port}", flush=True)

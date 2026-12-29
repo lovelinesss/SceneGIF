@@ -306,6 +306,9 @@ function _applyPreferencesObject(prefs) {
     if (prefs.hoverAudioMuted !== undefined && typeof setHoverVideoMuted === 'function') {
       setHoverVideoMuted(Boolean(prefs.hoverAudioMuted), true, false);
     }
+    if (prefs.favAudioMuted !== undefined && typeof setFavVideoMuted === 'function') {
+      setFavVideoMuted(Boolean(prefs.favAudioMuted), true, false);
+    }
     if (prefs.favVideoQuality && typeof setFavVideoQuality === 'function') {
       setFavVideoQuality(prefs.favVideoQuality, true, false);
     }
@@ -330,6 +333,7 @@ function _collectCurrentPreferences() {
     asrModelSelect: asrModelSelect ? asrModelSelect.value : 'qwen3_asr',
     enableVisualTag: enableVisualTag ? enableVisualTag.checked : true,
     hoverAudioMuted: typeof _wbHoverUserMuted !== 'undefined' ? Boolean(_wbHoverUserMuted) : false,
+    favAudioMuted: typeof _favHoverUserMuted !== 'undefined' ? Boolean(_favHoverUserMuted) : false,
     favVideoQuality: typeof getFavVideoQuality === 'function' ? getFavVideoQuality() : '480p',
     lang: window.SceneI18n && typeof window.SceneI18n.getLang === 'function' ? window.SceneI18n.getLang() : 'zh',
     onboardingDone: Boolean(_onboardingDone)
@@ -899,9 +903,11 @@ async function handleFilesSelected(files) {
   }
 
   let uploaded = 0;
+  const autoExtractEntries = [];
   for (const file of validFiles) {
     const tempId = 'up_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
     const cleanTitle = file.name.replace(/\.(mp4|mov|mkv|webm|m4v|avi)$/i, '') || file.name;
+    const uploadMtime = Date.now() / 1000;
     _extLiveDownloadingMap.set(tempId, {
       id: tempId,
       kind: 'video',
@@ -911,8 +917,8 @@ async function handleFilesSelected(files) {
       percent: 25,
       status_text: '正在导入本地视频...',
       platform: 'local',
-      created_at: _formatShortDateTime(new Date().toISOString()),
-      mtime: Date.now() / 1000,
+      created_at: _formatShortDateTime(new Date(uploadMtime * 1000).toISOString()),
+      mtime: uploadMtime,
     });
     renderUnifiedHomeLibrary();
     try {
@@ -925,16 +931,21 @@ async function handleFilesSelected(files) {
         throw new Error(data.detail || '导入失败');
       }
       _extLiveDownloadingMap.delete(tempId);
-      _upsertStagedUploadCard({
+      const savedPath = data.save_path || '';
+      const exKey = savedPath || `vid_${data.video_id}`;
+      const entryMeta = {
+        extractKey: exKey,
         video_id: data.video_id,
         filename: data.filename || file.name,
         title: cleanTitle,
-        file_path: data.save_path || '',
-        playable_path: data.save_path || '',
+        file_path: savedPath,
+        playable_path: savedPath,
         file_size: data.file_size || file.size || 0,
         platform: 'local',
-        mtime: Date.now() / 1000,
-      });
+        mtime: uploadMtime,
+      };
+      _upsertStagedUploadCard(entryMeta);
+      autoExtractEntries.push(entryMeta);
       uploaded += 1;
     } catch (err) {
       _extLiveDownloadingMap.delete(tempId);
@@ -942,13 +953,10 @@ async function handleFilesSelected(files) {
     }
   }
 
-  if (uploaded > 0) {
-    renderUnifiedHomeLibrary();
-    showToast(
-      uploaded > 1
-        ? `已导入 ${uploaded} 个本地视频到素材库，点卡片「立即拆解」或勾选「批量立即拆解」即可开始`
-        : `已导入《${validFiles[0].name.replace(/\.[^.]+$/, '')}》，点卡片「立即拆解」即可开始`
-    );
+  if (fileInput) fileInput.value = '';
+  if (autoExtractEntries.length > 0) {
+    // Automatically start card-based in-place disassembling as soon as videos are dropped in
+    _enqueueInPlaceDownloadExtract(autoExtractEntries);
   } else {
     renderUnifiedHomeLibrary();
   }
@@ -1090,21 +1098,26 @@ async function handleFetchVideoFromUrl() {
         const fname = data.filename || '链接下载视频.mp4';
         const cleanTitle = fname.replace(/\.(mp4|mov|mkv|webm|m4v|avi)$/i, '') || fname;
         const playable = data.playable_path || data.save_path || '';
-        _upsertStagedUploadCard({
+        const dlMtime = Number(data.mtime || (Date.now() / 1000));
+        const exKey = playable || (data.video_id ? `vid_${data.video_id}` : `dl_${Date.now()}`);
+        const entryMeta = {
+          extractKey: exKey,
           video_id: data.video_id,
           filename: fname,
           title: cleanTitle,
           file_path: playable,
           playable_path: playable,
           file_size: data.file_size || 0,
-          platform: guessPlatform,
+          platform: (data.social_metrics && data.social_metrics.platform) || guessPlatform,
           source_url: singleUrl,
           social_metrics: data.social_metrics || {},
-          mtime: Date.now() / 1000,
-        });
+          mtime: dlMtime,
+        };
+        _upsertStagedUploadCard(entryMeta);
+        // Automatically start in-place card disassembling right after URL download finishes
+        _enqueueInPlaceDownloadExtract([entryMeta]);
         lastAddedName = cleanTitle;
         successCount += 1;
-        renderUnifiedHomeLibrary();
       } catch (itemErr) {
         clearInterval(pollTimer);
         _extLiveDownloadingMap.delete(taskId);
@@ -1123,12 +1136,8 @@ async function handleFetchVideoFromUrl() {
       }
       if (typeof loadDownloadsBox === 'function') loadDownloadsBox(true);
       fetchStorageSummary();
-      if (totalUrls === 1) {
-        showToast(`✅ 《${lastAddedName}》已导入素材库，悬停可预览，点卡片「立即拆解」即可开始`);
-      } else if (failedItems.length === 0) {
-        showToast(`✅ 批量解析完成！已导入 ${successCount} 个视频卡片到素材库`);
-      } else {
-        showToast(`⚠️ 已导入 ${successCount}/${totalUrls} 个视频，失败链接已保留在输入框`);
+      if (totalUrls > 1 && failedItems.length > 0) {
+        showToast(`⚠️ 已导入并开始拆解 ${successCount}/${totalUrls} 个视频，失败链接已保留在输入框`);
       }
     } else {
       const firstErr = failedItems[0] ? failedItems[0].reason : '视频链接解析失败';
@@ -1454,6 +1463,7 @@ async function loadPendingDownloads() {
       items.forEach(item => {
         const fname = item.filename || '链接下载视频.mp4';
         const playable = item.playable_path || item.save_path || '';
+        const realMtime = Number(item.mtime || 0);
         if (typeof _upsertStagedUploadCard === 'function') {
           _upsertStagedUploadCard({
             video_id: item.video_id,
@@ -1462,8 +1472,11 @@ async function loadPendingDownloads() {
             file_path: playable,
             playable_path: playable,
             file_size: item.file_size || 0,
-            platform: 'local',
-            mtime: (item.mtime || (Date.now() / 1000)),
+            platform: item.platform || 'local',
+            source_url: item.source_url || '',
+            social_metrics: item.social_metrics || {},
+            mtime: realMtime,
+            created_at: item.created_at || '',
           });
         }
       });
@@ -3047,6 +3060,11 @@ document.addEventListener('keydown', (e) => {
       if (typeof closeExtensionGuideModal === 'function') closeExtensionGuideModal();
       return;
     }
+    if (_isShown('mcpModalOverlay')) {
+      e.preventDefault();
+      if (typeof closeMcpModal === 'function') closeMcpModal();
+      return;
+    }
     if (_isShown('rewriteModalOverlay')) {
       e.preventDefault();
       if (typeof closeRewriteModal === 'function') closeRewriteModal();
@@ -4441,23 +4459,35 @@ let _wbHoverUserMuted = (() => {
     return false;
   }
 })();
+const FAV_AUDIO_MUTED_KEY = 'scenegif_fav_video_muted';
+let _favHoverUserMuted = (() => {
+  try {
+    return localStorage.getItem(FAV_AUDIO_MUTED_KEY) === '1';
+  } catch (e) {
+    return false;
+  }
+})();
 let _autoplayHintShown = false;
 
-function _syncHoverAudioToggleButtons() {
-  const isOn = !_wbHoverUserMuted;
-  ['wbHoverAudioToggleBtn', 'favHoverAudioToggleBtn'].forEach(id => {
-    const btn = document.getElementById(id);
-    if (!btn) return;
-    btn.classList.toggle('is-on', isOn);
-    const onIcon = btn.querySelector('.audio-icon-on');
-    const offIcon = btn.querySelector('.audio-icon-off');
-    const label = btn.querySelector('.audio-toggle-text');
-    if (onIcon) onIcon.style.display = isOn ? '' : 'none';
-    if (offIcon) offIcon.style.display = isOn ? 'none' : '';
-    if (label) label.textContent = isOn ? '原声' : '静音';
-  });
+function _applyAudioToggleButtonState(btnId, isOn) {
+  const btn = document.getElementById(btnId);
+  if (!btn) return;
+  btn.classList.toggle('is-on', isOn);
+  const onIcon = btn.querySelector('.audio-icon-on');
+  const offIcon = btn.querySelector('.audio-icon-off');
+  const label = btn.querySelector('.audio-toggle-text');
+  if (onIcon) onIcon.style.display = isOn ? '' : 'none';
+  if (offIcon) offIcon.style.display = isOn ? 'none' : '';
+  if (label) label.textContent = isOn ? '原声' : '静音';
 }
 
+function _syncHoverAudioToggleButtons() {
+  _applyAudioToggleButtonState('wbHoverAudioToggleBtn', !_wbHoverUserMuted);
+  _applyAudioToggleButtonState('favHoverAudioToggleBtn', !_favHoverUserMuted);
+}
+
+// Workbench-only mute toggle (scoped strictly to workbench full player & storyboard hover;
+// never mutes Home video wall or Favorites Inspiration Library).
 function setHoverVideoMuted(muted, silent = false, persist = true) {
   _wbHoverUserMuted = Boolean(muted);
   try {
@@ -4472,28 +4502,44 @@ function setHoverVideoMuted(muted, silent = false, persist = true) {
       _wbHoverVideoEl.play().catch(() => {});
     }
   }
-  if (_favHoverVideoEl) {
-    _favHoverVideoEl.muted = _wbHoverUserMuted;
-    if (!_wbHoverUserMuted && _favHoverActiveContainer && _favHoverVideoEl.paused) {
-      _favHoverVideoEl.play().catch(() => {});
-    }
-  }
   const fullPlayer = typeof _getWbFullPlayerEl === 'function' ? _getWbFullPlayerEl() : null;
   if (fullPlayer) {
     fullPlayer.muted = _wbHoverUserMuted;
   }
-  if (typeof _dlHoverVideoEl !== 'undefined' && _dlHoverVideoEl) {
-    _dlHoverVideoEl.muted = _wbHoverUserMuted;
-  }
   if (typeof _syncWbPlayerControlsUI === 'function') _syncWbPlayerControlsUI();
   _syncHoverAudioToggleButtons();
   if (!silent) {
-    showToast(_wbHoverUserMuted ? '已切换为静音播放' : '已开启原声播放');
+    showToast(_wbHoverUserMuted ? '工作台已切换为静音播放' : '工作台已开启原声播放');
   }
 }
 
 function toggleHoverVideoAudio() {
   setHoverVideoMuted(!_wbHoverUserMuted, false);
+}
+
+// Independent Favorites Inspiration Library mute toggle (does not affect Workbench or Home video wall).
+function setFavVideoMuted(muted, silent = false, persist = true) {
+  _favHoverUserMuted = Boolean(muted);
+  try {
+    localStorage.setItem(FAV_AUDIO_MUTED_KEY, _favHoverUserMuted ? '1' : '0');
+  } catch (e) {}
+  if (persist && typeof _persistPreferencesToServer === 'function') {
+    _persistPreferencesToServer({ favAudioMuted: _favHoverUserMuted });
+  }
+  if (_favHoverVideoEl) {
+    _favHoverVideoEl.muted = _favHoverUserMuted;
+    if (!_favHoverUserMuted && _favHoverActiveContainer && _favHoverVideoEl.paused) {
+      _favHoverVideoEl.play().catch(() => {});
+    }
+  }
+  _syncHoverAudioToggleButtons();
+  if (!silent) {
+    showToast(_favHoverUserMuted ? '灵感库已切换为静音播放' : '灵感库已开启原声播放');
+  }
+}
+
+function toggleFavVideoAudio() {
+  setFavVideoMuted(!_favHoverUserMuted, false);
 }
 
 _syncHoverAudioToggleButtons();
@@ -5724,14 +5770,14 @@ function handleFavInlineMediaHover(container, isEnter, immediate = false) {
             v.currentTime = startSec;
           }
         } catch (e) {}
-        v.muted = _wbHoverUserMuted;
+        v.muted = _favHoverUserMuted;
         const p = v.play();
         if (p && typeof p.then === 'function') {
           p.catch(() => {
             if (_favHoverActiveContainer !== container) return;
             v.muted = true;
             v.play().catch(() => {});
-            if (!_autoplayHintShown && !_wbHoverUserMuted) {
+            if (!_autoplayHintShown && !_favHoverUserMuted) {
               _autoplayHintShown = true;
               showToast('点击画面或顶部「原声」按钮即可开启声音');
             }
@@ -5783,7 +5829,7 @@ function handleFavInlineMediaClick(container, event) {
     handleFavInlineMediaHover(container, true, true);
     return;
   }
-  setHoverVideoMuted(!v.muted, false);
+  setFavVideoMuted(!v.muted, false);
 }
 
 function handleFavSplitMediaHover(mediaEl, isEnter) {
@@ -6427,6 +6473,10 @@ function _upsertStagedUploadCard(meta) {
   if (!meta) return;
   const exKey = meta.file_path || (meta.video_id ? `vid_${meta.video_id}` : `stg_${Date.now()}`);
   const id = `stg_${meta.video_id || Math.abs(Array.from(exKey).reduce((a, c) => ((a << 5) - a + c.charCodeAt(0)) | 0, 0))}`;
+  const rawMtime = Number(meta.mtime);
+  const effectiveMtime = (Number.isFinite(rawMtime) && rawMtime > 0) ? rawMtime : 0;
+  const createdLabel = meta.created_at
+    || (effectiveMtime > 0 ? _formatShortDateTime(new Date(effectiveMtime * 1000).toISOString()) : '');
   _stagedUploadCards.set(exKey, {
     id,
     _extractKey: exKey,
@@ -6440,8 +6490,8 @@ function _upsertStagedUploadCard(meta) {
     cover_path: meta.cover_path || '',
     file_size: Number(meta.file_size || 0),
     duration: 0,
-    mtime: Number(meta.mtime || (Date.now() / 1000)),
-    created_at: _formatShortDateTime(new Date(Number(meta.mtime || (Date.now() / 1000)) * 1000).toISOString()),
+    mtime: effectiveMtime,
+    created_at: createdLabel,
     platform: meta.platform || 'local',
     source_url: meta.source_url || '',
     author: (meta.social_metrics && meta.social_metrics.author) || '',
@@ -6620,6 +6670,7 @@ async function pollExtensionInbox() {
 
 function startExtensionInboxPoller() {
   if (_extInboxTimer || document.body.classList.contains('standalone-mode')) return;
+  setTimeout(pollExtensionInbox, 150);
   _extInboxTimer = setInterval(pollExtensionInbox, 1800);
 
   // Dedicated Web Worker heartbeat: resists Chromium/WebView2 minimized-window timer throttling
@@ -8960,7 +9011,8 @@ function handleDownloadCardHover(hostEl, filePath, isEnter) {
     }
     const url = `/api/media?path=${encodeURIComponent(filePath)}`;
     _dlHoverHostEl = hostEl;
-    _dlHoverVideoEl.muted = _wbHoverUserMuted;
+    // Home video wall hover playback always uses unmuted audio independently of Workbench mute state
+    _dlHoverVideoEl.muted = false;
     _dlHoverVideoEl.classList.remove('is-ready');
     if (_dlHoverVideoEl.dataset.srcUrl !== url) {
       _dlHoverVideoEl.dataset.srcUrl = url;
@@ -9016,11 +9068,30 @@ async function loadDownloadsBox(silent = false) {
   }
 }
 
+function _normPathKey(p) {
+  if (!p) return '';
+  return String(p).trim().replace(/\\/g, '/').toLowerCase();
+}
+
+function _normVideoStemKey(name) {
+  if (!name) return '';
+  return String(name)
+    .replace(/^.*[\\/]/, '')
+    .replace(/\.(mp4|mov|mkv|webm|m4v|avi)$/i, '')
+    .trim()
+    .toLowerCase()
+    .replace(/[._…\s]+$/g, '');
+}
+
 function _formatShortDateTime(isoOrStr) {
   if (!isoOrStr) return '';
-  if (/^\d{2}-\d{2}\s+\d{2}:\d{2}/.test(String(isoOrStr))) return String(isoOrStr);
+  const raw = String(isoOrStr).trim();
+  if (/^\d{2}-\d{2}\s+\d{2}:\d{2}/.test(raw)) return raw;
   try {
-    const dt = new Date(isoOrStr);
+    const norm = /^\d{4}[-/]\d{2}[-/]\d{2}\s+\d{2}:\d{2}/.test(raw)
+      ? raw.replace(/\//g, '-').replace(/\s+/, 'T')
+      : raw;
+    const dt = new Date(norm);
     if (!Number.isNaN(dt.getTime())) {
       const mo = String(dt.getMonth() + 1).padStart(2, '0');
       const dy = String(dt.getDate()).padStart(2, '0');
@@ -9033,10 +9104,41 @@ function _formatShortDateTime(isoOrStr) {
 }
 
 function _parseSortTs(isoOrMtime) {
-  if (typeof isoOrMtime === 'number' && Number.isFinite(isoOrMtime)) return isoOrMtime * 1000;
+  if (typeof isoOrMtime === 'number' && Number.isFinite(isoOrMtime)) {
+    if (isoOrMtime <= 0) return 0;
+    return isoOrMtime > 1e12 ? isoOrMtime : isoOrMtime * 1000;
+  }
   if (!isoOrMtime) return 0;
-  const t = Date.parse(isoOrMtime);
+  const raw = String(isoOrMtime).trim();
+  if (!raw) return 0;
+  // Numeric timestamp string
+  if (/^\d+(?:\.\d+)?$/.test(raw)) {
+    const n = Number(raw);
+    return n > 1e12 ? n : n * 1000;
+  }
+  // Ignore yearless MM-DD HH:MM display strings so WebView2 never parses them as year 2001
+  if (/^\d{2}-\d{2}\s+\d{2}:\d{2}$/.test(raw)) return 0;
+  const norm = /^\d{4}[-/]\d{2}[-/]\d{2}\s+\d{2}:\d{2}/.test(raw)
+    ? raw.replace(/\//g, '-').replace(/\s+/, 'T')
+    : raw.replace(/\//g, '-');
+  const t = Date.parse(norm);
   return Number.isFinite(t) ? t : 0;
+}
+
+function _findExtractStateEntry(extractKey, filePath = '') {
+  if (extractKey && _dlExtractStates.has(extractKey)) {
+    return { key: extractKey, state: _dlExtractStates.get(extractKey) };
+  }
+  const nk = _normPathKey(extractKey);
+  const np = _normPathKey(filePath);
+  for (const [k, st] of _dlExtractStates.entries()) {
+    const kNorm = _normPathKey(k);
+    const sNorm = _normPathKey(st && st.file_path);
+    if ((nk && (kNorm === nk || sNorm === nk)) || (np && (kNorm === np || sNorm === np))) {
+      return { key: k, state: st };
+    }
+  }
+  return null;
 }
 
 function _getUnifiedVideoLibraryItems() {
@@ -9045,7 +9147,15 @@ function _getUnifiedVideoLibraryItems() {
   const seenDownloadingIds = new Set();
   const seenExtractKeys = new Set();
   const seenFilePaths = new Set();
+  const analyzedStems = new Set();
   const combined = [];
+
+  for (const job of (historyJobsCache || [])) {
+    if (job && job.video_filename) {
+      const st = _normVideoStemKey(job.video_filename);
+      if (st) analyzedStems.add(st);
+    }
+  }
 
   // 1. Live in-memory downloading cards (extension push / URL import / local upload)
   for (const [id, liveIt] of _extLiveDownloadingMap.entries()) {
@@ -9061,6 +9171,7 @@ function _getUnifiedVideoLibraryItems() {
   // 2. Items from /api/downloads/list (active download_only, pending disk videos, analyzed links, image sets)
   for (const it of dlItems) {
     if (!it) continue;
+    const normFp = _normPathKey(it.file_path);
     if (it.status === 'downloading') {
       if (seenDownloadingIds.has(it.id)) continue;
       seenDownloadingIds.add(it.id);
@@ -9070,6 +9181,7 @@ function _getUnifiedVideoLibraryItems() {
         _sortTs: _parseSortTs(it.mtime) || Date.now(),
       }));
     } else if (it.kind === 'images') {
+      if (normFp) seenFilePaths.add(normFp);
       combined.push(Object.assign({}, it, {
         _extractKey: '',
         playable_path: '',
@@ -9077,38 +9189,47 @@ function _getUnifiedVideoLibraryItems() {
       }));
     } else if (it.status === 'analyzed' && it.job_id) {
       if (!dlByJobId.has(it.job_id)) dlByJobId.set(it.job_id, it);
-      if (it.file_path) seenFilePaths.add(it.file_path);
+      if (normFp) seenFilePaths.add(normFp);
     } else {
-      const exKey = it.file_path || it.id;
-      const exState = _dlExtractStates.get(exKey);
+      const rawKey = it.file_path || it.id;
+      const matchedEx = _findExtractStateEntry(rawKey, it.file_path);
+      const exKey = matchedEx ? matchedEx.key : rawKey;
+      const exState = matchedEx ? matchedEx.state : null;
       if (exState) seenExtractKeys.add(exKey);
-      if (it.file_path) seenFilePaths.add(it.file_path);
+      if (normFp) seenFilePaths.add(normFp);
       combined.push(Object.assign({}, it, {
         status: 'pending',
         _extractKey: exKey,
         playable_path: it.file_path || '',
-        _sortTs: (exState && exState.startedAt) || _parseSortTs(it.mtime),
+        _sortTs: _parseSortTs(it.mtime) || (exState && exState.startedAt) || 0,
       }));
     }
   }
 
-  // 3. Staged local drops / URL imports awaiting extraction (deduped against disk downloads)
-  for (const [exKey, stg] of _stagedUploadCards.entries()) {
-    if (stg.file_path && seenFilePaths.has(stg.file_path)) continue;
-    const exState = _dlExtractStates.get(exKey);
+  // 3. Staged local drops / URL imports awaiting extraction (deduped against disk downloads & analyzed jobs)
+  for (const [rawExKey, stg] of _stagedUploadCards.entries()) {
+    const normFp = _normPathKey(stg.file_path);
+    const matchedEx = _findExtractStateEntry(rawExKey, stg.file_path);
+    const exKey = matchedEx ? matchedEx.key : rawExKey;
+    const exState = matchedEx ? matchedEx.state : null;
+    if (normFp && seenFilePaths.has(normFp)) continue;
+    const stgStem = _normVideoStemKey(stg.filename || stg.title);
+    if (!exState && stgStem && analyzedStems.has(stgStem)) continue;
     if (exState) seenExtractKeys.add(exKey);
-    if (stg.file_path) seenFilePaths.add(stg.file_path);
+    if (normFp) seenFilePaths.add(normFp);
     combined.push(Object.assign({}, stg, {
       _extractKey: exKey,
-      _sortTs: (exState && exState.startedAt) || _parseSortTs(stg.mtime),
+      _sortTs: _parseSortTs(stg.mtime) || (exState && exState.startedAt) || 0,
     }));
   }
 
   // 4. Standalone in-place extracting cards (e.g. browser extension push not yet listed in downloads dir)
   for (const [exKey, exState] of _dlExtractStates.entries()) {
     if (seenExtractKeys.has(exKey)) continue;
-    if (exState.file_path && seenFilePaths.has(exState.file_path)) continue;
+    const normFp = _normPathKey(exState.file_path);
+    if (normFp && seenFilePaths.has(normFp)) continue;
     seenExtractKeys.add(exKey);
+    const exTs = exState.startedAt || Date.now();
     combined.push({
       id: `ex_${exKey}`,
       _extractKey: exKey,
@@ -9122,13 +9243,13 @@ function _getUnifiedVideoLibraryItems() {
       cover_path: '',
       file_size: Number(exState.file_size || 0),
       duration: 0,
-      mtime: (exState.startedAt || Date.now()) / 1000,
-      created_at: _formatShortDateTime(new Date(exState.startedAt || Date.now()).toISOString()),
+      mtime: exTs / 1000,
+      created_at: _formatShortDateTime(new Date(exTs).toISOString()),
       platform: exState.platform || 'web',
       source_url: exState.source_url || '',
       author: (exState.social_metrics && exState.social_metrics.author) || '',
       social_metrics: exState.social_metrics || {},
-      _sortTs: exState.startedAt || Date.now(),
+      _sortTs: exTs,
     });
   }
 
@@ -9189,7 +9310,11 @@ function _getUnifiedVideoLibraryItems() {
   }
 
   // Strictly newest -> oldest across ALL videos (analyzed, pending, downloading, extracting, images)
-  combined.sort((a, b) => (b._sortTs || 0) - (a._sortTs || 0));
+  combined.sort((a, b) => {
+    const diff = (b._sortTs || 0) - (a._sortTs || 0);
+    if (diff !== 0) return diff;
+    return String(a.title || '').localeCompare(String(b.title || ''));
+  });
   return combined;
 }
 
@@ -9407,7 +9532,7 @@ function renderUnifiedHomeLibrary(highlightJobIds = null, scrollToHistory = fals
     const ex = exKey ? _dlExtractStates.get(exKey) : null;
     const sel = (it.status === 'analyzed' && it.job_id) ? selectedHistoryJobIds.has(it.job_id) : _dlSelectedIds.has(it.id);
     const sm = it.social_metrics || {};
-    return `${it.id}|${it.status}|${it.job_id || ''}|${it.scene_count || 0}|${it.title || ''}|${it.cover_path || ''}|${ex ? `${ex.status}:${ex.cancelling ? 1 : 0}` : ''}|${sel ? 1 : 0}|${sm.likes || ''}:${sm.comments || ''}:${sm.collects || ''}`;
+    return `${it.id}|${it.status}|${it.job_id || ''}|${it.scene_count || 0}|${it.title || ''}|${it.cover_path || ''}|${it.created_at || ''}|${Math.round((it._sortTs || 0) / 1000)}|${ex ? `${ex.status}:${ex.cancelling ? 1 : 0}` : ''}|${sel ? 1 : 0}|${sm.likes || ''}:${sm.comments || ''}:${sm.collects || ''}`;
   }).join('~');
   const nextSig = `${_dlViewMode}#${_dlFilter}#${(historySearchQuery || '').trim()}#${historyBatchMode ? 1 : 0}#${isScriptExportMode ? 1 : 0}#${hlSig}#${itemsSig}`;
   if (nextSig === _lastHomeGridRenderSig && !scrollToHistory) {
@@ -9769,10 +9894,14 @@ function _syncDownloadsBatchBar() {
 
 function startCardInPlaceExtract(extractKey) {
   if (!extractKey) return;
-  const item = _getUnifiedVideoLibraryItems().find(x => (x._extractKey || x.file_path) === extractKey);
+  const nk = _normPathKey(extractKey);
+  const item = _getUnifiedVideoLibraryItems().find(x => {
+    const k = x._extractKey || x.file_path || '';
+    return k === extractKey || (nk && (_normPathKey(k) === nk || _normPathKey(x.file_path) === nk));
+  });
   if (item) {
     _enqueueInPlaceDownloadExtract([{
-      extractKey,
+      extractKey: item._extractKey || item.file_path || extractKey,
       file_path: item.file_path || item.playable_path || '',
       video_id: item.video_id || '',
       filename: item.filename || `${item.title || '视频'}.mp4`,
@@ -9781,7 +9910,7 @@ function startCardInPlaceExtract(extractKey) {
       platform: item.platform || 'local',
       source_url: item.source_url || '',
       social_metrics: item.social_metrics || {},
-      mtime: item.mtime || (Date.now() / 1000),
+      mtime: item.mtime || 0,
     }]);
   } else {
     _enqueueInPlaceDownloadExtract([{ extractKey, file_path: extractKey, title: '' }]);
@@ -9790,14 +9919,16 @@ function startCardInPlaceExtract(extractKey) {
 
 function stopCardInPlaceExtract(extractKey) {
   if (!extractKey) return;
-  const exState = _dlExtractStates.get(extractKey);
-  if (!exState) return;
+  const found = _findExtractStateEntry(extractKey);
+  if (!found || !found.state) return;
+  const actualKey = found.key;
+  const exState = found.state;
 
   // Case 1: Still queued -> remove immediately without touching active worker
   if (exState.status === 'queued') {
-    const qIdx = _dlExtractQueue.indexOf(extractKey);
+    const qIdx = _dlExtractQueue.indexOf(actualKey);
     if (qIdx >= 0) _dlExtractQueue.splice(qIdx, 1);
-    _dlExtractStates.delete(extractKey);
+    _dlExtractStates.delete(actualKey);
     if (_currentViewName === 'extractor') renderUnifiedHomeLibrary();
     else _updateDownloadsBadges();
     showToast(`⏹ 已取消排队：《${exState.title || '视频'}》`);
@@ -9809,7 +9940,7 @@ function stopCardInPlaceExtract(extractKey) {
   exState.cancelled = true;
   exState.cancelling = true;
   exState.message = '正在停止拆解...';
-  _patchDownloadExtractCardDom(extractKey);
+  _patchDownloadExtractCardDom(actualKey);
 
   if (exState.jobId) {
     fetch(`/api/jobs/${encodeURIComponent(exState.jobId)}/cancel`, { method: 'POST' }).catch(() => {});
@@ -9883,13 +10014,18 @@ function _buildDlExtractProcessPayload(videoItem) {
 
 // Lightweight targeted DOM patch so live progress never re-renders the grid or interrupts hover preview on sibling cards
 function _patchDownloadExtractCardDom(extractKey) {
-  const exState = _dlExtractStates.get(extractKey);
+  const found = _findExtractStateEntry(extractKey);
+  const exState = found ? found.state : _dlExtractStates.get(extractKey);
   if (!exState || _currentViewName !== 'extractor') return;
+  const targetNorm = _normPathKey(found ? found.key : extractKey);
+  const targetFpNorm = _normPathKey(exState.file_path);
   const pct = Math.max(0, Math.min(100, Math.round(Number(exState.progress || 0))));
   const msg = exState.message || (exState.status === 'queued' ? '排队等待拆解...' : '正在拆解...');
   const nodes = document.querySelectorAll('#viewExtractor [data-ex-key]');
   nodes.forEach(el => {
-    if (el.getAttribute('data-ex-key') !== extractKey) return;
+    const attrKey = el.getAttribute('data-ex-key') || '';
+    const attrNorm = _normPathKey(attrKey);
+    if (attrKey !== extractKey && (!targetNorm || attrNorm !== targetNorm) && (!targetFpNorm || attrNorm !== targetFpNorm)) return;
     const pill = el.querySelector('[data-dl-ex="pill"]');
     const msgEl = el.querySelector('[data-dl-ex="msg"]');
     const pctEl = el.querySelector('[data-dl-ex="pct"]');
@@ -9918,7 +10054,9 @@ function _enqueueInPlaceDownloadExtract(entries) {
   let added = 0;
   entries.forEach(entry => {
     const exKey = entry.extractKey || entry.file_path || (entry.video_id ? `vid_${entry.video_id}` : '');
-    if (!exKey || _dlExtractStates.has(exKey)) return;
+    if (!exKey || _findExtractStateEntry(exKey, entry.file_path)) return;
+    const rawM = Number(entry.mtime);
+    const startTsMs = (Number.isFinite(rawM) && rawM > 0) ? (rawM > 1e12 ? rawM : rawM * 1000) : Date.now();
     _dlExtractStates.set(exKey, {
       status: 'queued',
       jobId: '',
@@ -9932,7 +10070,7 @@ function _enqueueInPlaceDownloadExtract(entries) {
       platform: entry.platform || 'local',
       source_url: entry.source_url || '',
       social_metrics: entry.social_metrics || {},
-      startedAt: entry.mtime ? entry.mtime * 1000 : Date.now(),
+      startedAt: startTsMs,
     });
     _dlExtractQueue.push(exKey);
     added += 1;
@@ -9967,8 +10105,15 @@ async function _pumpDownloadsExtractQueue() {
       try {
         if (exState.cancelled) throw new Error('USER_CANCELLED');
         let staged = null;
-        if (exState.file_path) {
-          // Always hardlink/copy source into a fresh temp upload slot so cancelling never deletes the user's source video
+        // Prefer pre-uploaded video_id directly (from drag-drop / URL download / extension push)
+        // so job_manager cleans up that exact temp file on completion with zero orphan files in uploads/.
+        if (exState.video_id) {
+          staged = {
+            video_id: exState.video_id,
+            filename: exState.filename || `${exState.title || '视频'}.mp4`,
+          };
+        } else if (exState.file_path) {
+          // Disk-only video from Downloads folder: hardlink/copy into temp upload slot so cancelling never deletes source
           const stageResp = await fetch('/api/downloads/send-to-queue', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -9980,12 +10125,6 @@ async function _pumpDownloadsExtractQueue() {
             staged.filename = exState.filename;
           }
         }
-        if ((!staged || !staged.video_id) && exState.video_id) {
-          staged = {
-            video_id: exState.video_id,
-            filename: exState.filename || `${exState.title || '视频'}.mp4`,
-          };
-        }
         if (!staged || !staged.video_id) {
           throw new Error('找不到本地视频文件');
         }
@@ -9993,12 +10132,32 @@ async function _pumpDownloadsExtractQueue() {
 
         // Step 2: Launch real extraction job using current sidebar settings
         const reqPayload = _buildDlExtractProcessPayload(staged);
-        const procResp = await fetch('/api/process', {
+        let procResp = await fetch('/api/process', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(reqPayload)
         });
-        const procData = await procResp.json().catch(() => ({}));
+        let procData = await procResp.json().catch(() => ({}));
+        // Fallback: if pre-uploaded temp file was already consumed/missing, re-stage cleanly from exState.file_path
+        if ((!procResp.ok || !procData.job_id) && exState.video_id && exState.file_path) {
+          const retryStageResp = await fetch('/api/downloads/send-to-queue', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ file_paths: [exState.file_path] })
+          });
+          const retryStageData = await retryStageResp.json().catch(() => ({}));
+          const retryStaged = retryStageData && Array.isArray(retryStageData.queued) ? retryStageData.queued[0] : null;
+          if (retryStaged && retryStaged.video_id) {
+            if (exState.filename) retryStaged.filename = exState.filename;
+            staged = retryStaged;
+            procResp = await fetch('/api/process', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(_buildDlExtractProcessPayload(staged))
+            });
+            procData = await procResp.json().catch(() => ({}));
+          }
+        }
         if (!procResp.ok || !procData.job_id) {
           throw new Error(procData.detail || '拆解任务创建失败');
         }
@@ -10012,7 +10171,7 @@ async function _pumpDownloadsExtractQueue() {
         exState.message = '已启动分镜提取...';
         _patchDownloadExtractCardDom(extractKey);
 
-        // Step 3: Poll until completion right inside the card (supports instant user stop)
+        // Step 3: Poll until completion right inside the card (wired to Web Worker heartbeat for Windows minimized WebView2)
         await new Promise((resolve, reject) => {
           let tickBusy = false;
           let settled = false;
@@ -10020,12 +10179,14 @@ async function _pumpDownloadsExtractQueue() {
             if (settled) return;
             settled = true;
             clearInterval(timer);
+            if (state._activePollOnce === pollOnce) state._activePollOnce = null;
             exState._cancelReject = null;
             fn(arg);
           };
           exState._cancelReject = (err) => finish(reject, err);
 
-          const timer = setInterval(async () => {
+          const pollOnce = async () => {
+            if (settled) return;
             if (exState.cancelled) {
               finish(reject, new Error('USER_CANCELLED'));
               return;
@@ -10056,11 +10217,23 @@ async function _pumpDownloadsExtractQueue() {
             } finally {
               tickBusy = false;
             }
-          }, 700);
+          };
+
+          state._activePollOnce = pollOnce;
+          const timer = setInterval(pollOnce, 700);
         });
 
         _dlExtractStates.delete(extractKey);
         _stagedUploadCards.delete(extractKey);
+        const nkDone = _normPathKey(exState.file_path || extractKey);
+        for (const [k, stg] of Array.from(_stagedUploadCards.entries())) {
+          if (
+            (exState.video_id && stg.video_id === exState.video_id) ||
+            (nkDone && (_normPathKey(k) === nkDone || _normPathKey(stg.file_path) === nkDone))
+          ) {
+            _stagedUploadCards.delete(k);
+          }
+        }
         await loadDownloadsBox(true);
         if (typeof fetchHistoryJobs === 'function') {
           await fetchHistoryJobs(new Set([jobId]), false);
@@ -10166,3 +10339,612 @@ document.querySelectorAll('#homeLibFilters .home-filter-pill').forEach(btn => {
 
 // Preload downloads + pending count shortly after startup
 setTimeout(() => loadDownloadsBox(true), 450);
+
+// =========================================================================
+// SceneGIF MCP AI Connector, Multi-Product Library & AI Saved Scripts UI
+// =========================================================================
+let _mcpStatusCache = null;
+let _mcpActiveTab = 'connect';
+let _mcpClientPreset = 'antigravity';
+let _mcpProductsCache = [];
+let _mcpDefaultProduct = '';
+let _mcpProductCategoryFilter = '';
+let _mcpScriptsCache = [];
+
+function _buildMcpConfigForClient(clientKey, endpointUrl) {
+  const url = endpointUrl || 'http://localhost:18765/scenegif-mcp';
+  if (clientKey === 'antigravity') {
+    return {
+      hint: '打开 Antigravity 的 MCP Servers 配置文件，将下方配置粘贴进 mcpServers 中并保存，即可直接让 AI 调用 SceneGIF 本地数据。',
+      code: JSON.stringify({
+        mcpServers: {
+          'scenegif-mcp': {
+            serverUrl: url
+          }
+        }
+      }, null, 2),
+    };
+  }
+  if (clientKey === 'cursor') {
+    return {
+      hint: '在 Cursor 设置 → MCP → Add new global MCP server（~/.cursor/mcp.json）中粘贴下方配置即可生效。',
+      code: JSON.stringify({
+        mcpServers: {
+          'scenegif-mcp': {
+            url: url
+          }
+        }
+      }, null, 2),
+    };
+  }
+  if (clientKey === 'cherry') {
+    return {
+      hint: '在 Cherry Studio → 设置 → MCP 服务器 → 添加服务器 → 类型选「可流式传输的 HTTP (Streamable HTTP)」，URL 填入上方地址或直接导入下方 JSON。',
+      code: JSON.stringify({
+        mcpServers: {
+          'scenegif-mcp': {
+            type: 'streamableHttp',
+            url: url
+          }
+        }
+      }, null, 2),
+    };
+  }
+  if (clientKey === 'claude') {
+    return {
+      hint: '在支持远程/本地 Streamable HTTP 的 Claude 客户端（或通过 mcp-remote 桥接）中配置如下；保持 SceneGIF 运行即可随时直连。',
+      code: JSON.stringify({
+        mcpServers: {
+          'scenegif-mcp': {
+            url: url
+          }
+        }
+      }, null, 2),
+    };
+  }
+  return {
+    hint: '标准 MCP Streamable HTTP (JSON-RPC 2.0) 配置，适用于所有兼容官方 MCP 协议的外部 AI 客户端。',
+    code: JSON.stringify({
+      mcpServers: {
+        'scenegif-mcp': {
+          url: url
+        }
+      }
+    }, null, 2),
+  };
+}
+
+function _renderMcpSidebarAndConnectUI(status) {
+  if (!status) return;
+  _mcpStatusCache = status;
+  const running = Boolean(status.running);
+  const url = status.endpoint_url || `http://localhost:${status.port || 18765}/scenegif-mcp`;
+
+  // Sidebar pill
+  const pill = document.getElementById('sidebarMcpStatusPill');
+  const pillText = document.getElementById('sidebarMcpStatusText');
+  if (pill) pill.classList.toggle('is-ready', running);
+  if (pillText) pillText.textContent = running ? '已就绪' : '已关闭';
+
+  // Modal hero status
+  const dot = document.getElementById('mcpModalStatusDot');
+  const badge = document.getElementById('mcpModalStatusBadge');
+  const meta = document.getElementById('mcpModalMetaLine');
+  const toggle = document.getElementById('mcpEnabledToggle');
+  const urlEl = document.getElementById('mcpEndpointUrlText');
+  const portInput = document.getElementById('mcpPortInput');
+  const toolsBox = document.getElementById('mcpToolsChips');
+
+  if (dot) dot.classList.toggle('is-on', running);
+  if (badge) {
+    badge.classList.toggle('is-on', running);
+    badge.textContent = running ? '运行中' : '已停用';
+  }
+  if (toggle) toggle.checked = Boolean(status.enabled);
+  if (urlEl) urlEl.textContent = url;
+  if (portInput && document.activeElement !== portInput) {
+    portInput.value = String(status.port || status.desired_port || 18765);
+  }
+  if (meta) {
+    if (!running) {
+      meta.textContent = status.last_error
+        ? `未启动：${status.last_error}`
+        : '服务已暂停 · 打开右侧开关即可允许本机外部 AI 客户端连接';
+    } else if (status.request_count > 0) {
+      const cli = status.last_client_name || '外部 AI';
+      const lastTool = status.last_tool_name ? ` · 最近调用 ${status.last_tool_name} (${status.last_call_at})` : '';
+      meta.textContent = `已接入 ${cli} · 累计响应 ${status.request_count} 次${lastTool}`;
+    } else {
+      meta.textContent = `已开放 ${status.tool_count || 8} 个工具与 ${status.prompt_count || 3} 套编导公式 · 仅本机安全访问`;
+    }
+  }
+  if (toolsBox && Array.isArray(status.tools)) {
+    toolsBox.innerHTML = status.tools
+      .map(t => `<span class="mcp-tool-chip" title="${escapeHtml(t.description || '')}">${escapeHtml(t.name)}</span>`)
+      .join('');
+  }
+  selectMcpClientPreset(_mcpClientPreset);
+}
+
+async function refreshMcpStatus() {
+  try {
+    const resp = await fetch('/api/mcp/status');
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    _renderMcpSidebarAndConnectUI(data);
+    return data;
+  } catch (e) {
+    return null;
+  }
+}
+
+function selectMcpClientPreset(clientKey) {
+  _mcpClientPreset = clientKey || 'antigravity';
+  document.querySelectorAll('#mcpClientPills .mcp-client-pill').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.client === _mcpClientPreset);
+  });
+  const url = (_mcpStatusCache && _mcpStatusCache.endpoint_url) || 'http://localhost:18765/scenegif-mcp';
+  const cfg = _buildMcpConfigForClient(_mcpClientPreset, url);
+  const hintEl = document.getElementById('mcpClientHint');
+  const codeEl = document.getElementById('mcpConfigCode');
+  if (hintEl) hintEl.textContent = cfg.hint;
+  if (codeEl) codeEl.textContent = cfg.code;
+}
+
+async function copyMcpConfigJson() {
+  const codeEl = document.getElementById('mcpConfigCode');
+  const text = codeEl ? codeEl.textContent : '';
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast('已复制 scenegif-mcp 配置 JSON');
+  } catch (e) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      showToast('已复制 scenegif-mcp 配置 JSON');
+    } catch (e2) {
+      showToast('请手动框选上方配置并复制');
+    }
+  }
+}
+
+async function copyMcpPromptExample() {
+  const prod = _mcpDefaultProduct || '我的产品';
+  const example = `请连接 scenegif-mcp：先调用 list_videos 挑 2~3 条我最近的高赞视频，读取它们的分镜节奏（必要时看前3秒关键帧），再调用 list_product_profiles 读取「${prod}」的卖点与禁用词红线，为我写出 2 版可直接开拍的新口播文案与逐镜分镜，并调用 save_new_script 保存导出拍摄 Excel。`;
+  try {
+    await navigator.clipboard.writeText(example);
+    showToast('已复制 AI 写新脚本示例提问，直接粘贴到 AI 对话框即可');
+  } catch (e) {
+    showToast('复制失败，请稍后重试');
+  }
+}
+
+async function testMcpConnectivity() {
+  const status = await refreshMcpStatus();
+  if (!status || !status.running) {
+    showToast('SceneGIF MCP 当前未开启，请先打开右侧开关');
+    return;
+  }
+  try {
+    const resp = await fetch(status.endpoint_url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-03-26',
+          capabilities: {},
+          clientInfo: { name: 'SceneGIF 自检', version: '1.0' }
+        }
+      })
+    });
+    const d = await resp.json();
+    if (d && d.result && d.result.serverInfo) {
+      showToast(`连通成功：${d.result.serverInfo.name} (v${d.result.serverInfo.version}) 运行正常`);
+      refreshMcpStatus();
+    } else {
+      showToast('连通异常，请检查本地端口');
+    }
+  } catch (e) {
+    showToast(`连通检测失败：${e.message || '请确认服务已开启'}`);
+  }
+}
+
+async function handleToggleMcpEnabled(enabled) {
+  try {
+    const resp = await fetch('/api/mcp/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: Boolean(enabled) })
+    });
+    const data = await resp.json();
+    _renderMcpSidebarAndConnectUI(data);
+    showToast(data.running ? '已开启 SceneGIF MCP 本地服务' : '已暂停 SceneGIF MCP 服务');
+  } catch (e) {
+    showToast('切换 MCP 状态失败');
+  }
+}
+
+async function handleSaveMcpPort() {
+  const inp = document.getElementById('mcpPortInput');
+  const port = Number(inp ? inp.value : 18765);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+    showToast('端口号需在 1024 ~ 65535 之间');
+    return;
+  }
+  try {
+    const resp = await fetch('/api/mcp/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ port })
+    });
+    const data = await resp.json();
+    if (data.ok === false) {
+      showToast(data.error || '保存端口失败');
+      return;
+    }
+    _renderMcpSidebarAndConnectUI(data);
+    showToast(`端口已更新为 ${data.port}，请重新复制配置`);
+  } catch (e) {
+    showToast('更新端口失败');
+  }
+}
+
+function switchMcpModalTab(tab, animate = true) {
+  const nextTab = (tab === 'products' || tab === 'scripts') ? tab : 'connect';
+  _mcpActiveTab = nextTab;
+  const map = {
+    connect: { btn: 'mcpTabBtnConnect', panel: 'mcpTabPanelConnect' },
+    products: { btn: 'mcpTabBtnProducts', panel: 'mcpTabPanelProducts' },
+    scripts: { btn: 'mcpTabBtnScripts', panel: 'mcpTabPanelScripts' },
+  };
+  Object.keys(map).forEach(k => {
+    const active = k === nextTab;
+    const b = document.getElementById(map[k].btn);
+    const p = document.getElementById(map[k].panel);
+    if (b) {
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+    if (p) p.style.display = active ? 'flex' : 'none';
+  });
+  const tabGroup = document.getElementById('mcpCenterTabGroup');
+  if (tabGroup && typeof _positionSegThumb === 'function') {
+    _positionSegThumb(tabGroup, '.param-seg-btn.active', !animate);
+  }
+  if (nextTab === 'products') refreshMcpProducts();
+  if (nextTab === 'scripts') refreshMcpScripts();
+}
+
+function openMcpModal(initialTab = 'connect') {
+  const overlay = document.getElementById('mcpModalOverlay');
+  if (!overlay) return;
+  overlay.style.display = 'flex';
+  switchMcpModalTab(initialTab, false);
+  refreshMcpStatus();
+  refreshMcpProducts();
+  refreshMcpScripts();
+}
+
+function closeMcpModal() {
+  const overlay = document.getElementById('mcpModalOverlay');
+  if (overlay) overlay.style.display = 'none';
+}
+
+// --- Multi-Product Profiles Tab ---
+async function refreshMcpProducts() {
+  try {
+    const resp = await fetch('/api/mcp/products');
+    if (!resp.ok) return;
+    const data = await resp.json();
+    _mcpProductsCache = Array.isArray(data.products) ? data.products : [];
+    _mcpDefaultProduct = data.default_product || '';
+    const pill = document.getElementById('mcpProductsCountPill');
+    if (pill) pill.textContent = String(_mcpProductsCache.length);
+    _renderMcpProductCategories(data.categories || []);
+    renderMcpProductsList();
+  } catch (e) {}
+}
+
+function _renderMcpProductCategories(categories) {
+  const box = document.getElementById('mcpProductCatPills');
+  if (!box) return;
+  if (!categories || categories.length === 0) {
+    box.style.display = 'none';
+    _mcpProductCategoryFilter = '';
+    return;
+  }
+  if (_mcpProductCategoryFilter && !categories.includes(_mcpProductCategoryFilter)) {
+    _mcpProductCategoryFilter = '';
+  }
+  box.style.display = 'flex';
+  const allCats = [''].concat(categories);
+  box.innerHTML = allCats.map(c => {
+    const label = c || '全部品类';
+    const active = _mcpProductCategoryFilter === c ? ' active' : '';
+    return `<button type="button" class="mcp-client-pill${active}" onclick="setMcpProductCategory('${escapeJsString(c)}')">${escapeHtml(label)}</button>`;
+  }).join('');
+}
+
+function setMcpProductCategory(cat) {
+  _mcpProductCategoryFilter = cat || '';
+  const cats = Array.from(new Set(_mcpProductsCache.map(p => p.category).filter(Boolean))).sort();
+  _renderMcpProductCategories(cats);
+  renderMcpProductsList();
+}
+
+function renderMcpProductsList() {
+  const listEl = document.getElementById('mcpProductsList');
+  if (!listEl) return;
+  const q = ((document.getElementById('mcpProductSearchInput') || {}).value || '').trim().toLowerCase();
+  const filtered = _mcpProductsCache.filter(p => {
+    if (_mcpProductCategoryFilter && (p.category || '') !== _mcpProductCategoryFilter) return false;
+    if (!q) return true;
+    const hay = `${p.name || ''} ${p.category || ''} ${p.aliases || ''} ${p.points || ''} ${p.audience || ''} ${p.price || ''}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div class="model-card-empty">${_mcpProductsCache.length === 0 ? '还没有保存产品档案。点右上角「+ 新建产品」，或直接把产品介绍发给外部 AI 自动建档。' : '没有匹配的产品档案'}</div>`;
+    return;
+  }
+
+  listEl.innerHTML = filtered.map(p => {
+    const isDef = p.name === _mcpDefaultProduct || p.is_default;
+    const catPill = p.category ? `<span class="model-card-tag">${escapeHtml(p.category)}</span>` : '';
+    const defPill = isDef ? `<span class="model-card-tag is-rec">默认</span>` : '';
+    const aliasText = p.aliases ? `简称：${escapeHtml(p.aliases)}` : '';
+    const metaParts = [];
+    if (aliasText) metaParts.push(aliasText);
+    if (p.price) metaParts.push(`机制：${escapeHtml(p.price)}`);
+    if (p.audience) metaParts.push(`人群：${escapeHtml(p.audience)}`);
+    if (p.forbidden) metaParts.push(`禁用词：${escapeHtml(p.forbidden)}`);
+    const safeNameJs = escapeJsString(p.name);
+    return `
+      <div class="mcp-item-card">
+        <div class="mcp-item-head">
+          <div class="mcp-item-title-wrap">
+            <span class="mcp-item-title">${escapeHtml(p.name)}</span>
+            ${defPill}${catPill}
+          </div>
+          <div class="mcp-item-actions">
+            ${isDef ? '' : `<button type="button" class="model-card-btn" onclick="setMcpDefaultProduct('${safeNameJs}')">设为默认</button>`}
+            <button type="button" class="model-card-btn" onclick="editMcpProductByName('${safeNameJs}', false)">编辑</button>
+            <button type="button" class="model-card-btn" onclick="editMcpProductByName('${safeNameJs}', true)" title="复制一份快速改款或建大促版">复制</button>
+            <button type="button" class="model-card-btn" onclick="deleteMcpProductByName('${safeNameJs}')">删除</button>
+          </div>
+        </div>
+        ${p.points ? `<div class="mcp-item-desc">${escapeHtml(p.points)}</div>` : ''}
+        ${metaParts.length ? `<div class="mcp-item-meta">${metaParts.map(x => `<span>${x}</span>`).join('<span>·</span>')}</div>` : ''}
+      </div>
+    `;
+  }).join('');
+}
+
+function openMcpProductEditor(prod = null, asClone = false) {
+  const card = document.getElementById('mcpProductEditorCard');
+  if (!card) return;
+  card.style.display = 'block';
+  const titleEl = document.getElementById('mcpProdEditorTitle');
+  const origEl = document.getElementById('mcpProdOriginalName');
+  const nameEl = document.getElementById('mcpProdName');
+  const catEl = document.getElementById('mcpProdCategory');
+  const aliasEl = document.getElementById('mcpProdAliases');
+  const priceEl = document.getElementById('mcpProdPrice');
+  const audEl = document.getElementById('mcpProdAudience');
+  const forbEl = document.getElementById('mcpProdForbidden');
+  const ptsEl = document.getElementById('mcpProdPoints');
+  const defEl = document.getElementById('mcpProdSetDefault');
+
+  if (prod && !asClone) {
+    if (titleEl) titleEl.textContent = `编辑产品：${prod.name}`;
+    if (origEl) origEl.value = prod.name || '';
+    if (nameEl) nameEl.value = prod.name || '';
+  } else if (prod && asClone) {
+    if (titleEl) titleEl.textContent = `复制新建（基于：${prod.name}）`;
+    if (origEl) origEl.value = '';
+    if (nameEl) nameEl.value = `${prod.name}-新版`;
+  } else {
+    if (titleEl) titleEl.textContent = '新建产品档案';
+    if (origEl) origEl.value = '';
+    if (nameEl) nameEl.value = '';
+  }
+  if (catEl) catEl.value = prod ? (prod.category || '') : '';
+  if (aliasEl) aliasEl.value = prod ? (prod.aliases || '') : '';
+  if (priceEl) priceEl.value = prod ? (prod.price || '') : '';
+  if (audEl) audEl.value = prod ? (prod.audience || '') : '';
+  if (forbEl) forbEl.value = prod ? (prod.forbidden || '') : '';
+  if (ptsEl) ptsEl.value = prod ? (prod.points || '') : '';
+  if (defEl) defEl.checked = prod ? (!asClone && (prod.name === _mcpDefaultProduct || Boolean(prod.is_default))) : (_mcpProductsCache.length === 0);
+  if (nameEl) nameEl.focus();
+}
+
+function closeMcpProductEditor() {
+  const card = document.getElementById('mcpProductEditorCard');
+  if (card) card.style.display = 'none';
+}
+
+function editMcpProductByName(name, asClone = false) {
+  const found = _mcpProductsCache.find(p => p.name === name);
+  if (found) openMcpProductEditor(found, asClone);
+}
+
+async function submitMcpProductEditor() {
+  const name = ((document.getElementById('mcpProdName') || {}).value || '').trim();
+  if (!name) {
+    showToast('请填写产品名称');
+    return;
+  }
+  const payload = {
+    name,
+    original_name: ((document.getElementById('mcpProdOriginalName') || {}).value || '').trim(),
+    category: ((document.getElementById('mcpProdCategory') || {}).value || '').trim(),
+    aliases: ((document.getElementById('mcpProdAliases') || {}).value || '').trim(),
+    price: ((document.getElementById('mcpProdPrice') || {}).value || '').trim(),
+    audience: ((document.getElementById('mcpProdAudience') || {}).value || '').trim(),
+    forbidden: ((document.getElementById('mcpProdForbidden') || {}).value || '').trim(),
+    points: ((document.getElementById('mcpProdPoints') || {}).value || '').trim(),
+    set_as_default: Boolean((document.getElementById('mcpProdSetDefault') || {}).checked),
+  };
+  try {
+    const resp = await fetch('/api/mcp/products/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const d = await resp.json();
+    if (!d.ok) throw new Error(d.error || '保存失败');
+    closeMcpProductEditor();
+    showToast(`产品档案「${name}」已保存，外部 AI 实时可读`);
+    await refreshMcpProducts();
+    if (typeof loadRewriteProducts === 'function') loadRewriteProducts();
+  } catch (e) {
+    showToast(`保存失败：${e.message}`);
+  }
+}
+
+async function setMcpDefaultProduct(name) {
+  try {
+    await fetch('/api/mcp/products/set-default', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name })
+    });
+    showToast(`已将「${name}」设为默认产品`);
+    await refreshMcpProducts();
+  } catch (e) {}
+}
+
+async function deleteMcpProductByName(name) {
+  if (!confirm(`确定删除产品档案「${name}」吗？`)) return;
+  try {
+    await fetch('/api/mcp/products/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name })
+    });
+    showToast(`已删除产品「${name}」`);
+    await refreshMcpProducts();
+    if (typeof loadRewriteProducts === 'function') loadRewriteProducts();
+  } catch (e) {}
+}
+
+// --- AI Saved Scripts Tab ---
+async function refreshMcpScripts() {
+  try {
+    const resp = await fetch('/api/mcp/scripts');
+    if (!resp.ok) return;
+    const data = await resp.json();
+    _mcpScriptsCache = Array.isArray(data.scripts) ? data.scripts : [];
+    const pill = document.getElementById('mcpScriptsCountPill');
+    if (pill) pill.textContent = String(_mcpScriptsCache.length);
+    renderMcpScriptsList();
+  } catch (e) {}
+}
+
+function renderMcpScriptsList() {
+  const listEl = document.getElementById('mcpScriptsList');
+  if (!listEl) return;
+  const q = ((document.getElementById('mcpScriptSearchInput') || {}).value || '').trim().toLowerCase();
+  const filtered = _mcpScriptsCache.filter(s => {
+    if (!q) return true;
+    const hay = `${s.title || ''} ${s.product_name || ''} ${s.hook_strategy || ''} ${s.spoken_script || ''}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div class="model-card-empty">${_mcpScriptsCache.length === 0 ? '暂无 AI 保存的新脚本。连上外部 AI 后让它调用 save_new_script，生成的新口播与拍摄分镜表会自动沉淀在这里。' : '没有匹配的脚本记录'}</div>`;
+    return;
+  }
+
+  listEl.innerHTML = filtered.map(s => {
+    const sid = escapeJsString(s.id || '');
+    const hits = Array.isArray(s.forbidden_hits) ? s.forbidden_hits : [];
+    const compHtml = hits.length > 0
+      ? `<span class="mcp-compliance-warn">⚠️ 命中禁用词：${escapeHtml(hits.join('、'))}</span>`
+      : `<span class="mcp-compliance-ok">✓ 合规通过</span>`;
+    const prodTag = s.product_name ? `<span class="model-card-tag is-rec">${escapeHtml(s.product_name)}</span>` : '';
+    const sceneTag = s.scene_count > 0 ? `<span class="model-card-tag">${s.scene_count} 镜分镜</span>` : '';
+    const previewText = (s.spoken_script || '').trim();
+    return `
+      <div class="mcp-item-card">
+        <div class="mcp-item-head">
+          <div class="mcp-item-title-wrap">
+            <span class="mcp-item-title">${escapeHtml(s.title || '未命名脚本')}</span>
+            ${prodTag}${sceneTag}
+          </div>
+          <div class="mcp-item-actions">
+            <button type="button" class="model-card-btn" onclick="copyMcpSavedScript('${sid}')">复制口播</button>
+            <button type="button" class="model-card-btn is-primary" onclick="exportMcpSavedScript('${sid}', 'excel')">导出 Excel</button>
+            <button type="button" class="model-card-btn" onclick="exportMcpSavedScript('${sid}', 'txt')">TXT</button>
+            <button type="button" class="model-card-btn" onclick="deleteMcpSavedScript('${sid}')">删除</button>
+          </div>
+        </div>
+        ${s.hook_strategy ? `<div class="mcp-item-desc">思路：${escapeHtml(s.hook_strategy)}</div>` : ''}
+        <div class="mcp-item-meta">
+          <span>${s.char_count || 0} 字 · 约 ${s.est_duration_sec || 0}s</span>
+          <span>·</span>
+          ${compHtml}
+          <span>·</span>
+          <span>${escapeHtml(s.created_at || '')}</span>
+        </div>
+        ${previewText ? `<div class="mcp-script-preview">${escapeHtml(previewText)}</div>` : ''}
+      </div>
+    `;
+  }).join('');
+}
+
+async function copyMcpSavedScript(scriptId) {
+  const found = _mcpScriptsCache.find(s => s.id === scriptId);
+  if (!found || !found.spoken_script) return;
+  try {
+    await navigator.clipboard.writeText(found.spoken_script);
+    showToast(`已复制「${found.title}」纯口播文案`);
+  } catch (e) {
+    showToast('复制失败');
+  }
+}
+
+async function exportMcpSavedScript(scriptId, fmt = 'excel') {
+  try {
+    const resp = await fetch('/api/mcp/scripts/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ script_id: scriptId, format: fmt })
+    });
+    const d = await resp.json();
+    if (!d.ok) throw new Error(d.error || '导出失败');
+    showToast(`已导出：${d.filename}`);
+  } catch (e) {
+    showToast(`导出失败：${e.message}`);
+  }
+}
+
+async function deleteMcpSavedScript(scriptId) {
+  if (!confirm('确定删除这条 AI 脚本记录吗？')) return;
+  try {
+    await fetch('/api/mcp/scripts/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ script_id: scriptId })
+    });
+    showToast('已删除该条 AI 脚本');
+    await refreshMcpScripts();
+  } catch (e) {}
+}
+
+async function openMcpScriptsExportDir() {
+  try {
+    await fetch('/api/mcp/scripts/open-dir', { method: 'POST' });
+  } catch (e) {}
+}
+
+// Warm up SceneGIF MCP status badge right after startup
+setTimeout(() => refreshMcpStatus(), 650);
