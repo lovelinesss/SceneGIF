@@ -1,8 +1,8 @@
 {
-  "version": "1.2.3",
+  "version": "1.2.4",
   "build": 2026122911,
-  "released_at": "2026-12-29 11:25",
-  "notes": "修复 Windows 版启动时未拆解视频误显示为软件打开时间与排序错乱问题（改用真实下载时间并自动清理残留缓存）；修复拖入本地视频与粘贴链接导入后不自动拆解的问题（导入即原地自动开始拆解，并优化 Windows 后台轮询与路径去重）；工作台静音与首页视频墙/爆款灵感库声音控制彻底独立；新增本地 SceneGIF MCP 服务（scenegif-mcp）及多产品档案与 AI 新脚本管理面板",
+  "released_at": "2026-12-29 11:36",
+  "notes": "彻底修复 Windows 浏览器插件「推送到软件」不显示与不自动拆解的问题：统一推送与仅下载目录至「SceneGIF下载」确保卡片不丢失；修复 WebView2 窗口被浏览器遮挡时轮询节流与筛选状态遮挡；插件升级至 v1.0.20 支持 8000-8010 端口智能识别当前活跃可见窗口，避开后台残留进程",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
   "patch_urls": [
     "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
@@ -10,7 +10,7 @@
     "https://raw.githubusercontent.com/lovelinesss/SceneGIF/updates/scenegif_patch.zip",
     "https://api.github.com/repos/lovelinesss/SceneGIF/contents/scenegif_patch.zip?ref=updates"
   ],
-  "patch_size": 540591,
-  "sha256": "29a8bfb52a129602d28246452257070a165c9fd88766c0bb4d894724377580ee",
+  "patch_size": 541768,
+  "sha256": "bb30b34504b5511f04c48663310eb663be9faf89597df963cadb65264a1920a2",
   "files_count": 42
 }
