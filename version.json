@@ -1,8 +1,8 @@
 {
-  "version": "1.3.0",
-  "build": 2026123112,
-  "released_at": "2026-12-31 12:40",
-  "notes": "全新升级 TransNetV2 AI 精准切镜与礼花/火焰/速度线特效识别；VisionPsy2-850M 动态视觉打标支持真人口播/产品展示区分与词级精准前3秒钩子；新增「AI 新脚本」左右分栏工作台，支持 0%～100% 模仿度滑块、行内微调保存、窗口自动刷新及护肤/彩妆严格同品类隔离防串类；MCP 新增批量纯口播取稿、抖音商品卡 OCR 解析与多片爆款共性分析；模型库精简为 5 核心模型，修复节奏条静止溢出、跨句重复字纠错与多项 Windows 兼容性隐患",
+  "version": "1.3.1",
+  "build": 2026123113,
+  "released_at": "2026-12-31 12:43",
+  "notes": "左侧导航与弹窗文案精简为「AI 脚本」，保持全站命名简洁统一（包含 v1.3.0 全部切镜、视觉打标、AI 脚本工作台与跨平台优化）",
   "patch_url": "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
   "patch_urls": [
     "https://gitee.com/lovelinessovo/scenegif-updates/raw/master/scenegif_patch.zip",
@@ -10,7 +10,7 @@
     "https://raw.githubusercontent.com/lovelinesss/SceneGIF/updates/scenegif_patch.zip",
     "https://api.github.com/repos/lovelinesss/SceneGIF/contents/scenegif_patch.zip?ref=updates"
   ],
-  "patch_size": 620069,
-  "sha256": "caf386b2f587d2b8f6b87e71fdb2420fbc83978d46e3ff508a5b4cd855914625",
+  "patch_size": 619756,
+  "sha256": "41103a38fc43902a483e45b07f55c9fd086529f35c20192db006ccbd20816e1f",
   "files_count": 45
 }
