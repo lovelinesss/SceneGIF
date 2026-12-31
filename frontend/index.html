@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SceneGIF Lite</title>
   <link rel="icon" type="image/png" href="/frontend/icon.png">
-  <link rel="stylesheet" href="/frontend/style.css?v=20261229_v189">
+  <link rel="stylesheet" href="/frontend/style.css?v=20261231_v190">
 </head>
 <body>
   <div class="mac-window">
@@ -55,7 +55,7 @@
               <line x1="16" y1="13" x2="8" y2="13"></line>
               <line x1="16" y1="17" x2="8" y2="17"></line>
             </svg>
-            <span>AI 新脚本</span>
+            <span>AI 脚本</span>
             <span class="nav-badge" id="scriptsBadge">0</span>
           </button>
         </div>
@@ -189,7 +189,7 @@
               </div>
             </button>
 
-            <button type="button" class="sidebar-dock-tile" id="sidebarMcpCard" onclick="openMcpModal('connect')" title="连接外部 AI (豆包工作台 / Antigravity / Claude / Cursor / Cherry)，管理多产品档案与 AI 新脚本">
+            <button type="button" class="sidebar-dock-tile" id="sidebarMcpCard" onclick="openMcpModal('connect')" title="连接外部 AI (豆包工作台 / Antigravity / Claude / Cursor / Cherry)，管理多产品档案与 AI 脚本">
               <div class="sidebar-dock-head">
                 <span class="sidebar-dock-icon">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><line x1="10.8" y1="7.2" x2="6.3" y2="15.8"/><line x1="13.2" y1="7.2" x2="17.7" y2="15.8"/><line x1="7.5" y1="18" x2="16.5" y2="18"/></svg>
@@ -266,7 +266,7 @@
           </div>
 
           <div class="scripts-sidebar-actions">
-            <button type="button" class="sidebar-dock-tile" onclick="openMcpScriptsExportDir()" title="打开本机 AI 新脚本 Excel / TXT 导出文件夹">
+            <button type="button" class="sidebar-dock-tile" onclick="openMcpScriptsExportDir()" title="打开本机 AI 脚本 Excel / TXT 导出文件夹">
               <div class="sidebar-dock-head">
                 <span class="sidebar-dock-icon">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
@@ -670,7 +670,7 @@
             <div class="empty-icon">
               <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-tertiary); margin: 0 auto;"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
             </div>
-            <h3>暂无 AI 生成的新脚本</h3>
+            <h3>暂无 AI 脚本</h3>
             <p>在上方选好产品与模仿度，点「复制写稿提示词」发给已连 MCP 的 AI，AI 写完保存后成稿会自动出现在这里。</p>
           </div>
 
@@ -1540,7 +1540,7 @@
             <span class="mcp-tab-count" id="mcpProductsCountPill">0</span>
           </button>
           <button type="button" class="param-seg-btn" id="mcpTabBtnScripts" role="tab" aria-selected="false" onclick="switchMcpModalTab('scripts')">
-            <span>AI 新脚本</span>
+            <span>AI 脚本</span>
             <span class="mcp-tab-count" id="mcpScriptsCountPill">0</span>
           </button>
         </div>
@@ -1697,7 +1697,7 @@
         </div>
 
         <div class="mcp-list-scroll" id="mcpScriptsList">
-          <div class="mcp-empty-state">暂无 AI 保存的新脚本</div>
+          <div class="mcp-empty-state">暂无 AI 脚本</div>
         </div>
       </div>
     </div>
@@ -1740,6 +1740,6 @@
   <div id="toast" class="toast"></div>
 
   <script src="/frontend/i18n.js?v=20261229_v180"></script>
-  <script src="/frontend/app.js?v=20261229_v189"></script>
+  <script src="/frontend/app.js?v=20261231_v190"></script></script>
 </body>
 </html>

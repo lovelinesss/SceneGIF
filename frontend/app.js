@@ -12626,7 +12626,7 @@ function renderMainScriptsView() {
       const h3 = emptyEl.querySelector('h3');
       const p = emptyEl.querySelector('p');
       if (h3 && p) {
-        h3.textContent = '暂无 AI 生成的新脚本';
+        h3.textContent = '暂无 AI 脚本';
         p.textContent = '在上方选好产品与模仿度，点「复制写稿提示词」发给已连 MCP 的 AI，AI 写完保存后成稿会自动出现在这里。';
       }
     }
@@ -12755,7 +12755,7 @@ function renderMcpScriptsList() {
         <div class="mcp-empty-icon">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
         </div>
-        <div class="mcp-empty-title">${_mcpScriptsCache.length === 0 ? '暂无 AI 保存的新脚本' : '没有匹配的脚本记录'}</div>
+        <div class="mcp-empty-title">${_mcpScriptsCache.length === 0 ? '暂无 AI 脚本' : '没有匹配的脚本记录'}</div>
         <div class="mcp-empty-sub">${_mcpScriptsCache.length === 0 ? '连接豆包、Claude 或 Antigravity 后，发送通用编导提示词，AI 生成的新口播与分镜拍摄表会自动沉淀在这里。' : '试试更换搜索关键词。'}</div>
         ${_mcpScriptsCache.length === 0 ? `<button type="button" class="model-card-btn is-primary" style="margin-top: 4px;" onclick="switchMcpModalTab('connect'); toggleMcpAdvancedDrawer(false); selectMcpClientPreset('prompt');">查看通用提示词</button>` : ''}
       </div>`;

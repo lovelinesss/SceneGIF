@@ -1175,7 +1175,7 @@ def delete_saved_script(script_id: str) -> Dict[str, Any]:
 def _sanitize_export_stem(title: str) -> str:
     s = re.sub(r'[\\/:*?"<>|\r\n\t]+', "_", (title or "").strip())
     s = re.sub(r"\s+", "_", s).strip("._ ")
-    return (s or "AI新脚本")[:50]
+    return (s or "AI脚本")[:50]
 
 
 def _resolve_ref_media_for_shot(ref_job_id: str, ref_scene_index: Any) -> Tuple[str, str]:
@@ -1201,7 +1201,7 @@ def export_ai_script_to_txt(script: Dict[str, Any], out_dir: Optional[Path] = No
     target_dir = out_dir or AI_SCRIPTS_EXPORT_DIR
     target_dir.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    stem = _sanitize_export_stem(script.get("title") or script.get("product_name") or "AI新脚本")
+    stem = _sanitize_export_stem(script.get("title") or script.get("product_name") or "AI脚本")
     out_path = target_dir / f"{stem}_{ts}.txt"
 
     lines = [
@@ -1244,7 +1244,7 @@ def export_ai_script_to_excel(script: Dict[str, Any], out_dir: Optional[Path] = 
     target_dir = out_dir or AI_SCRIPTS_EXPORT_DIR
     target_dir.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    stem = _sanitize_export_stem(script.get("title") or script.get("product_name") or "AI新脚本")
+    stem = _sanitize_export_stem(script.get("title") or script.get("product_name") or "AI脚本")
     out_path = target_dir / f"{stem}_拍摄分镜表_{ts}.xlsx"
 
     wb = xlsxwriter.Workbook(str(out_path))
@@ -1288,7 +1288,7 @@ def export_ai_script_to_excel(script: Dict[str, Any], out_dir: Optional[Path] = 
             ws.set_column("G:G", 24)
 
             ws.set_row(0, 30)
-            ws.merge_range(0, 0, 0, 6, f"SceneGIF AI 新脚本 · {script.get('title') or '未命名'}", fmt_banner)
+            ws.merge_range(0, 0, 0, 6, f"SceneGIF AI 脚本 · {script.get('title') or '未命名'}", fmt_banner)
             meta_str = (
                 f"关联产品：{script.get('product_name') or '未指定'}  ｜  "
                 f"字数：{script.get('char_count') or 0} 字（预估 {script.get('est_duration_sec') or 0}s）  ｜  "
@@ -1949,7 +1949,7 @@ MCP_TOOLS: List[Dict[str, Any]] = [
     {
         "name": "save_new_script",
         "description": (
-            "保存写好的自然段纯口播新脚本到 SceneGIF「AI 新脚本」库中，自动完成字数/预计时长统计与关联产品禁用词体检。"
+            "保存写好的自然段纯口播脚本到 SceneGIF「AI 脚本」库中，自动完成字数/预计时长统计与关联产品禁用词体检。"
             "默认只保存纯正文（spoken_script，自然分段，不要拆成碎句、不要画表、不要导出 Excel）；仅在用户明确要求拍摄分镜表时才传 scenes。"
         ),
         "inputSchema": {
@@ -2051,7 +2051,7 @@ MCP_RESOURCES: List[Dict[str, Any]] = [
     },
     {
         "uri": "scenegif://scripts/recent",
-        "name": "SceneGIF AI 新脚本库",
+        "name": "SceneGIF AI 脚本库",
         "description": "最近保存的 20 条 AI 新生成脚本记录",
         "mimeType": "application/json",
     },
