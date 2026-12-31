@@ -42,6 +42,7 @@ jobs:
         run: |
           python -m PyInstaller ^
             --name "SceneGIF" ^
+            --specpath "build" ^
             --icon "SceneGIF.ico" ^
             --windowed ^
             --onedir ^
@@ -77,6 +78,7 @@ jobs:
             --hidden-import "backend.local_qwen35_gpu" ^
             --hidden-import "backend.text_referee" ^
             --hidden-import "backend.scene_detector" ^
+            --hidden-import "backend.transnetv2_detector" ^
             --hidden-import "backend.gif_exporter" ^
             --hidden-import "backend.excel_report" ^
             --hidden-import "backend.html_report" ^
@@ -87,6 +89,8 @@ jobs:
             --hidden-import "backend.vlm_analyzer" ^
             --hidden-import "backend.script_rewriter" ^
             --hidden-import "backend.mcp_server" ^
+            --hidden-import "backend.viral_patterns" ^
+            --hidden-import "backend.product_card_parser" ^
             --hidden-import "backend.model_manager" ^
             --hidden-import "backend.audio_classifier" ^
             --hidden-import "backend.url_downloader" ^
@@ -167,6 +171,7 @@ jobs:
         run: |
           python -m PyInstaller \
             --name "SceneGIF" \
+            --specpath "build" \
             --icon "SceneGIF.icns" \
             --windowed \
             --onedir \
@@ -198,6 +203,7 @@ jobs:
             --hidden-import "backend.local_qwen35_gpu" \
             --hidden-import "backend.text_referee" \
             --hidden-import "backend.scene_detector" \
+            --hidden-import "backend.transnetv2_detector" \
             --hidden-import "backend.gif_exporter" \
             --hidden-import "backend.excel_report" \
             --hidden-import "backend.html_report" \
@@ -208,6 +214,8 @@ jobs:
             --hidden-import "backend.vlm_analyzer" \
             --hidden-import "backend.script_rewriter" \
             --hidden-import "backend.mcp_server" \
+            --hidden-import "backend.viral_patterns" \
+            --hidden-import "backend.product_card_parser" \
             --hidden-import "backend.model_manager" \
             --hidden-import "backend.audio_classifier" \
             --hidden-import "backend.url_downloader" \
@@ -302,7 +310,7 @@ jobs:
               "",
               "### 首次启动：一键国内源下载模型",
               "- 本安装包为**轻量无模型版**（下载体积更小）；首次打开完成欢迎引导后，软件会**自动弹出「AI 模型管理」**。",
-              "- 点击「一键下载全部推荐模型」即可从国内镜像高速补齐 **GPU 加速版 Qwen3.5 视觉打标（Mac Metal / Win Vulkan）+ SenseVoice 本地语音 + RapidOCR 字幕 + 音频分类**（支持断点续传，GPU 版与 CPU 版二选一）。",
+              "- 点击「一键下载全部推荐模型」即可从国内镜像高速补齐 5 个核心离线模型：**VisionPsy2-850M 视觉打标与纠错（Mac Metal / Win Vulkan）+ Qwen3-ASR 0.6B 语音识别 + TransNetV2 AI 精准切镜 + PP-OCRv6 硬字幕识别 + YAMNet 音轨分类**（支持断点续传）。",
               "- **已有旧版用户**：无需重新下载完整安装包，打开软件点击左下角版本号 →「检查更新」即可秒级热更新。",
               "",
           ]
