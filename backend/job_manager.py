@@ -4,6 +4,7 @@ Job manager: tracks background processing jobs in memory.
 import gc
 import os
 import sys
+import time
 import uuid
 import json
 import subprocess
@@ -226,8 +227,149 @@ def list_completed_jobs() -> List[Dict]:
     return list(rows)
 
 
+def _norm_media_stem(name: str) -> str:
+    s = Path(name or "").stem.strip().lower()
+    if s.endswith("_分镜gif"):
+        s = s[:-6]
+    return s.rstrip("._… ")
+
+
+def _stems_match(a: str, b: str) -> bool:
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    if len(a) >= 8 and len(b) >= 8:
+        return a.startswith(b[:12]) or b.startswith(a[:12])
+    return False
+
+
+def _cleanup_job_source_downloads(job_data: Optional[Dict]) -> int:
+    """
+    Remove matching source video copies inside SceneGIF's managed downloads/uploads directories
+    when deleting an analyzed job, so the deleted video never resurrects as a pending card.
+    Strictly scoped to SceneGIF-managed directories (never touches user Desktop/Documents files).
+    """
+    if not job_data:
+        return 0
+    try:
+        from .url_downloader import get_standalone_downloads_dir
+        standalone_dir = Path(get_standalone_downloads_dir(DOWNLOADS_DIR)).resolve()
+    except Exception:
+        standalone_dir = DOWNLOADS_DIR.resolve()
+
+    internal_dl_dir = DOWNLOADS_DIR.resolve()
+    uploads_dir = (DATA_DIR / "uploads").resolve()
+    allowed_roots = []
+    for r in (standalone_dir, internal_dl_dir, uploads_dir):
+        if r not in allowed_roots:
+            allowed_roots.append(r)
+
+    def _is_under_allowed(candidate: Path) -> bool:
+        for root in allowed_roots:
+            try:
+                if candidate != root and candidate.is_relative_to(root):
+                    return True
+            except Exception:
+                pass
+        return False
+
+    # Collect target stems, exact video_path, video_id, and fingerprint
+    target_stems = set()
+    for raw_name in (
+        job_data.get("video_filename") or "",
+        Path(job_data.get("video_path") or "").name,
+        Path(job_data.get("output_dir") or "").name,
+    ):
+        ns = _norm_media_stem(raw_name)
+        if ns:
+            target_stems.add(ns)
+    target_fp = str(job_data.get("file_fingerprint") or "").strip()
+
+    # Check remaining completed jobs so we never delete a source file still linked to another job
+    remaining_stems = set()
+    remaining_fps = set()
+    try:
+        for rj in job_store.list_completed_jobs():
+            rns = _norm_media_stem(rj.get("video_filename") or "")
+            if rns:
+                remaining_stems.add(rns)
+            rfp = str(rj.get("file_fingerprint") or "").strip()
+            if rfp:
+                remaining_fps.add(rfp)
+    except Exception:
+        pass
+
+    video_exts = {".mp4", ".mov", ".m4v", ".webm", ".mkv"}
+    candidates: List[Path] = []
+    seen = set()
+
+    def _add_cand(p: Path):
+        try:
+            rp = p.resolve()
+        except Exception:
+            return
+        key = str(rp)
+        if key not in seen and rp.exists() and rp.is_file() and _is_under_allowed(rp):
+            seen.add(key)
+            candidates.append(rp)
+
+    # 1. Exact stored video_path (only if inside managed downloads/uploads)
+    raw_vp = str(job_data.get("video_path") or "").strip()
+    if raw_vp:
+        _add_cand(Path(raw_vp))
+
+    # 2. Exact staged upload by video_id
+    vid = str(job_data.get("video_id") or "").strip()
+    if vid and "/" not in vid and "\\" not in vid and ".." not in vid and uploads_dir.exists():
+        for cand in uploads_dir.glob(f"{vid}.*"):
+            _add_cand(cand)
+
+    # 3. Matching files in managed downloads & uploads directories (same matching logic as /api/downloads/list)
+    for scan_dir in allowed_roots:
+        if not scan_dir.exists() or not scan_dir.is_dir():
+            continue
+        try:
+            for entry in scan_dir.iterdir():
+                if not entry.is_file() or entry.name.startswith(".") or entry.suffix.lower() not in video_exts:
+                    continue
+                ens = _norm_media_stem(entry.name)
+                matched = any(_stems_match(ens, ts) for ts in target_stems)
+                if not matched and target_fp:
+                    try:
+                        efp = job_store.compute_file_fingerprint(str(entry))
+                        if efp and efp == target_fp:
+                            matched = True
+                    except Exception:
+                        pass
+                if not matched:
+                    continue
+                # Guard: keep if another remaining completed job still owns this file
+                if any(_stems_match(ens, rs) for rs in remaining_stems):
+                    continue
+                if remaining_fps:
+                    try:
+                        efp = job_store.compute_file_fingerprint(str(entry))
+                        if efp and efp in remaining_fps:
+                            continue
+                    except Exception:
+                        pass
+                _add_cand(entry)
+        except Exception as e:
+            logger.debug(f"Scan {scan_dir} during delete cleanup failed: {e}")
+
+    removed = 0
+    for rp in candidates:
+        try:
+            rp.unlink()
+            removed += 1
+        except Exception as e:
+            logger.warning(f"Failed to unlink source download {rp}: {e}")
+    return removed
+
+
 def delete_job(job_id: str, delete_files: bool = True) -> bool:
-    """Delete a job record from memory, SQLite (`data/jobs.db`), and output directory."""
+    """Delete a job record from memory, SQLite (`data/jobs.db`), output dir, and managed download copy."""
     global _history_cache
     _history_cache = None
     job_data = get_job(job_id)
@@ -265,7 +407,83 @@ def delete_job(job_id: str, delete_files: bool = True) -> bool:
             except Exception as e:
                 logger.error(f"Failed to rmtree {out_p}: {e}")
 
+    # 5. Also clean up matching source video in managed downloads/uploads so it won't resurrect as pending
+    if delete_files and job_data:
+        _cleanup_job_source_downloads(job_data)
+
     return True
+
+
+def _resolve_video_origin_iso(video_path: str, embedded_metrics: Optional[Dict], video_filename: str = "") -> str:
+    """
+    Resolve the video's true original download / file timestamp so analyzing an older video
+    never jumps it to the top of the library ahead of newer downloads.
+    Follows the same never-jump-forward rule as `/api/downloads/list`:
+      1. Resolve original file mtime (matching Downloads dir if `video_path` is a staged upload copy).
+      2. Parse embedded `recorded_at` (if valid >= 2020).
+      3. If both exist, only trust `recorded_at` when it is >2 min EARLIER than `file_mtime`
+         (protects against Windows copy drift while preventing later likes-refreshes from moving it forward).
+      4. Otherwise fall back to `file_mtime` -> `recorded_at` -> `datetime.now()`.
+    """
+    rec_ts: Optional[float] = None
+    rec_str = str((embedded_metrics or {}).get("recorded_at") or "").strip()
+    if not rec_str and video_path and os.path.isfile(str(video_path)):
+        try:
+            from backend.video_meta import read_video_social_metrics
+            emb = read_video_social_metrics(str(video_path))
+            rec_str = str((emb or {}).get("recorded_at") or "").strip()
+        except Exception:
+            pass
+    if rec_str:
+        try:
+            norm_s = rec_str.replace("/", "-").replace(" ", "T")
+            dt = datetime.fromisoformat(norm_s)
+            if dt.year >= 2020:
+                rec_ts = dt.timestamp()
+        except Exception:
+            rec_ts = None
+
+    file_mtime: Optional[float] = None
+    vp = Path(video_path) if video_path else None
+    uploads_dir = (DATA_DIR / "uploads").resolve()
+    is_staged_upload = False
+    if vp and vp.exists():
+        try:
+            is_staged_upload = vp.resolve().is_relative_to(uploads_dir)
+        except Exception:
+            pass
+
+    if is_staged_upload:
+        try:
+            from .url_downloader import get_standalone_downloads_dir
+            dl_dirs = [Path(get_standalone_downloads_dir(DOWNLOADS_DIR)).resolve(), DOWNLOADS_DIR.resolve()]
+            target_stem = _norm_media_stem(video_filename or vp.name)
+            vp_size = vp.stat().st_size
+            for ddir in dl_dirs:
+                if not ddir.is_dir():
+                    continue
+                for entry in ddir.iterdir():
+                    if not entry.is_file():
+                        continue
+                    if entry.stat().st_size == vp_size or (target_stem and _stems_match(_norm_media_stem(entry.name), target_stem)):
+                        file_mtime = float(entry.stat().st_mtime)
+                        break
+                if file_mtime is not None:
+                    break
+        except Exception:
+            pass
+    elif vp and vp.exists():
+        try:
+            file_mtime = float(vp.stat().st_mtime)
+        except Exception:
+            pass
+
+    if file_mtime is not None:
+        eff_ts = rec_ts if (rec_ts is not None and (file_mtime - rec_ts) > 120) else file_mtime
+        return datetime.fromtimestamp(eff_ts).isoformat()
+    if rec_ts is not None:
+        return datetime.fromtimestamp(rec_ts).isoformat()
+    return datetime.now().isoformat()
 
 
 def create_job(video_id: str, video_path: str, params: Dict) -> str:
@@ -279,17 +497,14 @@ def create_job(video_id: str, video_path: str, params: Dict) -> str:
 
     embedded_metrics = {}
     try:
-        from backend.video_meta import read_video_social_metrics, format_recorded_at_ts
+        from backend.video_meta import read_video_social_metrics
         embedded_metrics = read_video_social_metrics(video_path)
-        if embedded_metrics and not embedded_metrics.get("recorded_at"):
-            try:
-                vp = Path(video_path)
-                if vp.is_file():
-                    embedded_metrics["recorded_at"] = format_recorded_at_ts(vp.stat().st_mtime)
-            except Exception:
-                pass
     except Exception:
         embedded_metrics = {}
+
+    origin_iso = _resolve_video_origin_iso(video_path, embedded_metrics, video_filename or "")
+    if embedded_metrics and not embedded_metrics.get("recorded_at") and len(origin_iso) >= 16:
+        embedded_metrics["recorded_at"] = origin_iso[:16].replace("T", " ")
 
     with _lock:
         _jobs[job_id] = {
@@ -307,7 +522,7 @@ def create_job(video_id: str, video_path: str, params: Dict) -> str:
             "output_dir": None,
             "scenes": [],
             "zip_url": None,
-            "created_at": datetime.now().isoformat(),
+            "created_at": origin_iso,
             "error": None,
             "social_metrics": embedded_metrics if embedded_metrics else {},
         }
@@ -534,6 +749,7 @@ def update_scene_text(
                     s["notes"] = notes
                 if tags is not None:
                     s["tags"] = tags
+                    s["tags_manual"] = True
                 if visual_desc is not None:
                     s["visual_desc"] = visual_desc
                 found = True
@@ -618,17 +834,19 @@ def merge_scenes(job_id: str, scene_index_a: int, scene_index_b: int) -> Optiona
                         timeout=120,
                         **get_subprocess_kwargs(),
                     )
-                    if res.returncode == 0 and os.path.exists(tmp_gif):
-                        shutil.copy2(tmp_gif, gif_a)
-                        if has_separate_webp and os.path.exists(tmp_webp):
+                    if res.returncode != 0 or not os.path.exists(tmp_gif) or os.path.getsize(tmp_gif) <= 0:
+                        logger.warning(f"FFmpeg concat failed when merging scenes (rc={res.returncode}): {res.stderr}")
+                        return None
+                    shutil.copy2(tmp_gif, gif_a)
+                    if has_separate_webp:
+                        if os.path.exists(tmp_webp) and os.path.getsize(tmp_webp) > 0:
                             shutil.copy2(tmp_webp, webp_a)
                         else:
                             scene_a["webp_path"] = gif_a
                             scene_a["webp_filename"] = scene_a.get("gif_filename") or Path(gif_a).name
-                    else:
-                        logger.warning(f"FFmpeg concat failed when merging scenes: {res.stderr}")
             except Exception as e:
                 logger.error(f"Error concatenating scene GIFs: {e}")
+                return None
 
         # 2. Merge time range & duration
         start_a = float(scene_a.get("start", 0.0))
@@ -724,21 +942,65 @@ def delete_single_scene(job_id: str, scene_index: int) -> Optional[Dict]:
     return get_job(job_id)
 
 
-def auto_tag_job_scenes(job_id: str, force: bool = True) -> Optional[Dict]:
-    """Run Chinese-CLIP visual + script auto-tagging on all scenes of a job and persist."""
+def _run_retag_unlocked(job_id: str, force: bool = True, preserve_manual: bool = False):
+    """
+    Snapshot scenes under `_lock`, run AI tagging completely OUTSIDE `_lock` so concurrent
+    API reads/edits never freeze, then safely merge only tag/vfx fields back under `_lock`.
+    """
     from .visual_tagger import tag_scenes_batch
-    _cancel_idle_model_unload()
+
     job = get_job(job_id)
     if not job or "scenes" not in job:
-        return None
+        return None, 0
+
     with _lock:
-        job = _jobs.get(job_id, job)
-        scenes = job.get("scenes", [])
-        tag_scenes_batch(scenes, force=force)
-        _jobs[job_id] = job
+        live_job = _jobs.get(job_id, job)
+        video_path = live_job.get("video_path")
+        scenes_snapshot = [dict(sc) for sc in (live_job.get("scenes") or [])]
+
+    if not scenes_snapshot:
+        return job, 0
+
+    cnt = tag_scenes_batch(
+        scenes_snapshot,
+        force=force,
+        video_path=video_path,
+        preserve_manual=preserve_manual,
+    )
+
+    by_idx = {int(sc.get("index") or (i + 1)): sc for i, sc in enumerate(scenes_snapshot)}
+    with _lock:
+        live_job = _jobs.get(job_id, job)
+        for i, sc in enumerate(live_job.get("scenes") or []):
+            s_idx = int(sc.get("index") or (i + 1))
+            upd = by_idx.get(s_idx)
+            if not upd:
+                continue
+            if preserve_manual and sc.get("tags_manual") and (sc.get("tags") or "").strip():
+                pass
+            else:
+                sc["tags"] = upd.get("tags", "")
+                if not preserve_manual:
+                    sc.pop("tags_manual", None)
+            if upd.get("vfx_tag"):
+                sc["vfx_tag"] = upd["vfx_tag"]
+                if upd.get("vfx_peak_time") is not None:
+                    sc["vfx_peak_time"] = upd["vfx_peak_time"]
+            elif force and not (preserve_manual and sc.get("tags_manual")):
+                sc.pop("vfx_tag", None)
+                sc.pop("vfx_peak_time", None)
+        _jobs[job_id] = live_job
+
     _sync_job_reports_and_disk(job_id, regenerate_grid=False)
+    return get_job(job_id), cnt
+
+
+def auto_tag_job_scenes(job_id: str, force: bool = True, preserve_manual: bool = False) -> Optional[Dict]:
+    """Run local AI visual + script + VFX auto-tagging on all scenes of a job without holding `_lock`."""
+    _cancel_idle_model_unload()
+    updated_job, _ = _run_retag_unlocked(job_id, force=force, preserve_manual=preserve_manual)
     _schedule_idle_model_unload()
-    return get_job(job_id)
+    return updated_job
 
 
 def batch_delete_jobs(job_ids: List[str], delete_files: bool = True) -> int:
@@ -750,21 +1012,15 @@ def batch_delete_jobs(job_ids: List[str], delete_files: bool = True) -> int:
     return deleted
 
 
-def batch_auto_tag_jobs(job_ids: List[str]) -> Dict[str, int]:
-    """Re-run calibrated AI visual + script auto-tagging across multiple saved jobs."""
-    from .visual_tagger import tag_scenes_batch
+def batch_auto_tag_jobs(job_ids: List[str], preserve_manual: bool = True) -> Dict[str, int]:
+    """Re-run calibrated AI visual + script + VFX auto-tagging across multiple saved jobs (preserving manual tags by default)."""
     _cancel_idle_model_unload()
     updated_jobs = 0
     updated_scenes = 0
     for jid in job_ids or []:
-        job = get_job(str(jid))
-        if not job or not job.get("scenes"):
+        res_job, cnt = _run_retag_unlocked(str(jid), force=True, preserve_manual=preserve_manual)
+        if not res_job:
             continue
-        with _lock:
-            job = _jobs.get(str(jid), job)
-            cnt = tag_scenes_batch(job.get("scenes", []), force=True)
-            _jobs[str(jid)] = job
-        _sync_job_reports_and_disk(str(jid), regenerate_grid=False)
         updated_jobs += 1
         updated_scenes += cnt
     _schedule_idle_model_unload()
@@ -920,8 +1176,9 @@ def run_job(job_id: str):
                 log(f"⚠️ 视频文件不存在: {video_path}")
                 continue
 
-            # Determine output directory
-            output_dir = batch_output_dir if merge_reports else make_output_dir(video_filename, output_root)
+            # Determine collision-safe output directory
+            v_uid = str(v.get("video_id") or job_id or "")
+            output_dir = batch_output_dir if merge_reports else make_output_dir(video_filename, output_root, unique_hint=v_uid)
             if not merge_reports:
                 update_job(job_id, output_dir=output_dir)
                 
@@ -980,6 +1237,17 @@ def run_job(job_id: str):
                 overall_progress_callback=export_overall_progress,
                 cancel_check=lambda: is_job_cancelled(job_id),
             )
+            # Carry intra-shot VFX burst timestamps & non-destructive montage tags into scene_results
+            for _src_sc, _dst_sc in zip(scenes, scene_results):
+                if _src_sc.get("_vfx_peak_time") is not None:
+                    _dst_sc["_vfx_peak_time"] = _src_sc["_vfx_peak_time"]
+                    _dst_sc["_vfx_burst_score"] = _src_sc.get("_vfx_burst_score", 0.0)
+                if _src_sc.get("montage_group"):
+                    _dst_sc["is_montage"] = True
+                    _dst_sc["montage_group"] = _src_sc["montage_group"]
+                    _dst_sc["montage_run_len"] = _src_sc.get("montage_run_len", 0)
+                    _dst_sc["montage_group_dur"] = _src_sc.get("montage_group_dur", 0.0)
+                    _dst_sc["montage_pos"] = _src_sc.get("montage_pos", 0)
 
             # 3. Audio Event Classification + OCR Hotword Extraction + ASR + Fusion (50% -> 86%)
             audio_type = "unknown"
@@ -1140,6 +1408,23 @@ def run_job(job_id: str):
                                 except Exception:
                                     pass
 
+                            # Refresh precise word-level golden-3s hook text after OCR/ASR polish
+                            try:
+                                from .speech_recognition import slice_text_by_ratio
+                                for _sc in scene_results:
+                                    _st = float(_sc.get("start") or 0.0)
+                                    _et = float(_sc.get("end") or (_st + float(_sc.get("duration") or 0.0)))
+                                    if _st < 3.0 and (_sc.get("text") or "").strip():
+                                        if _et <= 3.1:
+                                            _sc["hook_3s_text"] = (_sc.get("text") or "").strip()
+                                        else:
+                                            _r = _sc.get("hook_3s_ratio")
+                                            if _r is None:
+                                                _r = (3.0 - _st) / max(0.2, _et - _st)
+                                            _sc["hook_3s_text"] = "" if float(_r) <= 0.0 else slice_text_by_ratio(_sc.get("text") or "", float(_r))
+                            except Exception:
+                                pass
+
                             # === 生成独立文案文本文件 ===
                             try:
                                 txt_path = os.path.join(output_dir, f"文案_{safe_name}.txt")
@@ -1234,7 +1519,7 @@ def run_job(job_id: str):
                         gpu_eng = get_qwen35_gpu_engine()
                         if gpu_eng is not None and gpu_eng.has_vision():
                             qwen35_ready = True
-                            active_engine_label = f"本地 Qwen3.5 GPU ({gpu_eng.backend_label})"
+                            active_engine_label = f"本地 {gpu_eng.model_display_name} GPU ({gpu_eng.backend_label})"
                         else:
                             qwen35_err = get_qwen35_gpu_load_error()
                             if qwen35_err:
@@ -1260,10 +1545,18 @@ def run_job(job_id: str):
                         label = f"{active_engine_label} 正在打标" if qwen35_ready else "关键词规则打标"
                         set_video_pct(local_pct, f"{label} ({done}/{max(total, 1)})...", quiet_log=True)
 
-                    tagged_cnt = tag_scenes_batch(scene_results, force=True, progress_callback=tag_progress, enable_visual=True)
+                    tagged_cnt = tag_scenes_batch(
+                        scene_results,
+                        force=True,
+                        progress_callback=tag_progress,
+                        enable_visual=True,
+                        video_path=video_path,
+                    )
+                    vfx_found = [f"#{s.get('index')} {s.get('vfx_tag')}" for s in scene_results if s.get("vfx_tag")]
                     if qwen35_ready:
                         if tagged_cnt > 0:
-                            log(f"[{safe_name}] {active_engine_label} 自动打标完成（已为 {tagged_cnt}/{len(scene_results)} 个分镜结合画面与文案贴上标签）")
+                            vfx_hint = f"，并识别到 {len(vfx_found)} 处镜头特效（{'、'.join(vfx_found[:4])}）" if vfx_found else ""
+                            log(f"[{safe_name}] {active_engine_label} 自动打标完成（已为 {tagged_cnt}/{len(scene_results)} 个分镜结合画面与文案贴上标签{vfx_hint}）")
                     else:
                         log(f"[{safe_name}] 已降级为关键词规则打标（仅匹配 {tagged_cnt}/{len(scene_results)} 个分镜，请检查 Qwen3.5 模型或运行库）")
             except InterruptedError:
@@ -1296,26 +1589,35 @@ def run_job(job_id: str):
                 
             all_scenes_master.extend(scene_results)
 
-            # 5. 将原视频保留一份到输出目录，随后清理 uploads 临时文件
+            # 5. 将原视频保留一份到输出目录，确认拷贝完整一致后再清理 uploads 临时文件
             saved_video_copy = ""
             try:
                 if os.path.exists(video_path):
                     ext = Path(video_path).suffix or ".mp4"
                     target_video_copy = os.path.join(output_dir, f"{safe_name}{ext}")
-                    if not os.path.exists(target_video_copy):
-                        shutil.copy2(video_path, target_video_copy)
-                    saved_video_copy = target_video_copy
-                    # Windows WebView2 / AV scanners can briefly hold a handle; retry unlink cleanly
-                    for _rm_try in range(4):
-                        try:
-                            os.remove(video_path)
-                            break
-                        except PermissionError:
-                            if _rm_try < 3:
-                                time.sleep(0.18)
-                            else:
-                                raise
-                    log(f"[{safe_name}] 🎬 已保存原视频至结果目录并清理临时缓存")
+                    src_abs = os.path.abspath(video_path)
+                    dst_abs = os.path.abspath(target_video_copy)
+                    src_size = os.path.getsize(video_path)
+                    if src_abs != dst_abs:
+                        if os.path.exists(target_video_copy) and os.path.getsize(target_video_copy) != src_size:
+                            short_tag = str(v.get("video_id") or job_id or uuid.uuid4().hex)[:6]
+                            target_video_copy = os.path.join(output_dir, f"{safe_name}_{short_tag}{ext}")
+                        if not os.path.exists(target_video_copy):
+                            shutil.copy2(video_path, target_video_copy)
+                    if os.path.exists(target_video_copy) and os.path.getsize(target_video_copy) == src_size:
+                        saved_video_copy = target_video_copy
+                        if src_abs != os.path.abspath(target_video_copy):
+                            # Windows WebView2 / AV scanners can briefly hold a handle; retry unlink cleanly
+                            for _rm_try in range(4):
+                                try:
+                                    os.remove(video_path)
+                                    break
+                                except PermissionError:
+                                    if _rm_try < 3:
+                                        time.sleep(0.18)
+                                    else:
+                                        raise
+                        log(f"[{safe_name}] 🎬 已保存原视频至结果目录并清理临时缓存")
             except Exception as clean_err:
                 logger.warning(f"Failed to copy/remove temp uploaded video {video_path}: {clean_err}")
 
@@ -1329,6 +1631,11 @@ def run_job(job_id: str):
                 video_jobs_map[v.get("video_id", f"v_{v_idx}")] = v_job_id
 
                 final_v_path = saved_video_copy or video_path
+                v_origin_iso = _resolve_video_origin_iso(
+                    final_v_path,
+                    v.get("social_metrics") or {},
+                    video_filename or "",
+                )
                 v_job_payload = {
                     "job_id": v_job_id,
                     "parent_job_id": job_id,
@@ -1345,7 +1652,7 @@ def run_job(job_id: str):
                     "status": JobStatus.COMPLETED,
                     "progress": 100,
                     "progress_message": "完成",
-                    "created_at": datetime.now().isoformat()
+                    "created_at": v_origin_iso,
                 }
                 with _lock:
                     _jobs[v_job_id] = v_job_payload

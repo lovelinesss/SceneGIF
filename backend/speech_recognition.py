@@ -1067,6 +1067,12 @@ def align_text_to_scenes(asr_result, scenes: list):
         else:
             joined = parts[0]
             for nxt in parts[1:]:
+                nxt_s = nxt.strip()
+                m_part = re.fullmatch(r"([了啊呀呢吧哦嘛啦哒的]{1,2})([。！？!?]?)", nxt_s)
+                if m_part and joined and joined[-1:] in _TERMINAL_PUNC:
+                    end_punc = m_part.group(2) or joined[-1:]
+                    joined = joined[:-1] + m_part.group(1) + end_punc
+                    continue
                 sep = "" if (joined and joined[-1:] not in (_TERMINAL_PUNC | _CLAUSE_PUNC)) else "\n"
                 joined += sep + nxt
             scene["text"] = joined
@@ -1077,8 +1083,104 @@ def align_text_to_scenes(asr_result, scenes: list):
             scene["para_text"] = _para_tokens_to_text(p_slice)
         new_scenes.append(scene)
 
+    # Populate exact word-level golden 3s hook ratio & preview for scenes overlapping [0, 3.0s]
+    tok_source = all_tokens or para_tokens
+    if tok_source:
+        for scene in new_scenes:
+            sc_start = float(scene.get("start", 0.0))
+            sc_end = float(scene.get("end", sc_start))
+            if sc_start >= 3.0:
+                continue
+            if sc_end <= 3.1:
+                scene["hook_3s_ratio"] = 1.0
+                scene["hook_3s_text"] = (scene.get("text") or "").strip()
+                continue
+            in_scene_toks = [
+                (ts, str(tok or "").strip())
+                for ts, tok in tok_source
+                if (sc_start - 0.15) <= float(ts) <= (sc_end + 0.15) and str(tok or "").strip()
+            ]
+            pre_3s_toks = [tok for ts, tok in in_scene_toks if float(ts) <= 3.05]
+            all_chars = sum(len(re.sub(r"\s+", "", tok)) for _, tok in in_scene_toks)
+            pre_chars = sum(len(re.sub(r"\s+", "", tok)) for tok in pre_3s_toks)
+            if all_chars > 0 and pre_chars > 0:
+                ratio = max(0.05, min(1.0, pre_chars / float(all_chars)))
+                scene["hook_3s_ratio"] = round(ratio, 3)
+                scene["hook_3s_text"] = slice_text_by_ratio(scene.get("text") or "", ratio)
+            elif all_chars > 0 and pre_chars == 0:
+                # Word timestamps exist and ALL words occur after 3.05s -> genuinely zero speech in first 3s
+                scene["hook_3s_ratio"] = 0.0
+                scene["hook_3s_text"] = ""
+            elif sc_end > sc_start:
+                ratio = max(0.05, min(1.0, (3.0 - sc_start) / max(0.1, sc_end - sc_start)))
+                scene["hook_3s_ratio"] = round(ratio, 3)
+                scene["hook_3s_text"] = slice_text_by_ratio(scene.get("text") or "", ratio)
+
     scenes.clear()
     scenes.extend(new_scenes)
+
+
+def slice_text_by_ratio(text: str, ratio: float) -> str:
+    """
+    Slice Chinese/mixed spoken text at `ratio` in [0, 1], snapping cleanly to the nearest
+    punctuation boundary when within +/- 4 characters so the golden-3s hook reads naturally.
+    """
+    clean = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not clean or float(ratio) <= 0.0:
+        return ""
+    if ratio >= 0.96:
+        return clean
+    target = max(1, int(round(len(clean) * max(0.05, min(1.0, float(ratio))))))
+    if target >= len(clean):
+        return clean
+    punc_chars = set("，,。！？!?；;、\n ")
+    best_pos = None
+    best_dist = 999
+    lo = max(1, target - 4)
+    hi = min(len(clean) - 1, target + 5)
+    for pos in range(lo, hi + 1):
+        if clean[pos] in punc_chars:
+            d = abs(pos - target)
+            if d < best_dist:
+                best_dist = d
+                best_pos = pos
+    cut_idx = (best_pos + 1) if best_pos is not None else target
+    sliced = clean[:cut_idx].rstrip("，,、;； ")
+    return sliced or clean[:target]
+
+
+def extract_precise_hook_3s_text(scenes: list, cutoff_sec: float = 3.0) -> str:
+    """
+    Extract exact spoken hook text strictly within `[0, cutoff_sec]`:
+    - Uses exact ASR word-level `hook_3s_text` / `hook_3s_ratio` when available.
+    - Falls back to time-proportional clause-snapped slicing on scenes crossing `cutoff_sec`
+      (so an 8-second opening shot never dumps its entire 8-second monologue as a 3s hook).
+    """
+    parts: List[str] = []
+    for sc in scenes or []:
+        st = float(sc.get("start") or 0.0)
+        et = float(sc.get("end") or (st + float(sc.get("duration") or 0.0)))
+        if st >= cutoff_sec:
+            continue
+        raw_txt = str(sc.get("golden_quote") or sc.get("text") or "").strip()
+        if not raw_txt:
+            continue
+        if et <= cutoff_sec + 0.15:
+            parts.append(raw_txt)
+        else:
+            saved_hook = str(sc.get("hook_3s_text") or "").strip()
+            saved_ratio = sc.get("hook_3s_ratio")
+            if saved_hook and saved_hook in raw_txt:
+                parts.append(saved_hook)
+            elif saved_ratio is not None:
+                try:
+                    parts.append(slice_text_by_ratio(raw_txt, float(saved_ratio)))
+                except Exception:
+                    parts.append(slice_text_by_ratio(raw_txt, (cutoff_sec - st) / max(0.2, et - st)))
+            else:
+                ratio = (cutoff_sec - st) / max(0.2, et - st)
+                parts.append(slice_text_by_ratio(raw_txt, ratio))
+    return " ".join(p for p in parts if p).strip()
 
 
 def get_model_path(model_type="sensevoice"):

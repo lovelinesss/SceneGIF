@@ -79,8 +79,45 @@ def get_llama_server_bin() -> Optional[Path]:
 
 
 def get_qwen35_gguf_paths() -> Tuple[Optional[Path], Optional[Path]]:
-    """Locate bundled `(model_gguf, mmproj_gguf)` under `models/qwen3.5-0.8b-gguf`."""
+    """
+    Locate bundled `(model_gguf, mmproj_gguf)` for the portable GPU visual/referee engine.
+    Prefers `models/visionpsy2-850m-gguf` (faster, smaller, open-vocabulary dynamic tagging),
+    and seamlessly falls back to `models/qwen3.5-0.8b-gguf` if not installed yet.
+    """
     for root in _candidate_roots():
+        # 1. Preferred: VisionPsy2-850M GGUF (550MB, Apple Metal / Windows Vulkan)
+        vdir = root / "models" / "visionpsy2-850m-gguf"
+        if vdir.is_dir():
+            v_model: Optional[Path] = None
+            v_mmproj: Optional[Path] = None
+            for name in (
+                "VisionPsy2-850M-q4_k_m-imat.gguf",
+                "VisionPsy2-850M-q5_k_m-imat.gguf",
+                "VisionPsy2-850M-q4_0.gguf",
+                "VisionPsy2-850M-q8_0.gguf",
+            ):
+                p = vdir / name
+                if p.is_file():
+                    v_model = p
+                    break
+            if v_model is None:
+                for p in sorted(vdir.glob("*.gguf")):
+                    if not p.name.lower().startswith("mmproj"):
+                        v_model = p
+                        break
+            for name in ("mmproj-VisionPsy2-850M-q8.gguf", "mmproj-F16.gguf", "mmproj-BF16.gguf"):
+                p = vdir / name
+                if p.is_file():
+                    v_mmproj = p
+                    break
+            if v_mmproj is None:
+                for p in sorted(vdir.glob("mmproj*.gguf")):
+                    v_mmproj = p
+                    break
+            if v_model is not None and v_mmproj is not None:
+                return v_model, v_mmproj
+
+        # 2. Compatible fallback: Qwen3.5-0.8B GGUF
         mdir = root / "models" / "qwen3.5-0.8b-gguf"
         if not mdir.is_dir():
             continue
@@ -115,13 +152,29 @@ def get_qwen35_gguf_paths() -> Tuple[Optional[Path], Optional[Path]]:
 
 
 def is_qwen35_gpu_available() -> bool:
-    """Return True if portable `llama-server` + Qwen3.5 GGUF + mmproj are installed locally."""
+    """Return True if portable `llama-server` + GGUF visual model + mmproj are installed locally."""
     if Image is None:
         return False
     if get_llama_server_bin() is None:
         return False
     m_path, mm_path = get_qwen35_gguf_paths()
     return m_path is not None and mm_path is not None
+
+
+def get_active_vision_model_label() -> str:
+    """Return human-readable display label of the currently active local visual model."""
+    if is_qwen35_gpu_available():
+        m_path, _ = get_qwen35_gguf_paths()
+        if m_path is not None and "visionpsy2" in m_path.name.lower():
+            return "VisionPsy2-850M (GPU)"
+        return "Qwen3.5-0.8B (GPU)"
+    try:
+        from backend.local_qwen35 import is_qwen35_available
+        if is_qwen35_available():
+            return "Qwen3.5-0.8B (CPU)"
+    except Exception:
+        pass
+    return "本地视觉 AI"
 
 
 def _pick_free_localhost_port() -> int:
@@ -183,6 +236,67 @@ def encode_scene_frames_b64(
     return [_pil_to_jpeg_b64(f, max_side=max_side) for f in frames]
 
 
+def encode_hybrid_scene_frames_b64(
+    frame_path: Optional[str] = None,
+    gif_path: Optional[str] = None,
+    edge_max_side: int = 256,
+    center_max_side: int = 720,
+) -> List[str]:
+    """
+    Hybrid 3-frame encoder ("中帧高清 + 首尾快帧"):
+    - Frame 1 (start motion): first frame of `gif_path` resized to `edge_max_side` (256px)
+    - Frame 2 (HD object/detail): `frame_path` (already extracted at 720px long-edge) resized to `center_max_side` (720px),
+      falling back to the middle frame of `gif_path` when `frame_path` is absent
+    - Frame 3 (end motion): last frame of `gif_path` resized to `edge_max_side` (256px)
+    Zero extra ffmpeg calls; keeps visual tokens ~460 (~300ms/scene on Metal GPU) while achieving near-720P acuity.
+    """
+    if Image is None:
+        return []
+
+    first_im: Optional["Image.Image"] = None
+    mid_gif_im: Optional["Image.Image"] = None
+    last_im: Optional["Image.Image"] = None
+
+    if gif_path and os.path.exists(gif_path):
+        try:
+            with Image.open(gif_path) as im:
+                n_frames = int(getattr(im, "n_frames", 1) or 1)
+                if n_frames >= 2:
+                    first_idx = 1 if n_frames >= 4 else 0
+                    last_idx = (n_frames - 2) if n_frames >= 4 else (n_frames - 1)
+                    im.seek(first_idx)
+                    first_im = im.convert("RGB").copy()
+                    im.seek(n_frames // 2)
+                    mid_gif_im = im.convert("RGB").copy()
+                    im.seek(last_idx)
+                    last_im = im.convert("RGB").copy()
+                else:
+                    mid_gif_im = im.convert("RGB").copy()
+        except Exception as e:
+            logger.debug(f"Hybrid encoder failed reading GIF {gif_path}: {e}")
+
+    center_im: Optional["Image.Image"] = None
+    if frame_path and os.path.exists(frame_path):
+        try:
+            with Image.open(frame_path) as im:
+                center_im = im.convert("RGB").copy()
+        except Exception as e:
+            logger.debug(f"Hybrid encoder failed reading frame {frame_path}: {e}")
+
+    if center_im is None:
+        center_im = mid_gif_im
+
+    if first_im is not None and center_im is not None and last_im is not None:
+        return [
+            _pil_to_jpeg_b64(first_im, max_side=edge_max_side, quality=86),
+            _pil_to_jpeg_b64(center_im, max_side=center_max_side, quality=90),
+            _pil_to_jpeg_b64(last_im, max_side=edge_max_side, quality=86),
+        ]
+    if center_im is not None:
+        return [_pil_to_jpeg_b64(center_im, max_side=center_max_side, quality=90)]
+    return []
+
+
 class _GpuTokenizerProxy:
     """Minimal tokenizer proxy matching `local_qwen35.py` `.encode()` / `.decode()` API."""
 
@@ -221,6 +335,14 @@ class LocalQwen35GpuEngine:
     @property
     def backend_label(self) -> str:
         return self._backend_label
+
+    @property
+    def is_visionpsy2(self) -> bool:
+        return "visionpsy2" in self.model_path.name.lower() or "visionpsy2" in self.model_path.parent.name.lower()
+
+    @property
+    def model_display_name(self) -> str:
+        return "VisionPsy2-850M" if self.is_visionpsy2 else "Qwen3.5-0.8B"
 
     @property
     def last_error(self) -> str:
@@ -332,7 +454,7 @@ class LocalQwen35GpuEngine:
                 "-m", str(self.model_path),
                 "--mmproj", str(self.mmproj_path),
                 "-ngl", "99",
-                "-c", "2048",
+                "-c", "4096",
                 "-fa", "on",
                 "-np", "1",
                 "-t", "2",
@@ -400,7 +522,7 @@ class LocalQwen35GpuEngine:
             self._last_used_ts = time.monotonic()
             self._start_watchdog_once()
             logger.info(
-                f"Qwen3.5-0.8B GPU engine ready ({self._backend_label}) in {time.perf_counter() - t0:.2f}s on port {port}"
+                f"{self.model_display_name} GPU engine ready ({self._backend_label}) in {time.perf_counter() - t0:.2f}s on port {port}"
             )
             return True
 
@@ -555,6 +677,85 @@ class LocalQwen35GpuEngine:
             "n_predict": int(max(8, max_new_tokens)),
             "temperature": 0.0,
             "stop": ["<|im_end|>", "<|endoftext|>"],
+            "cache_prompt": False,
+        })
+        return str(res.get("content") or "").strip()
+
+    def classify_text_choices(
+        self,
+        prompt_prefix: str,
+        prompt_suffix: str,
+        choices: List[str],
+    ) -> List[Tuple[str, float]]:
+        """
+        Single-step next-token probability distribution over `choices` for pure-text classification
+        on Metal/Vulkan GPU (`~45ms/sentence` with prefix KV cache).
+        """
+        if not choices:
+            return []
+        prompt_str = (
+            f"<|im_start|>user\n{prompt_prefix}{prompt_suffix}<|im_end|>\n"
+            f"<|im_start|>assistant\n<think>\n\n</think>\n答案："
+        )
+        res = self._post_completion({
+            "prompt": prompt_str,
+            "n_predict": 1,
+            "temperature": 0.0,
+            "n_probs": 32,
+            "cache_prompt": True,
+        })
+        probs_arr = res.get("completion_probabilities") or []
+        wanted = {c.strip(): c for c in choices if c and c.strip()}
+        logprobs: Dict[str, float] = {}
+        if probs_arr and isinstance(probs_arr[0], dict):
+            entries = probs_arr[0].get("top_logprobs") or probs_arr[0].get("top_probs") or []
+            for e in entries:
+                if not isinstance(e, dict):
+                    continue
+                tok = str(e.get("token") if "token" in e else e.get("tok_str", "")).strip()
+                if tok in wanted and "logprob" in e and wanted[tok] not in logprobs:
+                    logprobs[wanted[tok]] = float(e["logprob"])
+        if logprobs:
+            lps = [logprobs.get(c, -30.0) for c in choices]
+            m = max(lps)
+            exps = [math.exp(v - m) for v in lps]
+            denom = sum(exps) or 1.0
+            ranked = [(c, ex / denom) for c, ex in zip(choices, exps)]
+            ranked.sort(key=lambda x: -x[1])
+            return ranked
+        content = (res.get("content") or "").strip()
+        ranked = [(c, 1.0 if content.startswith(c) else 0.0) for c in choices]
+        ranked.sort(key=lambda x: -x[1])
+        return ranked
+
+    def generate_vision_multiframe(
+        self,
+        img_b64s: List[str],
+        prompt: str,
+        max_new_tokens: int = 36,
+        repeat_penalty: float = 1.08,
+    ) -> str:
+        """Generate concise Chinese text/tags conditioned on a chronological sequence of JPEG-b64 frames."""
+        if not img_b64s:
+            return ""
+        with self._lock:
+            if not self.ensure_started():
+                raise RuntimeError(self._last_error or "GPU visual server unavailable")
+            markers = self._media_marker * len(img_b64s)
+
+        prompt_str = (
+            f"<|im_start|>user\n{markers}{prompt}<|im_end|>\n"
+            f"<|im_start|>assistant\n<think>\n\n</think>\n\n"
+        )
+        res = self._post_completion({
+            "prompt": {
+                "prompt_string": prompt_str,
+                "multimodal_data": img_b64s,
+            },
+            "n_predict": int(max(8, max_new_tokens)),
+            "temperature": 0.0,
+            "repeat_penalty": float(repeat_penalty),
+            "stop": ["<|im_end|>", "<|endoftext|>", "\n"],
             "cache_prompt": False,
         })
         return str(res.get("content") or "").strip()

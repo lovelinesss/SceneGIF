@@ -43,19 +43,20 @@ def sanitize_filename(name: str) -> str:
     return name or "video"
 
 
-def make_output_dir(video_filename: str, output_root: str = None) -> str:
+def make_output_dir(video_filename: str, output_root: str = None, unique_hint: str = "") -> str:
     """
-    Create an output directory for this job.
-    Format: <video_name>_分镜GIF
+    Create a collision-safe output directory for this job.
+    Format: <video_name>_分镜GIF (appending a short unique suffix if the folder
+    already exists or the stem is a generic pure-digit ID like 001.mp4).
     """
     stem = Path(video_filename).stem
     safe_stem = sanitize_filename(stem)
+    is_generic_digits = stem.isdigit() or (stem.startswith("v") and stem[1:].isdigit())
     folder_name = f"{safe_stem}_分镜GIF"
 
     if output_root and output_root.strip():
         root = Path(output_root.strip())
     else:
-        # Default: same directory as the video / app data directory
         import sys
         env_root = os.environ.get("SCENEGIF_APP_ROOT")
         if env_root:
@@ -65,7 +66,14 @@ def make_output_dir(video_filename: str, output_root: str = None) -> str:
         else:
             root = Path(__file__).parent.parent / "data" / "outputs"
 
+    clean_hint = re.sub(r"[^0-9A-Za-z]+", "", str(unique_hint or ""))[:6]
     output_dir = root / folder_name
+    if clean_hint and (is_generic_digits or output_dir.exists()):
+        output_dir = root / f"{safe_stem}_{clean_hint}_分镜GIF"
+    elif output_dir.exists() and is_generic_digits:
+        import uuid
+        output_dir = root / f"{safe_stem}_{uuid.uuid4().hex[:6]}_分镜GIF"
+
     output_dir.mkdir(parents=True, exist_ok=True)
     return str(output_dir)
 

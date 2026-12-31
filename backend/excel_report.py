@@ -194,6 +194,10 @@ def _write_storyboard_sheet(
             tags_text = format_tags_for_table(raw_tags)
         except Exception:
             tags_text = raw_tags
+        vfx_tag = str(scene.get("vfx_tag") or "").strip()
+        if vfx_tag:
+            vfx_line = f"✨ 特效：{vfx_tag}"
+            tags_text = f"{tags_text}\n{vfx_line}" if tags_text else vfx_line
         notes_text = scene.get("notes") or ""
         worksheet.write(row_num, 5, speech_text, formats["text_wrap"])
         worksheet.write(row_num, 6, visual_desc, formats["text_wrap"])

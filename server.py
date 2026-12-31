@@ -243,6 +243,7 @@ class RequestHandler(BaseHTTPRequestHandler):
     def send_json(self, status, data):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
@@ -846,7 +847,10 @@ class RequestHandler(BaseHTTPRequestHandler):
 
         if path == "/api/models/status":
             from backend.model_manager import get_models_status
-            self.send_json(200, get_models_status())
+            from backend.local_qwen35_gpu import get_active_vision_model_label
+            payload = get_models_status()
+            payload["active_vision_model"] = get_active_vision_model_label()
+            self.send_json(200, payload)
             return
 
         if path == "/api/mcp/status":
@@ -867,7 +871,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             qs = urllib.parse.parse_qs(parsed.query)
             q = (qs.get("q", [""])[0] or "").strip()
             prod = (qs.get("product", [""])[0] or "").strip()
-            self.send_json(200, {"ok": True, **list_saved_scripts(product_name=prod, query=q, limit=60)})
+            self.send_json(200, {"ok": True, **list_saved_scripts(product_name=prod, query=q, limit=300)})
             return
 
         if path == "/api/jobs/history":
@@ -1277,11 +1281,29 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "default_product": pname})
                 return
 
+            if path == "/api/mcp/scripts/update":
+                from backend.mcp_server import update_saved_script
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                req = json.loads(body.decode("utf-8")) if body else {}
+                try:
+                    res = update_saved_script(
+                        script_id=str(req.get("script_id") or ""),
+                        title=req.get("title"),
+                        spoken_script=req.get("spoken_script"),
+                        hook_strategy=req.get("hook_strategy"),
+                        save_as_new=bool(req.get("save_as_new", False)),
+                    )
+                    self.send_json(200, res)
+                except Exception as upd_err:
+                    self.send_json(400, {"ok": False, "error": str(upd_err)})
+                return
+
             if path == "/api/mcp/scripts/export":
                 from backend.mcp_server import (
                     export_ai_script_to_excel,
                     export_ai_script_to_txt,
-                    list_saved_scripts,
+                    get_saved_script_by_id,
                 )
                 from backend.utils import reveal_in_file_manager
                 length = int(self.headers.get("Content-Length", 0))
@@ -1289,8 +1311,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 req = json.loads(body.decode("utf-8")) if body else {}
                 sid = str(req.get("script_id") or "").strip()
                 fmt = str(req.get("format") or "excel").strip().lower()
-                all_scripts = list_saved_scripts(limit=300).get("scripts") or []
-                target = next((s for s in all_scripts if str(s.get("id") or "") == sid), None)
+                target = get_saved_script_by_id(sid)
                 if not target:
                     self.send_json(404, {"ok": False, "error": "未找到对应的 AI 脚本记录"})
                     return
@@ -1888,10 +1909,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                     return
                 try:
                     from backend.local_qwen35 import is_qwen35_available
-                    from backend.local_qwen35_gpu import is_qwen35_gpu_available
+                    from backend.local_qwen35_gpu import is_qwen35_gpu_available, get_active_vision_model_label
                     use_gpu = is_qwen35_gpu_available()
                     if not use_gpu and not is_qwen35_available():
-                        self.send_json(400, {"success": False, "detail": "本地 Qwen3.5-0.8B 视觉模型未就绪"})
+                        self.send_json(400, {"success": False, "detail": "本地视觉模型未就绪，请先在「模型管理」中下载 VisionPsy2-850M 或 Qwen3.5-0.8B"})
                         return
                     from backend.visual_tagger import analyze_scenes_visual_batch
                     from backend.job_manager import _schedule_bg_report_sync
@@ -1903,10 +1924,12 @@ class RequestHandler(BaseHTTPRequestHandler):
                         _schedule_bg_report_sync(job_id)
                     except Exception as save_err:
                         logger.warning(f"Failed to persist visual analysis for {job_id}: {save_err}")
+                    model_label = get_active_vision_model_label()
                     self.send_json(200, {
                         "success": True,
                         "updated": updated,
-                        "engine": "qwen3.5-0.8b-gpu" if use_gpu else "qwen3.5-0.8b",
+                        "engine": "visionpsy2-850m-gpu" if "VisionPsy2" in model_label else ("qwen3.5-0.8b-gpu" if use_gpu else "qwen3.5-0.8b"),
+                        "model_name": model_label,
                         "scenes": [
                             {"index": s.get("index"), "visual_desc": s.get("visual_desc", "")}
                             for s in scenes
@@ -2090,11 +2113,17 @@ class RequestHandler(BaseHTTPRequestHandler):
                 body = self.rfile.read(length)
                 req = json.loads(body)
                 job_id = req.get("job_id")
-                # 100% local Qwen3.5-0.8B combined image + script tagging (offline, zero cloud dependency)
+                # 100% local combined image + script tagging (VisionPsy2-850M GPU preferred, Qwen3.5 fallback)
                 updated_job = auto_tag_job_scenes(job_id, force=True)
                 if updated_job:
-                    from backend.local_qwen35_gpu import is_qwen35_gpu_available
-                    self.send_json(200, {"success": True, "engine": "qwen3.5-gpu" if is_qwen35_gpu_available() else "qwen3.5-local", "job": updated_job})
+                    from backend.local_qwen35_gpu import is_qwen35_gpu_available, get_active_vision_model_label
+                    model_label = get_active_vision_model_label()
+                    self.send_json(200, {
+                        "success": True,
+                        "engine": "visionpsy2-850m-gpu" if "VisionPsy2" in model_label else ("qwen3.5-gpu" if is_qwen35_gpu_available() else "qwen3.5-local"),
+                        "model_name": model_label,
+                        "job": updated_job,
+                    })
                 else:
                     self.send_json(400, {"success": False, "detail": "自动打标失败"})
                 return
@@ -2153,7 +2182,20 @@ class RequestHandler(BaseHTTPRequestHandler):
                 req = json.loads(body.decode("utf-8")) if body else {}
                 job_ids = req.get("job_ids") or []
                 summary = batch_auto_tag_jobs(job_ids)
-                self.send_json(200, {"success": True, **summary})
+                from backend.local_qwen35_gpu import get_active_vision_model_label
+                self.send_json(200, {"success": True, "model_name": get_active_vision_model_label(), **summary})
+                return
+
+            if path == "/api/jobs/viral-patterns":
+                from backend.viral_patterns import analyze_viral_patterns
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                req = json.loads(body.decode("utf-8")) if body else {}
+                job_ids = req.get("job_ids") if isinstance(req.get("job_ids"), list) else None
+                query = str(req.get("query") or "")
+                limit = int(req.get("limit") or 50)
+                report = analyze_viral_patterns(job_ids=job_ids, query=query, limit=limit)
+                self.send_json(200, report)
                 return
 
             if path == "/api/jobs/script-export/preview":

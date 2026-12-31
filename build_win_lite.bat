@@ -24,12 +24,18 @@ if not exist "bin\ffmpeg.exe" (
     pause
     exit /b 1
 )
+if not exist "bin\ffprobe.exe" (
+    echo [ERROR] 未找到 bin\ffprobe.exe，请先放入 Windows 版 ffmpeg.exe 与 ffprobe.exe
+    pause
+    exit /b 1
+)
 
 if exist build rmdir /s /q build
-if exist dist\SceneGIF_Lite rmdir /s /q dist\SceneGIF_Lite
+if exist dist\SceneGIF rmdir /s /q dist\SceneGIF
 
 "%PY_BIN%" -m PyInstaller ^
     --name "SceneGIF" ^
+    --specpath "build" ^
     --icon "SceneGIF.ico" ^
     --windowed ^
     --onedir ^
@@ -64,6 +70,7 @@ if exist dist\SceneGIF_Lite rmdir /s /q dist\SceneGIF_Lite
     --hidden-import "backend.local_qwen35_gpu" ^
     --hidden-import "backend.text_referee" ^
     --hidden-import "backend.scene_detector" ^
+    --hidden-import "backend.transnetv2_detector" ^
     --hidden-import "backend.gif_exporter" ^
     --hidden-import "backend.excel_report" ^
     --hidden-import "backend.html_report" ^
@@ -74,6 +81,8 @@ if exist dist\SceneGIF_Lite rmdir /s /q dist\SceneGIF_Lite
     --hidden-import "backend.vlm_analyzer" ^
     --hidden-import "backend.script_rewriter" ^
     --hidden-import "backend.mcp_server" ^
+    --hidden-import "backend.viral_patterns" ^
+    --hidden-import "backend.product_card_parser" ^
     --hidden-import "backend.model_manager" ^
     --hidden-import "backend.audio_classifier" ^
     --hidden-import "backend.url_downloader" ^

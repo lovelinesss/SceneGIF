@@ -23,26 +23,32 @@ echo [1/4] 检查 Python 与关键依赖...
 if errorlevel 1 goto :err_no_python
 "%PY_BIN%" --version
 
-"%PY_BIN%" -c "import webview, pythonnet, clr_loader, onnxruntime, onnxruntime_genai, sherpa_onnx, rapidocr_onnxruntime, cv2, PIL, xlsxwriter, pypinyin, yaml, shapely, pyclipper, PyInstaller; print('[OK] 全部核心依赖检查通过！')"
+"%PY_BIN%" -c "import webview, pythonnet, clr_loader, onnxruntime, sherpa_onnx, rapidocr_onnxruntime, cv2, PIL, xlsxwriter, pypinyin, yaml, shapely, pyclipper, PyInstaller; print('[OK] 全部核心依赖检查通过！')"
 if errorlevel 1 goto :err_missing_deps
 
 :: 2. 检查核心资源目录
 echo.
 echo [2/4] 检查模型与 FFmpeg 资源...
 if not exist "bin\ffmpeg.exe" goto :err_no_ffmpeg
-if not exist "models\chinese-clip-vit-base-patch16\model_quantized.onnx" goto :err_no_models
+if not exist "bin\ffprobe.exe" goto :err_no_ffmpeg
+if not exist "models\visionpsy2-850m-gguf\VisionPsy2-850M-q4_k_m-imat.gguf" goto :err_no_models
+if not exist "models\sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25\encoder.int8.onnx" goto :err_no_models
+if not exist "models\transnetv2-onnx\transnetv2.onnx" goto :err_no_models
+if not exist "models\ocr\PP-OCRv6_det_tiny.onnx" goto :err_no_models
+if not exist "models\audio_cls\yamnet.onnx" goto :err_no_models
 
 :: 3. 清理旧缓存
 echo.
 echo [3/4] 清理旧构建缓存...
 if exist build rmdir /s /q build
-if exist dist rmdir /s /q dist
+if exist dist\SceneGIF rmdir /s /q dist\SceneGIF
 
 :: 4. 开始 PyInstaller 打包
 echo.
 echo [4/4] 正在编译 SceneGIF.exe [约需 1-3 分钟，请勿关闭窗口]...
 "%PY_BIN%" -m PyInstaller ^
     --name "SceneGIF" ^
+    --specpath "build" ^
     --icon "SceneGIF.ico" ^
     --windowed ^
     --onedir ^
@@ -69,17 +75,29 @@ echo [4/4] 正在编译 SceneGIF.exe [约需 1-3 分钟，请勿关闭窗口]...
     --hidden-import "server" ^
     --hidden-import "backend" ^
     --hidden-import "backend.job_manager" ^
+    --hidden-import "backend.job_store" ^
     --hidden-import "backend.favorites_db" ^
     --hidden-import "backend.speech_recognition" ^
     --hidden-import "backend.subtitle_ocr" ^
+    --hidden-import "backend.local_qwen35" ^
+    --hidden-import "backend.local_qwen35_gpu" ^
     --hidden-import "backend.text_referee" ^
     --hidden-import "backend.scene_detector" ^
+    --hidden-import "backend.transnetv2_detector" ^
     --hidden-import "backend.gif_exporter" ^
     --hidden-import "backend.excel_report" ^
     --hidden-import "backend.html_report" ^
     --hidden-import "backend.html_grid" ^
     --hidden-import "backend.video_info" ^
+    --hidden-import "backend.video_meta" ^
     --hidden-import "backend.visual_tagger" ^
+    --hidden-import "backend.vlm_analyzer" ^
+    --hidden-import "backend.script_rewriter" ^
+    --hidden-import "backend.mcp_server" ^
+    --hidden-import "backend.viral_patterns" ^
+    --hidden-import "backend.product_card_parser" ^
+    --hidden-import "backend.model_manager" ^
+    --hidden-import "backend.audio_classifier" ^
     --hidden-import "backend.url_downloader" ^
     --hidden-import "backend.updater" ^
     --hidden-import "backend.utils" ^
@@ -87,10 +105,10 @@ echo [4/4] 正在编译 SceneGIF.exe [约需 1-3 分钟，请勿关闭窗口]...
     --collect-all "pythonnet" ^
     --collect-all "clr_loader" ^
     --collect-all "sherpa_onnx" ^
+    --collect-all "soundfile" ^
     --collect-all "rapidocr_onnxruntime" ^
     --collect-all "pypinyin" ^
     --collect-all "onnxruntime" ^
-    --collect-all "onnxruntime_genai" ^
     --collect-all "shapely" ^
     --exclude-module "onnx" ^
     --exclude-module "torch" ^

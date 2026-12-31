@@ -163,7 +163,12 @@ def save_product_profile(
         raw_list = prefs.get("rewrite_products") or []
         products = [_normalize_product(p) for p in raw_list if isinstance(p, dict) and str(p.get("name") or "").strip()]
 
-        match_key = (original_name or clean_name).strip()
+        orig_key = (original_name or "").strip()
+        if orig_key and orig_key != clean_name:
+            if any(p["name"] == clean_name for p in products):
+                raise ValueError(f"已存在名为「{clean_name}」的产品档案，请更换名称或直接编辑该档案")
+
+        match_key = (orig_key or clean_name).strip()
         existing = None
         remaining = []
         for p in products:
@@ -256,36 +261,197 @@ def _parse_metric_number(val: Any) -> float:
 
 
 def _split_visual_and_text_tags(tags_raw: Any) -> Tuple[List[str], List[str]]:
-    """Split scene tags into visual_tags vs text_tags while preserving raw tags cleanly."""
+    """Split scene tags into (visual_tags, text_tags) using SceneGIF's tag dictionary categories."""
     if isinstance(tags_raw, list):
-        items = [str(x).strip() for x in tags_raw if str(x).strip()]
+        raw_str = ", ".join(str(x).strip() for x in tags_raw if str(x).strip())
     else:
-        items = [x.strip() for x in re.split(r"[,，、;；|]+", str(tags_raw or "")) if x.strip()]
-    visual: List[str] = []
-    text_t: List[str] = []
-    for item in items:
-        if item.startswith("画面:") or item.startswith("画面："):
-            val = item.split(":", 1)[-1].split("：", 1)[-1].strip()
-            if val:
-                visual.append(val)
-        elif item.startswith("文案:") or item.startswith("文案："):
-            val = item.split(":", 1)[-1].split("：", 1)[-1].strip()
-            if val:
-                text_t.append(val)
-        else:
-            visual.append(item)
-    return visual, text_t
+        raw_str = str(tags_raw or "").strip()
+    if not raw_str:
+        return [], []
+    # Normalize ASCII colon prefixes to full-width so visual_tagger's splitter handles both
+    norm_str = raw_str.replace("画面:", "画面：").replace("文案:", "文案：")
+    try:
+        from .visual_tagger import split_tags_by_category
+        return split_tags_by_category(norm_str)
+    except Exception:
+        visual: List[str] = []
+        text_t: List[str] = []
+        for item in [x.strip() for x in re.split(r"[,，、;；|]+", raw_str) if x.strip()]:
+            if item.startswith("画面:") or item.startswith("画面："):
+                val = item.split(":", 1)[-1].split("：", 1)[-1].strip()
+                if val:
+                    visual.append(val)
+            elif item.startswith("文案:") or item.startswith("文案："):
+                val = item.split(":", 1)[-1].split("：", 1)[-1].strip()
+                if val:
+                    text_t.append(val)
+            else:
+                visual.append(item)
+        return visual, text_t
 
 
 def _pace_label(duration_sec: float) -> str:
+    """Unified 4-tier shot pacing taxonomy matching the Workbench rhythm track."""
     d = float(duration_sec or 0)
-    if d <= 1.2:
+    if d < 1.5:
         return "快切"
-    if d <= 2.4:
+    if d < 3.0:
         return "偏快"
-    if d <= 4.5:
-        return "中速"
-    return "慢镜"
+    if d <= 5.0:
+        return "常规"
+    return "长镜头"
+
+
+def _fmt_timecode(sec: float, fps: int = 30) -> str:
+    s = max(0.0, float(sec or 0.0))
+    safe_fps = max(1, min(120, int(fps or 30)))
+    total_frames = int(round(s * safe_fps))
+    ff = total_frames % safe_fps
+    total_secs = total_frames // safe_fps
+    hh = total_secs // 3600
+    mm = (total_secs % 3600) // 60
+    ss = total_secs % 60
+    return f"{hh:02d}:{mm:02d}:{ss:02d}:{ff:02d}"
+
+
+def _build_editing_rhythm_data(scenes: List[Dict[str, Any]], total_dur: float, fps: int = 30) -> Dict[str, Any]:
+    """Compute a machine-exact editing rhythm blueprint (decoupled from script copywriting)."""
+    tier_counts = {"快切": 0, "偏快": 0, "常规": 0, "长镜头": 0}
+    durations: List[float] = []
+    cut_timestamps: List[float] = []
+    cuts: List[Dict[str, Any]] = []
+    opening_durs: List[float] = []
+    first_half_durs: List[float] = []
+    second_half_durs: List[float] = []
+    half_point = total_dur / 2.0 if total_dur > 0 else 0.0
+    n_scenes = len(scenes)
+
+    for idx_i, s in enumerate(scenes, start=1):
+        s_idx = int(s.get("index") or idx_i)
+        start = round(float(s.get("start") or 0), 2)
+        end = round(float(s.get("end") or 0), 2)
+        dur = round(float(s.get("duration") or max(0.0, end - start)), 2)
+        pace = _pace_label(dur)
+        tier_counts[pace] += 1
+        durations.append(dur)
+        cut_timestamps.append(start)
+
+        if start < 3.5:
+            opening_durs.append(dur)
+        mid_t = start + dur / 2.0
+        if mid_t <= half_point or half_point <= 0:
+            first_half_durs.append(dur)
+        else:
+            second_half_durs.append(dur)
+
+        visual_tags, _ = _split_visual_and_text_tags(s.get("tags"))
+        spoken = str(s.get("text") or "").strip()
+
+        role_hints: List[str] = []
+        if start < 3.5:
+            role_hints.append("前3秒起势")
+        if idx_i == n_scenes:
+            role_hints.append("结尾收束")
+        if dur < 1.5:
+            role_hints.append("快切冲击")
+        elif dur > 5.0:
+            role_hints.append("长镜停留")
+        role_hint = " / ".join(role_hints) if role_hints else "常规推进"
+
+        vfx_tag = str(s.get("vfx_tag") or "").strip()
+        cut_entry: Dict[str, Any] = {
+            "index": s_idx,
+            "start": start,
+            "end": end,
+            "duration": dur,
+            "timecode_start": _fmt_timecode(start, fps),
+            "timecode_end": _fmt_timecode(end, fps),
+            "pace": pace,
+            "visual_tags": visual_tags,
+            "has_speech": bool(spoken),
+            "role_hint": role_hint,
+        }
+        if vfx_tag:
+            cut_entry["vfx_tag"] = vfx_tag
+        cuts.append(cut_entry)
+
+    sorted_durs = sorted(durations)
+    if sorted_durs:
+        mid = len(sorted_durs) // 2
+        median_dur = (
+            sorted_durs[mid]
+            if len(sorted_durs) % 2 == 1
+            else (sorted_durs[mid - 1] + sorted_durs[mid]) / 2.0
+        )
+        min_dur = sorted_durs[0]
+        max_dur = sorted_durs[-1]
+    else:
+        median_dur = min_dur = max_dur = 0.0
+
+    avg_dur = round(total_dur / n_scenes, 2) if n_scenes else 0.0
+    cuts_per_min = round(n_scenes / (total_dur / 60.0), 1) if total_dur > 0.5 and n_scenes else 0.0
+
+    speed_distribution = {
+        k: {
+            "count": v,
+            "ratio_pct": round((v / n_scenes) * 100.0, 1) if n_scenes else 0.0,
+        }
+        for k, v in tier_counts.items()
+    }
+
+    open_avg = round(sum(opening_durs) / len(opening_durs), 2) if opening_durs else 0.0
+    first_avg = round(sum(first_half_durs) / len(first_half_durs), 2) if first_half_durs else 0.0
+    second_avg = round(sum(second_half_durs) / len(second_half_durs), 2) if second_half_durs else 0.0
+
+    # Detect clear tempo shift pivots between consecutive shots
+    rhythm_shifts: List[Dict[str, Any]] = []
+    for i in range(1, len(cuts)):
+        prev_c, cur_c = cuts[i - 1], cuts[i]
+        pd, cd = prev_c["duration"], cur_c["duration"]
+        if (pd < 1.5 and cd >= 3.5) or (pd >= 3.5 and cd < 1.5) or (pd > 0 and (cd / pd >= 3.0 or pd / max(cd, 0.1) >= 3.0)):
+            direction = "减速停留" if cd > pd else "骤然加速"
+            rhythm_shifts.append({
+                "at_sec": cur_c["start"],
+                "from_scene": prev_c["index"],
+                "to_scene": cur_c["index"],
+                "change": f"{prev_c['pace']}({pd}s) → {cur_c['pace']}({cd}s)",
+                "effect": direction,
+            })
+
+    arc_parts: List[str] = []
+    if opening_durs:
+        arc_parts.append(f"前3秒 {len(opening_durs)} 镜({_pace_label(open_avg)} {open_avg}s/镜)")
+    if first_half_durs:
+        arc_parts.append(f"前半段 {_pace_label(first_avg)}({first_avg}s/镜)")
+    if second_half_durs:
+        arc_parts.append(f"后半段 {_pace_label(second_avg)}({second_avg}s/镜)")
+    pattern_summary = " → ".join(arc_parts) if arc_parts else "单镜平推"
+
+    return {
+        "fps_reference": max(1, min(120, int(fps or 30))),
+        "summary": {
+            "scene_count": n_scenes,
+            "total_duration_sec": round(total_dur, 2),
+            "avg_cut_sec": avg_dur,
+            "median_cut_sec": round(median_dur, 2),
+            "min_cut_sec": round(min_dur, 2),
+            "max_cut_sec": round(max_dur, 2),
+            "cuts_per_min": cuts_per_min,
+            "fast_cut_count": tier_counts["快切"],
+            "speed_distribution": speed_distribution,
+        },
+        "pacing_arc": {
+            "opening_3s_scenes": len(opening_durs),
+            "opening_3s_avg_sec": open_avg,
+            "first_half_avg_sec": first_avg,
+            "second_half_avg_sec": second_avg,
+            "pattern_summary": pattern_summary,
+            "rhythm_shifts": rhythm_shifts[:8],
+        },
+        "cut_timestamps_sec": cut_timestamps,
+        "cut_durations_sec": durations,
+        "cuts": cuts,
+    }
 
 
 def _extract_job_metrics(job: Dict[str, Any]) -> Dict[str, str]:
@@ -333,19 +499,164 @@ def _resolve_job_by_id_or_name(job_id: str = "", video_name: str = "") -> Option
     return None
 
 
-def tool_list_videos(query: str = "", limit: int = 20, sort_by: str = "newest") -> Dict[str, Any]:
+def _batch_load_scene_summaries(job_ids: List[str]) -> Dict[str, List[Dict[str, Any]]]:
+    """Load lightweight scene rows for a batch of job_ids in a single fast SQLite query."""
+    result: Dict[str, List[Dict[str, Any]]] = {}
+    clean_ids = [str(jid).strip() for jid in (job_ids or []) if str(jid).strip()]
+    if not clean_ids:
+        return result
+    try:
+        from .job_store import _connect
+        conn = _connect()
+        try:
+            # Query in chunks of 400 to stay well within SQLite variable limits
+            for offset in range(0, len(clean_ids), 400):
+                chunk = clean_ids[offset : offset + 400]
+                ph = ",".join("?" for _ in chunk)
+                rows = conn.execute(
+                    f"""
+                    SELECT job_id, scene_index, start_time, end_time, duration, text, golden_quote, tags, extra_json
+                    FROM scenes
+                    WHERE job_id IN ({ph})
+                    ORDER BY job_id, scene_index ASC
+                    """,
+                    chunk,
+                ).fetchall()
+                for r in rows:
+                    jid = r["job_id"]
+                    vfx_tag = ""
+                    hook_3s_text = ""
+                    hook_3s_ratio = None
+                    if r["extra_json"]:
+                        try:
+                            ex_sc = json.loads(r["extra_json"])
+                            vfx_tag = str(ex_sc.get("vfx_tag") or "").strip()
+                            hook_3s_text = str(ex_sc.get("hook_3s_text") or "").strip()
+                            hook_3s_ratio = ex_sc.get("hook_3s_ratio")
+                        except Exception:
+                            pass
+                    result.setdefault(jid, []).append({
+                        "index": r["scene_index"],
+                        "start": float(r["start_time"] or 0.0),
+                        "end": float(r["end_time"] or 0.0),
+                        "duration": float(r["duration"] or 0.0),
+                        "text": r["text"] or "",
+                        "golden_quote": r["golden_quote"] or "",
+                        "tags": r["tags"] or "",
+                        "vfx_tag": vfx_tag,
+                        "hook_3s_text": hook_3s_text,
+                        "hook_3s_ratio": hook_3s_ratio,
+                    })
+        finally:
+            conn.close()
+    except Exception as e:
+        logger.warning(f"Batch scene summary load fallback: {e}")
+    return result
+
+
+# Strong-evidence category rules (strictly concrete product nouns; weak words like 干皮/服帖/细纹/上妆 are excluded)
+_STRONG_CATEGORY_RULES: List[Tuple[str, str, Tuple[str, ...]]] = [
+    # (major_domain, sub_category_label, strong_keywords)
+    ("护肤", "护肤-精华油", ("精华油", "面部护理油", "以油养肤", "轮廓油", "抗皱油", "山茶花油", "雪松精华油", "养肤油", "胶原油", "参油")),
+    ("护肤", "护肤-眼部护理", ("眼油霜", "眼霜", "眼油", "眼部精华", "眼膜", "眼部护理")),
+    ("护肤", "护肤-面膜", ("贴片面膜", "涂抹面膜", "冻干面膜", "补水面膜", "抗皱面膜", "泥膜", "面膜")),
+    ("护肤", "护肤-水乳精华", ("冰敷水", "爽肤水", "精华水", "柔肤水", "精华液", "次抛", "安瓶", "肌底液", "冻干粉", "水乳", "胶原棒", "淡纹棒")),
+    ("护肤", "护肤-面霜乳液", ("抗皱面霜", "多肽面霜", "面霜", "保湿霜", "修护霜", "乳液")),
+    ("护肤", "护肤-洁面卸妆", ("洗面奶", "洁面乳", "洁面慕斯", "洁面", "卸妆油", "卸妆膏", "卸妆水")),
+    ("护肤", "护肤-防晒", ("防晒霜", "防晒乳", "防晒喷雾", "防晒液")),
+    ("护肤", "护肤-身体护手", ("身体乳", "护手霜", "身体磨砂膏", "沐浴露")),
+    ("彩妆", "彩妆-底妆", ("粉底液", "粉底霜", "粉霜", "气垫", "粉底", "底妆", "bb霜", "cc霜", "隔离霜", "妆前乳", "素颜霜")),
+    ("彩妆", "彩妆-遮瑕", ("遮瑕膏", "遮瑕液", "遮瑕盘", "遮瑕笔")),
+    ("彩妆", "彩妆-定妆", ("定妆喷雾", "定妆粉", "散粉", "蜜粉", "粉饼")),
+    ("彩妆", "彩妆-唇妆", ("口红", "唇釉", "唇泥", "唇蜜", "唇膏", "唇颊两用")),
+    ("彩妆", "彩妆-眼妆眉妆", ("眼影", "睫毛膏", "眼线笔", "眼线液", "眉笔", "染眉膏", "卧蚕笔")),
+    ("彩妆", "彩妆-腮红修容", ("腮红", "高光", "修容盘", "修容棒", "修容粉")),
+]
+
+
+def _infer_video_category_and_preview(video_filename: str, full_text: str) -> Tuple[str, str]:
+    """
+    Infer a lightweight strong-evidence category_hint ('护肤-精华油', '彩妆-底妆', '待核验', '未知')
+    and a 90~120 char spoken_preview centered on explicit product mentions (0ms, no LLM call).
+    """
+    fname = str(video_filename or "")
+    spoken = re.sub(r"\s+", " ", str(full_text or "")).strip()
+    fname_l = fname.lower()
+    # Strip simile mentions like "像口红一样" so skincare sticks aren't misclassified as lip makeup
+    spoken_clean = re.sub(r"像(?:口红|粉底|散粉|眼影|面霜|精华)一样", "", spoken)
+    spoken_l = spoken_clean.lower()
+
+    major_scores: Dict[str, int] = {"护肤": 0, "彩妆": 0}
+    sub_scores: Dict[str, int] = {}
+    first_hit_pos: Optional[int] = None
+
+    for major, sub_label, kws in _STRONG_CATEGORY_RULES:
+        score = 0
+        for kw in kws:
+            kw_l = kw.lower()
+            c_name = fname_l.count(kw_l)
+            c_txt = spoken_l.count(kw_l)
+            if c_name > 0:
+                score += c_name * 3
+            if c_txt > 0:
+                score += c_txt * 2
+                pos = spoken_l.find(kw_l)
+                if pos >= 0 and (first_hit_pos is None or pos < first_hit_pos):
+                    first_hit_pos = pos
+        if score > 0:
+            major_scores[major] = major_scores.get(major, 0) + score
+            sub_scores[sub_label] = sub_scores.get(sub_label, 0) + score
+
+    sk = major_scores.get("护肤", 0)
+    mk = major_scores.get("彩妆", 0)
+    if sk == 0 and mk == 0:
+        cat_hint = "未知"
+    elif sk > 0 and mk > 0 and max(sk, mk) < min(sk, mk) * 2.5:
+        cat_hint = "待核验"
+    else:
+        win_major = "护肤" if sk >= mk else "彩妆"
+        best_sub = max(
+            ((lbl, sc) for lbl, sc in sub_scores.items() if lbl.startswith(win_major)),
+            key=lambda kv: kv[1],
+            default=(win_major, 0),
+        )[0]
+        cat_hint = best_sub
+
+    if not spoken:
+        preview = ""
+    elif first_hit_pos is not None:
+        start = max(0, first_hit_pos - 24)
+        end = min(len(spoken), start + 115)
+        chunk = spoken[start:end].strip()
+        preview = (("…" if start > 0 else "") + chunk + ("…" if end < len(spoken) else ""))
+    else:
+        preview = (spoken[:110] + "…") if len(spoken) > 110 else spoken
+
+    return cat_hint, preview
+
+
+def tool_list_videos(query: str = "", limit: int = 20, sort_by: str = "newest", category: str = "") -> Dict[str, Any]:
     limit = max(1, min(100, int(limit or 20)))
     q = (query or "").strip().lower()
+    cat_filter = (category or "").strip().lower()
     sort_by = (sort_by or "newest").strip().lower()
 
     jobs = _load_all_completed_jobs()
-    rows = []
+    matched_jobs = []
     for j in jobs:
         fname = str(j.get("video_filename") or "未命名视频")
-        scenes = j.get("scenes") or []
         search_blob = (fname + " " + str(j.get("search_text") or "")).lower()
         if q and q not in search_blob:
             continue
+        matched_jobs.append(j)
+
+    scenes_by_job = _batch_load_scene_summaries([str(j.get("job_id") or "") for j in matched_jobs])
+
+    rows = []
+    for j in matched_jobs:
+        jid = str(j.get("job_id") or "")
+        fname = str(j.get("video_filename") or "未命名视频")
+        scenes = j.get("scenes") or scenes_by_job.get(jid) or []
 
         total_dur = 0.0
         if scenes:
@@ -354,37 +665,63 @@ def tool_list_videos(query: str = "", limit: int = 20, sort_by: str = "newest") 
                 sum(float(s.get("duration") or 0) for s in scenes),
             )
 
-        # Golden 3s preview + full spoken length + top tags
-        hook_parts: List[str] = []
+        # Golden 3s precise preview (strictly 0~3.0s) + full spoken length + top visual/script/vfx tags
+        from .speech_recognition import extract_precise_hook_3s_text
+        precise_hook_3s = extract_precise_hook_3s_text(scenes, cutoff_sec=3.0)
         all_spoken: List[str] = []
-        tag_counts: Dict[str, int] = {}
+        visual_counts: Dict[str, int] = {}
+        text_counts: Dict[str, int] = {}
+        vfx_list: List[str] = []
         for s in scenes:
-            st = float(s.get("start") or 0)
-            txt = str(s.get("text") or "").strip()
+            txt = str(s.get("text") or s.get("golden_quote") or "").strip()
             if txt:
                 all_spoken.append(txt)
-                if st < 3.5:
-                    hook_parts.append(txt)
             vt, tt = _split_visual_and_text_tags(s.get("tags"))
-            for t in vt + tt:
-                tag_counts[t] = tag_counts.get(t, 0) + 1
+            for t in vt:
+                visual_counts[t] = visual_counts.get(t, 0) + 1
+            for t in tt:
+                text_counts[t] = text_counts.get(t, 0) + 1
+            vfx = str(s.get("vfx_tag") or "").strip()
+            if vfx and vfx not in vfx_list:
+                vfx_list.append(vfx)
 
         full_text = "".join(all_spoken)
-        metrics = _extract_job_metrics(j)
-        top_tags = [k for k, _ in sorted(tag_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:6]]
+        category_hint, spoken_preview = _infer_video_category_and_preview(fname, full_text)
+        if cat_filter:
+            cat_l = category_hint.lower()
+            if cat_filter.startswith("护肤") or cat_filter.startswith("彩妆"):
+                if cat_filter not in cat_l:
+                    continue
+            elif cat_filter not in cat_l and cat_filter not in (fname + " " + full_text).lower():
+                continue
 
-        rows.append({
-            "job_id": j.get("job_id") or "",
+        metrics = _extract_job_metrics(j)
+        merged_counts: Dict[str, int] = dict(visual_counts)
+        for k, v in text_counts.items():
+            merged_counts[k] = merged_counts.get(k, 0) + v
+        top_tags = [k for k, _ in sorted(merged_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:6]]
+        top_visual_tags = [k for k, _ in sorted(visual_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:4]]
+        top_text_tags = [k for k, _ in sorted(text_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:4]]
+
+        row_item: Dict[str, Any] = {
+            "job_id": jid,
             "video_filename": fname,
+            "category_hint": category_hint,
+            "spoken_preview": spoken_preview,
             "created_at": j.get("created_at") or "",
             "scene_count": len(scenes) or int(j.get("scene_count") or 0),
             "total_duration_sec": round(total_dur, 1),
             "spoken_char_count": len(re.sub(r"\s+", "", full_text)),
-            "hook_3s_preview": " ".join(hook_parts)[:120],
+            "hook_3s_preview": precise_hook_3s[:120],
             "top_tags": top_tags,
+            "top_visual_tags": top_visual_tags,
+            "top_text_tags": top_text_tags,
             "social_metrics": {k: v for k, v in metrics.items() if v},
             "_likes_num": _parse_metric_number(metrics.get("likes")),
-        })
+        }
+        if vfx_list:
+            row_item["vfx_tags"] = vfx_list
+        rows.append(row_item)
 
     if sort_by == "likes":
         rows.sort(key=lambda r: (r["_likes_num"], r["created_at"]), reverse=True)
@@ -403,6 +740,114 @@ def tool_list_videos(query: str = "", limit: int = 20, sort_by: str = "newest") 
         "matched_count": len(rows),
         "returned_count": len(result_items),
         "videos": result_items,
+    }
+
+
+def _join_natural_spoken_paragraphs(scenes: List[Dict[str, Any]]) -> str:
+    """
+    Merge per-scene ASR lines into smooth, human-readable natural spoken paragraphs
+    (avoiding shot-by-shot telegraphic line breaks that bias AI into writing choppy fragments).
+    """
+    buf: List[str] = []
+    paras: List[str] = []
+    cur_len = 0
+    for sc in scenes or []:
+        t = re.sub(r"\s+", " ", str(sc.get("text") or sc.get("golden_quote") or "")).strip()
+        if not t:
+            continue
+        buf.append(t)
+        cur_len += len(t)
+        # Start a new paragraph roughly every 70~110 chars at a sentence ending
+        if cur_len >= 72 and t[-1:] in "。！？!?":
+            paras.append("".join(buf))
+            buf = []
+            cur_len = 0
+    if buf:
+        paras.append("".join(buf))
+    return "\n\n".join(paras).strip()
+
+
+def tool_get_spoken_scripts(
+    job_ids: Optional[List[str]] = None,
+    query: str = "",
+    limit: int = 6,
+    sort_by: str = "newest",
+) -> Dict[str, Any]:
+    """
+    Batch-fetch clean, natural-paragraph spoken scripts for 1..15 videos in ONE call
+    (defaulting to pure copywriting view with zero shot-table noise).
+    """
+    from .job_store import get_job, init_job_store
+    from .speech_recognition import extract_precise_hook_3s_text
+    from .viral_patterns import _build_stage_formula
+
+    init_job_store()
+    limit = max(1, min(15, int(limit or 6)))
+    clean_ids = [str(x).strip() for x in (job_ids or []) if str(x).strip()]
+    q = str(query or "").strip().lower()
+    sort_mode = str(sort_by or "newest").strip().lower()
+
+    full_jobs: List[Dict[str, Any]] = []
+    if clean_ids:
+        seen = set()
+        for jid in clean_ids[:limit]:
+            if jid in seen:
+                continue
+            seen.add(jid)
+            j = get_job(jid)
+            if j and j.get("scenes"):
+                full_jobs.append(j)
+    else:
+        candidates = []
+        for s in _load_all_completed_jobs():
+            if q:
+                hay = f"{s.get('video_filename') or ''} {s.get('search_text') or ''}".lower()
+                if q not in hay:
+                    continue
+            metrics = _extract_job_metrics(s)
+            likes_num = _parse_metric_number(metrics.get("likes") or "")
+            candidates.append((likes_num, s))
+        if sort_mode == "likes":
+            candidates.sort(key=lambda pair: pair[0], reverse=True)
+        for _, s in candidates:
+            j = get_job(str(s.get("job_id") or ""))
+            if j and j.get("scenes"):
+                full_jobs.append(j)
+            if len(full_jobs) >= limit:
+                break
+
+    items: List[Dict[str, Any]] = []
+    for job in full_jobs:
+        scenes = job.get("scenes") or []
+        total_dur = max(
+            float(scenes[-1].get("end") or 0),
+            sum(float(s.get("duration") or 0) for s in scenes),
+        ) if scenes else 0.0
+        spoken = _join_natural_spoken_paragraphs(scenes)
+        chars = len(re.sub(r"\s+", "", spoken))
+        cps = round(chars / total_dur, 2) if total_dur >= 1.5 and chars > 0 else 0.0
+        metrics = _extract_job_metrics(job)
+        hook_3s = extract_precise_hook_3s_text(scenes, cutoff_sec=3.0)
+        stage_outline = _build_stage_formula(scenes, _split_visual_and_text_tags)
+        cat_hint, _ = _infer_video_category_and_preview(str(job.get("video_filename") or ""), spoken)
+
+        items.append({
+            "job_id": job.get("job_id") or "",
+            "video_filename": job.get("video_filename") or "",
+            "category_hint": cat_hint,
+            "duration_sec": round(total_dur, 1),
+            "char_count": chars,
+            "speech_cps": cps,
+            "likes": metrics.get("likes") or "",
+            "collects": metrics.get("collects") or "",
+            "hook_3s": hook_3s,
+            "stage_outline": stage_outline,
+            "spoken_script": spoken,
+        })
+
+    return {
+        "returned_count": len(items),
+        "scripts": items,
     }
 
 
@@ -429,13 +874,14 @@ def tool_get_video_storyboard(
     formatted_scenes: List[Dict[str, Any]] = []
     fast_cuts = 0
 
+    rhythm_data = _build_editing_rhythm_data(scenes, total_dur)
     for idx_i, s in enumerate(scenes, start=1):
         s_idx = int(s.get("index") or idx_i)
         start = round(float(s.get("start") or 0), 2)
         end = round(float(s.get("end") or 0), 2)
         dur = round(float(s.get("duration") or max(0.0, end - start)), 2)
         pace = _pace_label(dur)
-        if dur <= 1.2:
+        if dur < 1.5:
             fast_cuts += 1
 
         spoken = str(s.get("text") or "").strip()
@@ -447,17 +893,20 @@ def tool_get_video_storyboard(
 
         if spoken:
             spoken_lines.append(spoken)
-        if start < 3.5:
+        if start < 3.0:
+            from .speech_recognition import extract_precise_hook_3s_text
             golden_3s.append({
                 "index": s_idx,
                 "start": start,
                 "end": end,
                 "duration": dur,
                 "spoken_text": spoken,
+                "hook_3s_exact_text": extract_precise_hook_3s_text([s], cutoff_sec=3.0),
                 "ocr_subtitle": ocr,
                 "visual_tags": visual_tags,
             })
 
+        vfx_tag = str(s.get("vfx_tag") or "").strip()
         item: Dict[str, Any] = {
             "index": s_idx,
             "start": start,
@@ -472,6 +921,8 @@ def tool_get_video_storyboard(
             "has_frame": bool(frame_p and os.path.isfile(frame_p)),
             "has_gif": bool(gif_p and os.path.isfile(gif_p)),
         }
+        if vfx_tag:
+            item["vfx_tag"] = vfx_tag
         if include_scene_paths:
             item["frame_path"] = frame_p
             item["gif_path"] = gif_p
@@ -492,13 +943,43 @@ def tool_get_video_storyboard(
             "scene_count": len(formatted_scenes),
             "total_duration_sec": round(total_dur, 2),
             "avg_scene_duration_sec": avg_dur,
+            "median_scene_duration_sec": rhythm_data["summary"]["median_cut_sec"],
+            "cuts_per_min": rhythm_data["summary"]["cuts_per_min"],
             "fast_cut_count": fast_cuts,
+            "speed_distribution": rhythm_data["summary"]["speed_distribution"],
+            "pacing_pattern": rhythm_data["pacing_arc"]["pattern_summary"],
             "spoken_char_count": spoken_chars,
             "estimated_chars_per_min": speech_cpm,
         },
         "golden_3s_scenes": golden_3s,
         "full_spoken_script": full_spoken,
         "scenes": formatted_scenes,
+    }
+
+
+def tool_get_editing_rhythm(
+    job_id: str = "",
+    video_name: str = "",
+    fps: int = 30,
+) -> Dict[str, Any]:
+    """Return a pure editing-rhythm blueprint for editing AIs (Jianying / CapCut / FFmpeg), decoupled from script copy."""
+    job = _resolve_job_by_id_or_name(job_id=job_id, video_name=video_name)
+    if not job:
+        raise ValueError(f"未找到视频记录（job_id={job_id!r}, video_name={video_name!r}），请先调用 list_videos 查看可用视频。")
+
+    scenes = job.get("scenes") or []
+    total_dur = 0.0
+    if scenes:
+        total_dur = max(
+            float(scenes[-1].get("end") or 0),
+            sum(float(s.get("duration") or 0) for s in scenes),
+        )
+    blueprint = _build_editing_rhythm_data(scenes, total_dur, fps=fps)
+    return {
+        "job_id": job.get("job_id") or "",
+        "video_filename": job.get("video_filename") or "",
+        "usage_note": "纯剪辑节奏参考蓝图（精确下刀时间码、4档快慢切分布、三段节奏曲线与画面动作标签），可直接指导剪映/剪辑 AI 按节拍粗剪卡点，与口播文案完全解耦。",
+        **blueprint,
     }
 
 
@@ -644,8 +1125,18 @@ def _write_saved_scripts_raw(items: List[Dict[str, Any]]) -> None:
         tmp.replace(AI_SCRIPTS_FILE)
 
 
+def get_saved_script_by_id(script_id: str) -> Optional[Dict[str, Any]]:
+    sid = (script_id or "").strip()
+    if not sid:
+        return None
+    for it in _load_saved_scripts_raw():
+        if str(it.get("id") or "") == sid:
+            return it
+    return None
+
+
 def list_saved_scripts(product_name: str = "", query: str = "", limit: int = 30) -> Dict[str, Any]:
-    limit = max(1, min(100, int(limit or 30)))
+    limit = max(1, min(300, int(limit or 30)))
     items = _load_saved_scripts_raw()
     pn = (product_name or "").strip().lower()
     q = (query or "").strip().lower()
@@ -822,7 +1313,11 @@ def export_ai_script_to_excel(script: Dict[str, Any], out_dir: Optional[Path] = 
                 ws.write(row_i, 3, str(sc.get("visual_guide") or ""), fmt_cell)
                 ws.write(row_i, 4, str(sc.get("spoken_text") or ""), fmt_cell)
                 ws.write(row_i, 5, str(sc.get("overlay_text") or ""), fmt_cell)
-                ws.write(row_i, 6, str(sc.get("notes") or ""), fmt_cell)
+                audit_tip = str((sc.get("audit") or {}).get("tip") or "").strip()
+                raw_note = str(sc.get("notes") or "").strip()
+                merged_note = f"{audit_tip}\n{raw_note}".strip() if (audit_tip and (sc.get("audit") or {}).get("status") in ("over", "tight")) else (raw_note or audit_tip)
+                note_fmt = fmt_warn if (sc.get("audit") or {}).get("status") == "over" else fmt_cell
+                ws.write(row_i, 6, merged_note, note_fmt)
 
                 gif_p, frame_p = _resolve_ref_media_for_shot(
                     str(sc.get("ref_job_id") or ""),
@@ -895,6 +1390,149 @@ def export_ai_script_to_excel(script: Dict[str, Any], out_dir: Optional[Path] = 
     return out_path
 
 
+def _audit_script_shootability(
+    clean_scenes: List[Dict[str, Any]],
+    clean_spoken: str,
+    forbidden_raw: str = "",
+    source_jobs: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """
+    Audit per-shot spoken duration vs planned shot length, missing visual directions,
+    and per-shot forbidden words so AI scripts are genuinely shootable on set.
+    """
+    # Derive realistic speech rate (chars/sec) from reference video(s) when available
+    ref_cps_list: List[float] = []
+    for job in (source_jobs or []):
+        sc_list = job.get("scenes") or []
+        if not sc_list:
+            continue
+        tot_d = max(
+            float(sc_list[-1].get("end") or 0),
+            sum(float(s.get("duration") or 0) for s in sc_list),
+        )
+        tot_c = sum(
+            len(re.sub(r"[\s，,。！？!?；;、:：\"'“”‘’()（）\-—]+", "", str(s.get("text") or "")))
+            for s in sc_list
+        )
+        if tot_d >= 3.0 and tot_c >= 15:
+            ref_cps_list.append(tot_c / tot_d)
+
+    if ref_cps_list:
+        avg_ref = sum(ref_cps_list) / len(ref_cps_list)
+        target_cps = round(max(3.8, min(5.5, avg_ref)), 2)
+    else:
+        target_cps = 4.4
+
+    ok_cnt = 0
+    tight_cnt = 0
+    over_cnt = 0
+    missing_vis_cnt = 0
+    issues: List[str] = []
+
+    for idx, sc in enumerate(clean_scenes, start=1):
+        shot_no = sc.get("shot_no") or idx
+        spoken = str(sc.get("spoken_text") or "").strip()
+        vis = str(sc.get("visual_guide") or "").strip()
+        overlay = str(sc.get("overlay_text") or "").strip()
+        chars = len(re.sub(r"[\s，,。！？!?；;、:：\"'“”‘’()（）\-—]+", "", spoken))
+        est_sec = round(chars / target_cps, 1) if chars > 0 else 0.0
+
+        dur_sec = 0.0
+        try:
+            dur_val = sc.get("duration_sec")
+            if dur_val not in (None, ""):
+                dur_sec = float(str(dur_val).lower().replace("s", "").replace("秒", "").strip())
+        except Exception:
+            dur_sec = 0.0
+
+        shot_hits = _check_forbidden_hits(f"{spoken} {overlay}", forbidden_raw) if forbidden_raw else []
+        missing_vis = not bool(vis)
+        if missing_vis:
+            missing_vis_cnt += 1
+
+        status = "ok"
+        over_sec = 0.0
+        cut_chars = 0
+        tip = "🟢 时长刚好"
+
+        if dur_sec > 0 and chars > 0:
+            diff = est_sec - dur_sec
+            if est_sec > dur_sec * 1.25 and diff >= 0.6:
+                status = "over"
+                over_sec = round(diff, 1)
+                cut_chars = max(2, int(round(over_sec * target_cps)))
+                tip = f"🔴 超时 +{over_sec}s（{chars}字需约{est_sec}s），建议精简 {cut_chars} 字"
+                over_cnt += 1
+                issues.append(f"#{shot_no} 规划 {dur_sec:.1f}s 但写了 {chars} 字（约需 {est_sec}s），超长 +{over_sec}s，建议精简 {cut_chars} 字")
+            elif est_sec > dur_sec * 1.08 and diff >= 0.3:
+                status = "tight"
+                over_sec = round(diff, 1)
+                cut_chars = max(1, int(round(over_sec * target_cps)))
+                tip = f"🟡 略紧（{chars}字需约{est_sec}s），建议加快语速或减 {cut_chars} 字"
+                tight_cnt += 1
+            else:
+                ok_cnt += 1
+        else:
+            ok_cnt += 1
+            if chars == 0:
+                tip = "🟢 无口播空镜"
+
+        if missing_vis:
+            issues.append(f"#{shot_no} 缺少画面拍摄指导（visual_guide）")
+        if shot_hits:
+            issues.append(f"#{shot_no} 命中产品禁用词：{'、'.join(shot_hits)}")
+
+        sc["audit"] = {
+            "status": status,
+            "chars": chars,
+            "est_read_sec": est_sec,
+            "planned_sec": round(dur_sec, 1) if dur_sec > 0 else 0.0,
+            "over_sec": over_sec,
+            "suggest_cut_chars": cut_chars,
+            "missing_visual": missing_vis,
+            "forbidden_hits": shot_hits,
+            "tip": tip,
+        }
+
+    total_shots = len(clean_scenes)
+    passed = (over_cnt == 0 and missing_vis_cnt == 0)
+    revision_hint = ""
+    if over_cnt > 0:
+        revision_hint = (
+            f"检测到 {over_cnt} 个分镜口播超长（按 {target_cps} 字/秒核算演员念不完），"
+            "建议精简对应分镜字数或拉长镜头时长后再保存一版定稿。"
+        )
+    elif missing_vis_cnt > 0:
+        revision_hint = f"有 {missing_vis_cnt} 个分镜缺少画面拍摄指导，建议补齐以方便进棚拍摄。"
+
+    return {
+        "passed": passed,
+        "target_cps": target_cps,
+        "total_shots": total_shots,
+        "ok_count": ok_cnt,
+        "tight_count": tight_cnt,
+        "over_count": over_cnt,
+        "missing_visual_count": missing_vis_cnt,
+        "issues": issues[:12],
+        "revision_hint": revision_hint,
+    }
+
+
+def _resolve_forbidden_words(product_name: str) -> str:
+    """Resolve forbidden words for a product: prefer exact name match (even if empty); only fall back to fuzzy if no exact match exists."""
+    clean_prod = (product_name or "").strip()
+    if not clean_prod:
+        return ""
+    prof = list_product_profiles(query=clean_prod)
+    prods = prof.get("products") or []
+    for p in prods:
+        if str(p.get("name") or "").strip().lower() == clean_prod.lower():
+            return str(p.get("forbidden") or "")
+    if prods:
+        return str(prods[0].get("forbidden") or "")
+    return ""
+
+
 def save_new_script(
     title: str,
     spoken_script: str = "",
@@ -902,7 +1540,9 @@ def save_new_script(
     scenes: Optional[List[Dict[str, Any]]] = None,
     source_job_ids: Optional[List[str]] = None,
     hook_strategy: str = "",
-    export_format: str = "excel",
+    export_format: str = "none",
+    mimic_pct: Optional[int] = None,
+    primary_job_id: str = "",
 ) -> Dict[str, Any]:
     clean_title = (title or "").strip()
     if not clean_title:
@@ -914,10 +1554,10 @@ def save_new_script(
             if not isinstance(sc, dict):
                 continue
             clean_scenes.append({
-                "shot_no": sc.get("shot_no") or i,
+                "shot_no": sc.get("shot_no") or sc.get("scene_no") or i,
                 "duration_sec": sc.get("duration_sec", ""),
-                "visual_guide": str(sc.get("visual_guide") or "").strip(),
-                "spoken_text": str(sc.get("spoken_text") or "").strip(),
+                "visual_guide": str(sc.get("visual_guide") or sc.get("visual_action") or "").strip(),
+                "spoken_text": str(sc.get("spoken_text") or sc.get("text") or "").strip(),
                 "overlay_text": str(sc.get("overlay_text") or "").strip(),
                 "ref_job_id": str(sc.get("ref_job_id") or "").strip(),
                 "ref_scene_index": sc.get("ref_scene_index"),
@@ -928,42 +1568,74 @@ def save_new_script(
     if not clean_spoken and clean_scenes:
         clean_spoken = "\n".join(s["spoken_text"] for s in clean_scenes if s["spoken_text"])
     if not clean_spoken and not clean_scenes:
-        raise ValueError("spoken_script 和 scenes 不能同时为空")
+        raise ValueError("spoken_script 不能为空")
 
     # Automatic forbidden-word audit against matching Product Profile
     clean_prod = (product_name or "").strip()
-    forbidden_raw = ""
-    if clean_prod:
-        prof = list_product_profiles(query=clean_prod)
-        for p in prof.get("products") or []:
-            if p["name"].lower() == clean_prod.lower():
-                forbidden_raw = p.get("forbidden") or ""
-                break
-        if not forbidden_raw and prof.get("products"):
-            forbidden_raw = prof["products"][0].get("forbidden") or ""
+    forbidden_raw = _resolve_forbidden_words(clean_prod)
 
     audit_blob = clean_spoken + "\n" + "\n".join(
         f"{s['spoken_text']} {s['overlay_text']}" for s in clean_scenes
     )
     forbidden_hits = _check_forbidden_hits(audit_blob, forbidden_raw)
 
+    src_ids = [str(x).strip() for x in (source_job_ids or []) if str(x).strip()]
+    clean_primary_id = str(primary_job_id or "").strip()
+    if clean_primary_id and clean_primary_id not in src_ids:
+        src_ids.insert(0, clean_primary_id)
+    src_jobs: List[Dict[str, Any]] = []
+    src_names: List[str] = []
+    for jid in src_ids:
+        job = _resolve_job_by_id_or_name(job_id=jid)
+        if job:
+            src_jobs.append(job)
+            if job.get("video_filename"):
+                src_names.append(str(job["video_filename"]))
+
+    # Only run per-shot shootability audit when explicit shooting scenes are provided;
+    # keep pure spoken-script saves crisp and distraction-free.
+    shootability_audit = None
+    target_cps = 4.5
+    if clean_scenes:
+        shootability_audit = _audit_script_shootability(
+            clean_scenes,
+            clean_spoken,
+            forbidden_raw=forbidden_raw,
+            source_jobs=src_jobs,
+        )
+        target_cps = float(shootability_audit.get("target_cps") or 4.5)
+    elif src_jobs:
+        cps_list = []
+        for job in src_jobs:
+            sl = job.get("scenes") or []
+            if not sl:
+                continue
+            td = max(float(sl[-1].get("end") or 0), sum(float(s.get("duration") or 0) for s in sl))
+            tc = sum(len(re.sub(r"\s+", "", str(s.get("text") or ""))) for s in sl)
+            if td >= 3.0 and tc >= 15:
+                cps_list.append(tc / td)
+        if cps_list:
+            target_cps = round(max(3.8, min(5.5, sum(cps_list) / len(cps_list))), 2)
+
     char_count = len(re.sub(r"\s+", "", clean_spoken))
-    est_dur = round(char_count / 4.2, 1) if char_count > 0 else round(
+    est_dur = round(char_count / target_cps, 1) if char_count > 0 else round(
         sum(float(s.get("duration_sec") or 0) for s in clean_scenes if str(s.get("duration_sec") or "").replace(".", "", 1).isdigit()),
         1,
     )
 
-    src_ids = [str(x).strip() for x in (source_job_ids or []) if str(x).strip()]
-    src_names: List[str] = []
-    for jid in src_ids:
-        job = _resolve_job_by_id_or_name(job_id=jid)
-        if job and job.get("video_filename"):
-            src_names.append(str(job["video_filename"]))
+    clean_mimic: Optional[int] = None
+    if mimic_pct is not None and str(mimic_pct).strip() != "":
+        try:
+            clean_mimic = max(0, min(100, int(round(float(mimic_pct)))))
+        except Exception:
+            clean_mimic = None
 
     record: Dict[str, Any] = {
         "id": f"script_{int(time.time())}_{uuid.uuid4().hex[:6]}",
         "title": clean_title,
         "product_name": clean_prod,
+        "mimic_pct": clean_mimic,
+        "primary_job_id": clean_primary_id,
         "hook_strategy": (hook_strategy or "").strip(),
         "spoken_script": clean_spoken,
         "scenes": clean_scenes,
@@ -973,6 +1645,7 @@ def save_new_script(
         "est_duration_sec": est_dur,
         "scene_count": len(clean_scenes),
         "forbidden_hits": forbidden_hits,
+        "shootability_audit": shootability_audit,
         "export_paths": {},
         "created_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
     }
@@ -990,22 +1663,95 @@ def save_new_script(
         items.insert(0, record)
         _write_saved_scripts_raw(items[:300])
 
-    return {
+    resp_payload: Dict[str, Any] = {
         "ok": True,
         "script_id": record["id"],
         "title": record["title"],
         "product_name": record["product_name"],
         "char_count": char_count,
         "est_duration_sec": est_dur,
-        "scene_count": len(clean_scenes),
         "forbidden_hits": forbidden_hits,
         "compliance_passed": len(forbidden_hits) == 0,
-        "export_paths": export_paths,
         "message": (
-            f"已保存新脚本「{clean_title}」"
-            + (f"（⚠️ 注意命中禁用词：{', '.join(forbidden_hits)}）" if forbidden_hits else "（已通过禁用词合规检查）")
+            f"已保存纯口播脚本「{clean_title}」（{char_count} 字 · 约 {est_dur}s）"
+            + (f"，⚠️ 注意命中禁用词：{', '.join(forbidden_hits)}" if forbidden_hits else "，已通过禁用词合规检查")
         ),
     }
+    if clean_mimic is not None:
+        resp_payload["mimic_pct"] = clean_mimic
+    if shootability_audit is not None:
+        resp_payload["scene_count"] = len(clean_scenes)
+        resp_payload["shootability_audit"] = shootability_audit
+    if export_paths:
+        resp_payload["export_paths"] = export_paths
+    return resp_payload
+
+
+def update_saved_script(
+    script_id: str,
+    title: Optional[str] = None,
+    spoken_script: Optional[str] = None,
+    hook_strategy: Optional[str] = None,
+    save_as_new: bool = False,
+) -> Dict[str, Any]:
+    """Update an existing AI script in-place or save a tweaked copy as a new script."""
+    sid = str(script_id or "").strip()
+    if not sid:
+        raise ValueError("缺少 script_id")
+    with _SCRIPTS_IO_LOCK:
+        items = _load_saved_scripts_raw()
+        target_idx = next((i for i, it in enumerate(items) if it.get("id") == sid), -1)
+        if target_idx < 0:
+            raise ValueError("未找到对应脚本记录")
+        base = dict(items[target_idx])
+        new_title = (title if title is not None else base.get("title") or "").strip() or "未命名脚本"
+        new_spoken = (spoken_script if spoken_script is not None else base.get("spoken_script") or "").strip()
+        new_strategy = (hook_strategy if hook_strategy is not None else base.get("hook_strategy") or "").strip()
+
+        prod_name = str(base.get("product_name") or "").strip()
+        forbidden_raw = _resolve_forbidden_words(prod_name)
+        legacy_scenes = [dict(sc) for sc in (base.get("scenes") or []) if isinstance(sc, dict)]
+        check_blob = new_spoken + "\n" + "\n".join(
+            f"{sc.get('spoken_text') or ''} {sc.get('overlay_text') or ''}" for sc in legacy_scenes
+        )
+        hits = _check_forbidden_hits(check_blob, forbidden_raw)
+        chars = len(re.sub(r"\s+", "", new_spoken))
+        est_dur = round(chars / 4.5, 1) if chars > 0 else 0.0
+
+        updated = dict(base)
+        updated["title"] = new_title
+        updated["spoken_script"] = new_spoken
+        updated["hook_strategy"] = new_strategy
+        updated["char_count"] = chars
+        updated["est_duration_sec"] = est_dur
+        updated["forbidden_hits"] = hits
+        updated["export_paths"] = {}
+        updated.pop("exported_files", None)
+        if legacy_scenes:
+            src_jobs = [
+                j for jid in (base.get("source_job_ids") or [])
+                for j in [_resolve_job_by_id_or_name(job_id=str(jid))]
+                if j
+            ]
+            audit_summary = _audit_script_shootability(
+                legacy_scenes,
+                new_spoken,
+                forbidden_raw=forbidden_raw,
+                source_jobs=src_jobs,
+            )
+            updated["scenes"] = legacy_scenes
+            updated["shootability_audit"] = audit_summary
+        else:
+            updated.pop("shootability_audit", None)
+
+        if save_as_new:
+            updated["id"] = f"script_{int(time.time())}_{uuid.uuid4().hex[:6]}"
+            updated["created_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+            items.insert(0, updated)
+        else:
+            items[target_idx] = updated
+        _write_saved_scripts_raw(items[:300])
+        return {"ok": True, "script": updated}
 
 
 # =============================================================================
@@ -1016,19 +1762,47 @@ MCP_TOOLS: List[Dict[str, Any]] = [
     {
         "name": "list_videos",
         "description": (
-            "浏览或搜索 SceneGIF 本地已拆解的爆款视频库。返回每条视频的 job_id、文件名、时长、镜数、"
-            "前3秒钩子预览、高频画面/文案标签及抖音/小红书点赞评论收藏等互动数据。"
-            "写新脚本前请优先调用此工具挑选参考爆款。"
+            "浏览或按品类筛选 SceneGIF 本地已拆解的视频库。返回每条视频的 job_id、文件名、强证据品类线索（category_hint，如 护肤-精华油 / 彩妆-底妆 / 待核验 / 未知）、"
+            "含产品词的口播摘要（spoken_preview）、时长、镜数、前3秒钩子与互动数据。写稿选参考前先用此工具按品类初筛，避免护肤与彩妆混串。"
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
+                "category": {
+                    "type": "string",
+                    "description": "推荐，按品类初筛（如 '护肤'、'护肤-精华油'、'护肤-眼部护理'、'彩妆-底妆'、'彩妆-定妆'）",
+                },
                 "query": {"type": "string", "description": "可选，按视频名、口播台词或标签模糊搜索"},
                 "limit": {"type": "integer", "description": "返回条数（默认 20，最大 100）", "default": 20},
                 "sort_by": {
                     "type": "string",
                     "enum": ["newest", "likes", "scenes"],
-                    "description": "排序方式：newest(最新)、likes(点赞最高)、scenes(镜头最多)",
+                    "description": "排序方式：newest(最新，默认)、likes(点赞最高)、scenes(镜头最多)",
+                    "default": "newest",
+                },
+            },
+        },
+    },
+    {
+        "name": "get_spoken_scripts",
+        "description": (
+            "【写口播文案首选】一次批量读取 1~15 条爆款视频的完整自然段口播正文（spoken_script）、时长、字数、语速、点赞数、"
+            "精准前3秒钩子与宏观结构大纲，默认不含逐镜碎片数据，最适合通读原片口吻与网感、进行「一主多辅」口播创作。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "job_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "可选，指定要批量读取全文的视频 job_id 列表（推荐传 1~5 个）",
+                },
+                "query": {"type": "string", "description": "可选，按关键词批量检索同类视频完整口播"},
+                "limit": {"type": "integer", "description": "最多返回条数（1~15，默认 6）", "default": 6},
+                "sort_by": {
+                    "type": "string",
+                    "enum": ["newest", "likes"],
+                    "description": "未传 job_ids 时的排序方式：newest(最近拆解优先，默认) 或 likes(点赞优先)",
                     "default": "newest",
                 },
             },
@@ -1046,6 +1820,41 @@ MCP_TOOLS: List[Dict[str, Any]] = [
                 "job_id": {"type": "string", "description": "视频任务 ID（来自 list_videos）"},
                 "video_name": {"type": "string", "description": "可选，若不知道 job_id 可传视频名关键词模糊匹配"},
                 "include_scene_paths": {"type": "boolean", "description": "是否附带本地静图/GIF路径（默认 false）", "default": False},
+            },
+        },
+    },
+    {
+        "name": "get_editing_rhythm",
+        "description": (
+            "导出某条视频的「纯剪辑节奏蓝图」（专为剪映 / 剪辑 AI 卡点与粗剪参考设计，不含冗长原文案，与写文案完全解耦）："
+            "包含 4 档快慢切分布（快切<1.5s / 偏快1.5~3s / 常规3~5s / 长镜头>5s）、中位与平均镜长、每分钟切镜频率、"
+            "前/中/后三段节奏曲线、快慢切拐点、机器可直接读取的 cut_timestamps_sec / cut_durations_sec 数组及逐刀时间码。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "job_id": {"type": "string", "description": "视频任务 ID（来自 list_videos）"},
+                "video_name": {"type": "string", "description": "可选，视频名关键词模糊匹配"},
+                "fps": {"type": "integer", "description": "时间码换算参考帧率（默认 30，可选 24/25/30/60）", "default": 30},
+            },
+        },
+    },
+    {
+        "name": "analyze_viral_patterns",
+        "description": (
+            "批量聚合分析多条【同品类已核验】爆款视频的共同规律（2~50条），返回前3秒钩子、结构公式、关键节点秒数、剪辑节奏、语速密度与口播语感样本。"
+            "写稿调用时务必仅传入已复核同品类的 job_ids，严禁跨大类（如护肤混彩妆）聚合。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "job_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "可选，指定要聚合分析的视频 job_id 列表；留空则按 query 筛选全库",
+                },
+                "query": {"type": "string", "description": "可选，按关键词筛选同品类/同品牌视频（如 '林清轩'、'眼霜'、'精华油'）"},
+                "limit": {"type": "integer", "description": "最多分析条数（默认 30，最大 100）", "default": 30},
             },
         },
     },
@@ -1102,14 +1911,15 @@ MCP_TOOLS: List[Dict[str, Any]] = [
         "name": "save_product_profile",
         "description": (
             "在 SceneGIF 本地产品档案库中新建或更新一个产品档案（支持多产品共存）。"
-            "当用户把产品详情页文字、PDF 卖点资料发给你时，可直接提炼结构化 5 字段调用此工具入库，软件界面实时同步显示。"
+            "当用户把产品详情页文字、截图、抖音商品卡链接（先调 fetch_douyin_product_card）发给你时，"
+            "可直接提炼结构化字段调用此工具入库，软件界面实时同步显示。"
         ),
         "inputSchema": {
             "type": "object",
             "required": ["name"],
             "properties": {
                 "name": {"type": "string", "description": "产品名称（必填，如「绿瓶抗老精华油」）"},
-                "category": {"type": "string", "description": "品牌或品类标签（如「护肤-精华油」）"},
+                "category": {"type": "string", "description": "精准细分品类（如「护肤-精华油」「护肤-眼部护理」「彩妆-底妆」「彩妆-定妆」）"},
                 "aliases": {"type": "string", "description": "常用简称/别称（逗号分隔，如「绿瓶,小绿瓶」）"},
                 "audience": {"type": "string", "description": "目标人群与核心痛点"},
                 "points": {"type": "string", "description": "核心卖点、成分与差异化优势"},
@@ -1120,46 +1930,53 @@ MCP_TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "save_new_script",
+        "name": "fetch_douyin_product_card",
         "description": (
-            "将写好的新口播文案或逐镜拍摄分镜脚本保存到 SceneGIF「AI 新脚本」库中，自动执行关联产品禁用词合规体检，"
-            "并可一键导出带原爆款参考动图的拍摄分镜 Excel (.xlsx) 或纯口播 TXT 文件。"
+            "解析用户发来的抖音商品卡链接或商品分享口令：提取公开商品标题、价格、参数与详情页图片，并自动调用本地 OCR 识别详情图中的成分卖点。"
+            "拿到返回内容后，请立即提炼结构化字段并调用 save_product_profile 写入产品档案。"
+            "若链接因登录墙/风控受限（blocked_by_login=true），请如实提示用户直接把商品详情页截图或卖点文字发给你即可写入。"
         ),
         "inputSchema": {
             "type": "object",
-            "required": ["title"],
+            "required": ["url_or_text"],
             "properties": {
-                "title": {"type": "string", "description": "新脚本标题（如「精华油-熬夜痛点反差版」）"},
+                "url_or_text": {"type": "string", "description": "抖音商品卡链接（haohuo.jinritemai.com / v.douyin.com）或完整商品分享口令"},
+                "run_ocr": {"type": "boolean", "description": "是否对详情页图片跑本地 OCR 提炼图内卖点（默认 true）", "default": True},
+                "max_images": {"type": "integer", "description": "最多识别几张详情图（默认 5，最大 8）", "default": 5},
+            },
+        },
+    },
+    {
+        "name": "save_new_script",
+        "description": (
+            "保存写好的自然段纯口播新脚本到 SceneGIF「AI 新脚本」库中，自动完成字数/预计时长统计与关联产品禁用词体检。"
+            "默认只保存纯正文（spoken_script，自然分段，不要拆成碎句、不要画表、不要导出 Excel）；仅在用户明确要求拍摄分镜表时才传 scenes。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "required": ["title", "spoken_script"],
+            "properties": {
+                "title": {"type": "string", "description": "简短归档标题标签（如「谷雨精华油｜秋冬反常识养肤版」），不要照搬正文第一句台词当标题"},
+                "spoken_script": {"type": "string", "description": "完整、自然分段的口播正文（像真人面对镜头流畅讲完，不要一句一行硬拆碎句，不要加镜号和表格，不要在正文里重复标题）"},
                 "product_name": {"type": "string", "description": "关联的产品档案名称（用于自动做禁用词检查和归类）"},
-                "hook_strategy": {"type": "string", "description": "前3秒钩子策略与创作思路简述"},
-                "spoken_script": {"type": "string", "description": "完整的纯口播提词版文案（自然换行，一句一行）"},
-                "scenes": {
-                    "type": "array",
-                    "description": "可选，逐镜新拍摄分镜列表；填写 ref_job_id 与 ref_scene_index 后导出 Excel 会自动嵌入原爆款参考动图",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "shot_no": {"type": "integer", "description": "镜号（1, 2, 3...）"},
-                            "duration_sec": {"type": "number", "description": "建议时长（秒）"},
-                            "visual_guide": {"type": "string", "description": "新画面拍摄与动作指导"},
-                            "spoken_text": {"type": "string", "description": "本镜对应的口播台词"},
-                            "overlay_text": {"type": "string", "description": "建议屏幕花字/贴片文案"},
-                            "ref_job_id": {"type": "string", "description": "可选，参考的原爆款视频 job_id"},
-                            "ref_scene_index": {"type": "integer", "description": "可选，参考的原爆款镜号（用于自动贴参考动图）"},
-                            "notes": {"type": "string", "description": "编导备注/音效/灯光提示"},
-                        },
-                    },
-                },
+                "mimic_pct": {"type": "integer", "description": "可选，本次创作使用的模仿度（0~100）"},
+                "primary_job_id": {"type": "string", "description": "可选，本次参考的主稿视频 job_id"},
+                "hook_strategy": {"type": "string", "description": "推荐必填：用 1 句话写明「主稿《原片名》｜沿用前3秒「原句」+ 核心改写思路」，方便用户在软件里对照核验"},
                 "source_job_ids": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "参考的原爆款视频 job_id 列表",
+                    "description": "可选，参考的原爆款视频 job_id 列表",
                 },
                 "export_format": {
                     "type": "string",
                     "enum": ["none", "txt", "excel", "both"],
-                    "description": "是否同时导出本地文件（默认 excel，推荐导出带参考动图的拍摄分镜表）",
-                    "default": "excel",
+                    "description": "默认 none（只保存纯脚本到软件，不自动生成表格）；仅用户明确要求导出文件时使用",
+                    "default": "none",
+                },
+                "scenes": {
+                    "type": "array",
+                    "description": "可选，仅当用户明确要求拍摄分镜表时才填写；纯口播写稿请留空",
+                    "items": {"type": "object"},
                 },
             },
         },
@@ -1177,6 +1994,20 @@ MCP_TOOLS: List[Dict[str, Any]] = [
         },
     },
 ]
+
+# Attach standard MCP 2025-03-26 tool annotations so clients (ChatGPT / Claude / Codex)
+# can auto-approve safe read-only tools without nagging the user on every lookup.
+_MCP_WRITE_TOOLS = {"save_product_profile", "save_new_script"}
+_MCP_NETWORK_TOOLS = {"fetch_douyin_product_card"}
+for _t in MCP_TOOLS:
+    _tname = _t.get("name") or ""
+    _is_write = _tname in _MCP_WRITE_TOOLS
+    _t["annotations"] = {
+        "readOnlyHint": not _is_write,
+        "destructiveHint": False,
+        "idempotentHint": not _is_write,
+        "openWorldHint": _tname in _MCP_NETWORK_TOOLS,
+    }
 
 MCP_PROMPTS: List[Dict[str, Any]] = [
     {
@@ -1234,27 +2065,31 @@ def _get_prompt_messages(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]
 
     if name == "rewrite_single_viral":
         vq = str(args.get("video_query") or "").strip()
-        text = (
-            f"请作为资深短视频爆款编导，调用 SceneGIF MCP 工具完成单条爆款 1:1 换品仿写：\n"
-            f"1. 调用 list_videos(query={vq!r}) 找到目标视频，再用 get_video_storyboard 读取完整分镜骨架与节奏；\n"
-            f"2. 调用 get_scene_frames 查看前 3 秒钩子镜头（如 [1, 2, 3]）确认真实画面构图；\n"
-            f"3. {prod_hint}\n"
-            f"4. 严格保留原片的钩子逻辑、情绪转折和总字数（±10% 以内），严禁残留原竞品品牌名与专利成分，严格避开禁用词；\n"
-            f"5. 同时输出「纯口播提词版」与「逐镜新拍摄分镜表」（标注 ref_job_id 与 ref_scene_index 以便关联参考动图），确认满意后可调用 save_new_script 保存并导出 Excel。"
+        is_job_id = bool(re.match(r"^[0-9a-f]{8}-[0-9a-f-]{27}$", vq, re.I))
+        step2 = (
+            f"2. 调用 get_spoken_scripts(job_ids=[{vq!r}]) 通读该视频完整口播正文，核验其主推产品是否与目标产品同大类且同细分赛道（跨类、混类或无法判断请直接提醒换稿，不要硬写）；\n"
+            if is_job_id else
+            f"2. 调用 list_videos(query={vq!r}, limit=20) 按同大类与细分赛道初筛，再调 get_spoken_scripts(job_ids=[...]) 通读复核主推产品，剔除跨类或不明参考；\n"
         )
-        return {"description": "单条 1:1 爆款换品仿写", "messages": [{"role": "user", "content": {"type": "text", "text": text}}]}
+        text = (
+            f"请作为资深带货编导，调用 SceneGIF MCP 完成单条同品类口播重写：\n"
+            f"1. {prod_hint}先锁定大类（护肤/彩妆）及细分剂型或赛道；\n"
+            f"{step2}"
+            f"3. 保持同品类主稿的口语网感、情绪转折和节奏，用目标产品卖点重写，严禁混入跨类话术、严禁残留竞品词与违禁词；\n"
+            f"4. 只输出自然分段的口播正文（不标镜头、不制表），复核品类后调用 save_new_script(..., export_format='none') 保存纯正文。"
+        )
+        return {"description": "单条同品类换品写口播", "messages": [{"role": "user", "content": {"type": "text", "text": text}}]}
 
     if name == "fuse_multi_virals":
         topic = str(args.get("topic") or "").strip()
         text = (
-            f"请作为年消耗千万级短视频编导总监，调用 SceneGIF MCP 工具做多条爆款融梗创作：\n"
-            f"1. 调用 list_videos(query={topic!r}, sort_by='likes', limit=8) 挑选 3~5 条高赞爆款，逐条调用 get_video_storyboard 拉取分镜骨架；\n"
-            f"2. {prod_hint}\n"
-            f"3. 先用简洁表格对比这几条爆款的前 3 秒钩子、中段信任/实测与结尾转化共性；\n"
-            f"4. 融梗输出 3 版不同切入点的新脚本（每版包含：钩子策略 + 纯口播提词版 + 逐镜拍摄分镜），严守禁用词红线；\n"
-            f"5. 询问用户偏好哪一版，并支持一键调用 save_new_script 导出带参考动图的拍摄 Excel。"
+            f"请作为资深带货编导，调用 SceneGIF MCP 做同品类「一主多辅」口播创作：\n"
+            f"1. {prod_hint}先锁定大类（护肤/彩妆）及细分剂型或赛道；\n"
+            f"2. 调用 list_videos(category={topic!r}, limit=20) 按同品类初筛，再用 get_spoken_scripts(job_ids=[...]) 通读复核每条主推产品，仅保留大类和细分赛道均一致的参考，跨类、混类或无法判断的一律剔除，无合格参考先询问；\n"
+            f"3. 选 1 条最契合的合格稿作【主稿】定整篇口吻与节奏，其余合格稿仅借说服角度（严禁分段硬拼），正文严禁混入跨类痛点/场景/功效/转化话术；\n"
+            f"4. 只输出自然分段的完整口播正文（不标镜头、不制表、写完默读润色），保存调用 save_new_script(..., export_format='none')，仅记录实际合格参考 ID。"
         )
-        return {"description": "多条爆款融梗写新片", "messages": [{"role": "user", "content": {"type": "text", "text": text}}]}
+        return {"description": "同品类多条一主多辅写口播", "messages": [{"role": "user", "content": {"type": "text", "text": text}}]}
 
     if name == "assemble_from_favorites":
         tag = str(args.get("tag") or "").strip()
@@ -1294,6 +2129,16 @@ def _dispatch_tool_call(tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
             query=str(a.get("query") or ""),
             limit=int(a.get("limit") or 20),
             sort_by=str(a.get("sort_by") or "newest"),
+            category=str(a.get("category") or ""),
+        )
+        return {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=2)}], "isError": False}
+
+    if tool_name == "get_spoken_scripts":
+        res = tool_get_spoken_scripts(
+            job_ids=a.get("job_ids") if isinstance(a.get("job_ids"), list) else None,
+            query=str(a.get("query") or ""),
+            limit=int(a.get("limit") or 6),
+            sort_by=str(a.get("sort_by") or "newest"),
         )
         return {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=2)}], "isError": False}
 
@@ -1302,6 +2147,23 @@ def _dispatch_tool_call(tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
             job_id=str(a.get("job_id") or ""),
             video_name=str(a.get("video_name") or ""),
             include_scene_paths=bool(a.get("include_scene_paths", False)),
+        )
+        return {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=2)}], "isError": False}
+
+    if tool_name == "get_editing_rhythm":
+        res = tool_get_editing_rhythm(
+            job_id=str(a.get("job_id") or ""),
+            video_name=str(a.get("video_name") or ""),
+            fps=int(a.get("fps") or 30),
+        )
+        return {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=2)}], "isError": False}
+
+    if tool_name == "analyze_viral_patterns":
+        from .viral_patterns import analyze_viral_patterns
+        res = analyze_viral_patterns(
+            job_ids=a.get("job_ids") if isinstance(a.get("job_ids"), list) else None,
+            query=str(a.get("query") or ""),
+            limit=int(a.get("limit") or 30),
         )
         return {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=2)}], "isError": False}
 
@@ -1342,6 +2204,15 @@ def _dispatch_tool_call(tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         )
         return {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=2)}], "isError": False}
 
+    if tool_name == "fetch_douyin_product_card":
+        from .product_card_parser import fetch_douyin_product_card
+        res = fetch_douyin_product_card(
+            url_or_text=str(a.get("url_or_text") or ""),
+            run_ocr=bool(a.get("run_ocr", True)),
+            max_images=int(a.get("max_images") or 5),
+        )
+        return {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=2)}], "isError": False}
+
     if tool_name == "save_new_script":
         res = save_new_script(
             title=str(a.get("title") or ""),
@@ -1350,7 +2221,9 @@ def _dispatch_tool_call(tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
             scenes=a.get("scenes"),
             source_job_ids=a.get("source_job_ids"),
             hook_strategy=str(a.get("hook_strategy") or ""),
-            export_format=str(a.get("export_format") or "excel"),
+            export_format=str(a.get("export_format") or "none"),
+            mimic_pct=a.get("mimic_pct"),
+            primary_job_id=str(a.get("primary_job_id") or ""),
         )
         return {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=2)}], "isError": False}
 
@@ -1591,9 +2464,11 @@ def handle_mcp_jsonrpc_message(
                     "version": _read_app_version(),
                 },
                 "instructions": (
-                    "你已连接到用户的本地 SceneGIF 爆款视频拆解与产品档案库。"
-                    "写新文案时建议先调用 list_videos / get_video_storyboard（必要时用 get_scene_frames 查看关键帧）"
-                    "和 list_product_profiles 读取对应产品的卖点与禁用词红线；定稿后可调用 save_new_script 保存并导出拍摄分镜 Excel。"
+                    "你已连接到用户的本地 SceneGIF 爆款视频与产品档案库，请严格区分「口播文案创作」与「拍摄分镜执行」两条线："
+                    "①【默认：同品类纯口播创作】写稿先调 list_product_profiles 读目标产品档案，锁定大类（护肤/彩妆）及细分剂型或赛道。用 list_videos(category=..., limit=20) 按品类初筛，再用 get_spoken_scripts(job_ids=[...]) 通读原稿逐条复核主推产品，仅保留大类和细分赛道均一致的参考，跨类、混类或无法判断的一律剔除（指定参考同样适用，无合格参考先询问）。多条参考采用“一主多辅”，前3秒严格沿用主稿留人钩子句式（禁止前3秒硬塞品牌参数或自编算术设问），严禁分段硬拼；品类隔离优先于模仿度，正文严禁混入跨类话术。写完复核品类并默读润色后，调用 save_new_script(title, spoken_script, product_name, hook_strategy, export_format='none') 保存自然分段纯正文（title写简短归档标签不照搬首句，hook_strategy标明主稿名与借鉴的前3秒原句，只填实际合格参考ID），不要主动画表格或导 Excel。"
+                    "②【品类规律洞察】调用 analyze_viral_patterns 时仅传入已复核同品类的 job_ids，严禁跨类混查。"
+                    "③【仅当用户明确要求拆镜头/做拍摄表/导出剪辑节奏时】再调用 get_video_storyboard、get_scene_frames 或 get_editing_rhythm，或传 scenes 给 save_new_script。"
+                    "④【商品卡自动建产品档案】用户发来抖音商品卡链接/口令时调 fetch_douyin_product_card；拿到商品参数与详情图 OCR 卖点后立即提炼字段（含精准细分品类如 护肤-精华油 / 彩妆-底妆）并调 save_product_profile 入库；若链接受登录限制，提示用户发详情页截图或文字即可直接入库。"
                 ),
             }), new_sid
 

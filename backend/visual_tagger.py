@@ -144,9 +144,16 @@ DEFAULT_PRESET_TAGS: List[Dict[str, Any]] = [
         "builtin": True,
     },
     {
+        "tag": "真人口播",
+        "category": "visual",
+        "prompt": "真人正脸出镜口播讲解（无论是否手持产品），与不露脸的纯产品展示特写区分",
+        "keywords": "口播,真人口播,出镜,面对镜头,讲品",
+        "builtin": True,
+    },
+    {
         "tag": "产品展示",
         "category": "visual",
-        "prompt": "手持产品瓶身/粉饼/礼盒开箱、桌面静物包装特写或满屏产品堆头展示",
+        "prompt": "不露脸手持产品瓶身/粉饼/礼盒开箱、桌面静物包装特写或满屏产品堆头展示",
         "keywords": "礼盒,套装,堆头,开箱,瓶身,包装,正装",
         "builtin": True,
     },
@@ -585,25 +592,61 @@ class _ClipEngine:
 _STRICT_USP_RE = re.compile(
     r"核心成分|有效成分|专利成分|独家成分|大牌成分|贵妇成分|"
     r"独家(?:配方|技术|科技|工艺|专利|专研)|专研(?:成分|配方|技术|科技)|自研(?:成分|技术|科技)|专利(?:技术|工艺|配方)|核心(?:技术|科技|工艺)|"
-    r"(?:添加了|加入了|[内內]含|含有|复配).{0,12}(?:成分|精华|原液|精粹|提取物|胜肽|多肽|微肽|玻色因|麦角硫因|胶原|烟酰胺|角鲨烷|神经酰胺|玻尿酸|视黄醇|A醇|植物油|精油|酵母|松露|酸|肽|素)|"
-    r"发酵原液|麦角硫因|玻色因|PDRN|胜肽|多肽|微肽|烟酰胺|角鲨烷|神经酰胺|重组胶原|胶原蛋白|玻尿酸|透明质酸|视黄醇|A醇|熊果苷|传明酸|虾青素|依克多因|二裂酵母|白松露|孢子油|皂苷|雪松.{0,4}(?:油|精粹|提取)|山参.{0,4}(?:油|精粹|提取)|"
+    r"(?:添加了|加入了|融合了|[内內]含|含有|复配|调配出).{0,14}(?:成分|精华|原液|精粹|提取物|胜肽|多肽|微肽|玻色因|麦角硫因|胶原|烟酰胺|角鲨烷|神经酰胺|玻尿酸|视黄醇|A醇|植物油|精油|油霜|质地|酵母|松露|蜂王浆|虫草|益生元|酸|肽|素)|"
+    r"植物萃取|萃取.{0,6}(?:精油|精华|原液)|蜂王浆|虫草|益生元|发酵原液|麦角硫因|玻色因|PDRN|胜肽|多肽|微肽|烟酰胺|角鲨烷|神经酰胺|重组胶原|胶原蛋白|玻尿酸|透明质酸|视黄醇|A醇|熊果苷|传明酸|虾青素|依克多因|二裂酵母|白松露|孢子油|皂苷|雪松.{0,4}(?:油|精粹|提取)|山参.{0,4}(?:油|精粹|提取)|"
+    r"油霜质地|水油同补|三效合一|多效合一|不用调.{0,3}不用配|抗皱补水|滋润.{0,3}不油腻|清润.{0,3}好吸收|温和.{0,3}好吸收|"
     r"进口植物油|真空包装|真空锁鲜|锁鲜工艺|高活性|微囊包裹|超临界|冷萃工艺|冻干技术|亲油不亲水"
 )
 
 _SCRIPT_REGEX_RULES: Tuple[Tuple[str, re.Pattern], ...] = (
-    ("品类PK", re.compile(r"不要再买|别再买|千万别用|别再用|不要用.{0,5}(?:眼霜|气垫|干?散粉|粉底|面霜|水乳|洁面|面膜|素颜霜|定妆)|不用(?:眼霜|气垫|干?散粉|粉底|遮瑕)|(?:眼霜|干?散粉|气垫)留给|不能天天敷|但油敷|不是普通|不如一滴油|和普通.{0,6}不一样")),
-    ("机制", re.compile(r"拍[0-9一二两三四五]+[单瓶盒件]|拍[0-9一]发[0-9一二三四五六七八九十]+|到手[0-9一二两三四五]+|只要\s*[0-9]+|再?送你?[0-9一二两三四五]+|买.{0,3}送|两位数|大几[百千]|一片才|折下来|全场.{0,3}折|[0零]元.{0,4}带回家|第二[瓶件盒]|礼盒礼袋|专属福利|特批|趁活动|赶紧.{0,2}冲")),
+    ("品类PK", re.compile(
+        r"不要再买|别再买|千万别用|别再用|就别只用|别只用|不要只用|"
+        r"不要用.{0,5}(?:眼霜|气垫|干?散粉|粉底|面霜|水乳|洁面|面膜|素颜霜|定妆)|"
+        r"不用(?:眼霜|气垫|干?散粉|粉底|遮瑕)|(?:眼霜|干?散粉|气垫)留给|"
+        r"不能天天敷|但油敷|不是普通|不如一滴油|和普通.{0,6}不一样|不一样哈|"
+        r"不是用.{1,10}去(?:堵|骗|吹|糊|盖)"
+    )),
+    ("机制", re.compile(
+        r"拍[0-9一二两三四五]+[单瓶盒件套]|拍[0-9一]发[0-9一二三四五六七八九十]+|"
+        r"[0-9]{2,4}一[套瓶盒件罐]|"
+        r"(?:[0-9]+|[一二两三四五六七八九十]+)\s*(?:套|瓶|罐|片|只|支|盒|包|袋|个)(?:同量|正装|替换装|旅行装|试用装|面膜|面霜|精华|眼油|按摩|刮板|爆款)|"
+        r"到手[0-9一二两三四五]+|只要\s*[0-9]+|再?送你?[0-9一二两三四五]+|买.{0,3}送|"
+        r"两位数|大几[百千]|一片才|折下来|全场.{0,3}折|[0零]元.{0,4}带回家|第二[瓶件盒]|"
+        r"替换装|旅行装|试用装|限定礼盒|礼盒发货|礼盒礼袋|好礼|承包.{0,4}(?:一年|一整年|半年)|"
+        r"专属福利|特批|趁活动|周年庆|宠粉|赶紧.{0,2}冲|直播间|买一瓶回去试试|去试试"
+    )),
     ("USP", _STRICT_USP_RE),
-    ("权威背书", re.compile(r"大品牌|值得信赖|明星|演员.{0,6}推荐|代言人|娱乐圈|检测报告|专利|特证|老国货")),
-    ("痛点", re.compile(r"怕.{0,4}老|断崖式.{0,2}老|很显老|分泌.{0,4}变少|踩.{0,2}太多坑|瞎折腾|不会保养|起皮|暗沉|垮脸|脸又?垮|垮到|松弛|松垮|凹陷|下垂|泪沟|眼袋|眼纹|法令纹|大括号|顽固|干痒|敏红|肿痛|眼周.{0,2}问题")),
-    ("情绪", re.compile(r"今年[3456]\d|除了贵|挑不出.{0,3}缺点|我就说.{0,6}偏不听|没人能拒绝|爱惨了|最勾魂|怀疑.{0,2}智商税|非常惊喜")),
-    ("人群", re.compile(r"[2345][05]岁|40\+|30\+|这个年纪|懒得护肤|没时间.{0,3}的用它|干皮|油皮|敏皮|熬夜党|宝妈")),
-    ("需求", re.compile(r"同龄人|年轻好几岁|想要素颜|以油养肤|以油养眼|养好状态")),
+    ("权威背书", re.compile(
+        r"大品牌|值得信赖|明星|演员.{0,6}推荐|代言人|娱乐圈|检测报告|专利|特证|老国货|"
+        r"爆款|很多朋友都在|都在尝试|都在用这个|官旗|官方旗舰店|口碑|回购率"
+    )),
+    ("痛点", re.compile(
+        r"怕.{0,4}老|断崖式.{0,2}老|很显老|分泌.{0,4}变少|踩.{0,2}太多坑|瞎折腾|不会保养|"
+        r"干燥|起皮|暗沉|垮脸|脸又?垮|垮到|松弛|松垮|凹陷|下垂|泪沟|眼袋|黑眼圈|眼纹|细纹|干纹|"
+        r"法令纹|大括号|顽固|干痒|敏红|肿痛|眼周.{0,3}(?:问题|困扰)|卡粉|卡纹|搓泥"
+    )),
+    ("情绪", re.compile(
+        r"今年[3456]\d|除了贵|挑不出.{0,3}缺点|我就说.{0,6}偏不听|没人能拒绝|爱惨了|最勾魂|"
+        r"怀疑.{0,2}智商税|非常惊喜|状态好是真的|我的秘密|脸上打蜡|贴钢化膜|真心推荐|试试它|用这个"
+    )),
+    ("人群", re.compile(
+        r"(?:\d{2}|[二三四五六]十[几多]?)\s*(?:岁|\+|往上|以上)|过了[2345][05]|"
+        r"这个年纪|懒得护肤|没时间.{0,3}的用它|干皮|油皮|敏皮|敏感肌|熬夜党|宝妈|会用.{1,6}的女人"
+    )),
+    ("场景", re.compile(
+        r"日常护肤|日常护理|日常呵护|基础护理|洗完脸直接用|直接用|早上起来|不想化妆|"
+        r"上眼.{0,4}时候|涂在眼周|取适量|冰箱|冰敷|梳妆台|早八|出门前|睡前|暖气房|空调房|换季|秋冬"
+    )),
+    ("需求", re.compile(
+        r"同龄人|年轻好几岁|想要素颜|以油养肤|以油养眼|用油养眼|坚持用眼油|养好状态|"
+        r"妆面服帖|都很服帖|不卡粉|不想.{0,6}干燥|做好.{0,4}护理|眼周肌肤.{0,4}重要|护理很重要|抗皱眼油霜"
+    )),
 )
 
 
 _NEGATED_PAIN_RE = re.compile(
-    r"(?:不那么容易|不容易|不会|不再|不|没|告别|远离|摆脱|改善|抚平|淡化)(?:显老|衰老|松垮|松弛|垮脸|脸垮|暗沉|暗黄|蜡黄|卡粉|浮粉|脱妆|起皮|下垂|眼纹|细纹|干纹|泪沟|眼袋|法令纹|油腻|拔干|敏红|干痒)"
+    r"(?:不那么容易|不容易|不会|不再|不想.{0,6}|却不|不|没|告别|远离|摆脱|改善|抚平|淡化)"
+    r"(?:显老|衰老|松垮|松弛|垮脸|脸垮|暗沉|暗黄|蜡黄|卡粉|浮粉|脱妆|起皮|下垂|眼纹|细纹|干纹|泪沟|眼袋|法令纹|油腻|拔干|干燥|敏红|干痒)"
 )
 
 
@@ -629,9 +672,20 @@ def predict_script_tag_from_text(
     script_tags = [t for t in all_tags if t.get("category") == "script"]
     available_script_names = {t.get("tag") for t in script_tags}
 
-    # Tier 1: Weighted keyword + regex scoring
+    # Tier 1: Weighted keyword + regex scoring (higher specificity breaks ties cleanly)
+    _SCRIPT_PRIORITY = {
+        "品类PK": 9,
+        "机制": 8,
+        "USP": 7,
+        "权威背书": 6,
+        "痛点": 5,
+        "人群": 4,
+        "场景": 3,
+        "情绪": 2,
+        "需求": 1,
+    }
     best_tag = None
-    best_score = 0
+    best_rank = (0, 0)
     for item in script_tags:
         tag_name = item["tag"]
         target_text = pain_safe_text if tag_name == "痛点" else combined
@@ -640,19 +694,25 @@ def predict_script_tag_from_text(
         for rx_tag, rx in _SCRIPT_REGEX_RULES:
             if rx_tag == tag_name and rx.search(target_text):
                 score += 2
-        if score > best_score:
-            best_score = score
-            best_tag = tag_name
+        if score > 0:
+            rank = (score, _SCRIPT_PRIORITY.get(tag_name, 0))
+            if rank > best_rank:
+                best_rank = rank
+                best_tag = tag_name
 
     if best_tag:
         return best_tag
 
-    # Tier 2: Local Qwen3.5-0.8B single-step semantic classification
-    if len(combined) >= 5:
+    # Tier 2: Local GPU / CPU single-step semantic classification (skip tiny <7-char fragments)
+    if len(combined) >= 7:
         try:
             from .text_referee import classify_script_tag_semantic
-            sem_tag = classify_script_tag_semantic(combined, min_prob=0.38)
+            sem_tag = classify_script_tag_semantic(combined, min_prob=0.45)
             if sem_tag == "USP" and not _STRICT_USP_RE.search(combined):
+                sem_tag = None
+            if sem_tag == "痛点" and not any(
+                k in pain_safe_text for k in ("干", "纹", "垮", "老", "黑", "暗", "敏", "油", "堵", "骗", "问题", "困扰", "松", "垂", "疼")
+            ):
                 sem_tag = None
             if sem_tag and (not available_script_names or sem_tag in available_script_names):
                 return sem_tag
@@ -991,17 +1051,123 @@ def _ask_debiased_binary_qwen35_gpu(
     return p_avg >= threshold, p_avg
 
 
+_NEGATED_OBS_CLAUSE_RE = re.compile(
+    r"(?:面部|脸部|人物|画面|手部|眼部)?(?:均?无|没有|未见|未出现|并非|不是)(?:明显|任何|其他)?[^，。；;\n]{0,16}"
+)
+
+
+def _map_visual_obs_to_fixed_tag(obs_text: str) -> Optional[str]:
+    """
+    Deterministically map VisionPsy2-850M's factual 1-sentence HD visual observation into
+    the user's own canonical visual tag taxonomy:
+      痛点展示 / 实验 / 手部使用动作 / 眼部使用动作 / 脸部使用动作 / 效果质地 / 产品展示 / 超级效果
+    """
+    if not obs_text:
+        return None
+    raw = " ".join(str(obs_text).splitlines()).strip()
+    raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.S).strip()
+    if not raw:
+        return None
+
+    # Strip echoed prompt questions & negated clauses first (e.g. "是否有黑线或帽子等特殊标记", "面部无明显黑线")
+    pos = re.sub(r"[^，。；;\n]{0,18}是否(?:有|存在|完整露出)[^，。；;\n：:]{0,24}[：:]?", "", raw)
+    pos = _NEGATED_OBS_CLAUSE_RE.sub("", pos)
+
+    # 1. Visual pain-point (blue surgical cap / black lines or circles drawn under eyes / flaw markers)
+    if re.search(
+        r"黑线|黑色线|黑圈|黑色圈|手术帽|蓝帽|蓝头套|眼袋标注|泪沟标注|法令纹标注|勾勒.*眼|模拟.*黑|画.*黑线|起皮卡粉|泛红瑕疵",
+        pos,
+    ):
+        return "痛点展示"
+
+    # 2. Experiment / side-by-side comparison test
+    if re.search(
+        r"碎纸屑|吸油纸|碘伏|水分仪|酸碱试纸|清水乳化|橘子皮|对比实验|分屏对比|左右对比",
+        pos,
+    ):
+        return "实验"
+
+    # 3. Hand / arm / body skin application (no face close-up)
+    if re.search(
+        r"(?:手背|手臂|手腕|手上|脚背|足部|皮肤上).{0,8}(?:涂抹|抹开|推开|轻拍|按压)|(?:涂抹|抹开|推开).{0,6}(?:手背|手臂|手腕|手上|脚背|足部)",
+        pos,
+    ):
+        return "手部使用动作"
+
+    # 4. Active eye / face application (requires real face/eye + active apply/tap/touch/massage, excluding 捂脸/遮面)
+    is_cover_face = bool(re.search(r"捂脸|遮住脸|遮面|动漫|漫画|二次元", pos))
+    if not is_cover_face:
+        if re.search(
+            r"(?:眼周|眼部|眼下|眼袋|眼角|眼睑|眼睛).{0,10}(?:涂抹|涂|轻拍|轻抚|按压|按摩|轻触|点涂|滚涂|操作|护理|护肤|修饰)|"
+            r"(?:涂抹|轻拍|轻抚|按压|按摩|轻触|点涂|操作|修饰).{0,8}(?:眼周|眼部|眼下|眼袋|眼角|眼睑)",
+            pos,
+        ):
+            return "眼部使用动作"
+        if re.search(
+            r"(?:脸颊|脸部|面部|全脸|额头|下颌|肌肤).{0,10}(?:涂抹|轻拍|轻抚|抚摸|按压|按摩|刮痧|护肤|点涂)|"
+            r"(?:涂抹|轻拍|轻抚|抚摸|按压|按摩|刮痧).{0,8}(?:脸颊|脸部|面部|全脸|肌肤)",
+            pos,
+        ):
+            return "脸部使用动作"
+
+    # 5. Texture / pouring / scooping balm / flowing liquid / droplets / honeycomb
+    # Require genuine texture/flow/scooping/open-jar-balm cues (avoid matching casual packaging shots)
+    if re.search(
+        r"挖取|挖膏|舀出|舀起|金属勺|倾倒|倒出|滴出|滴落|滴管|流动|质地|蜜液|蜂巢|水珠|水滴|拉丝|泡沫|"
+        r"(?:挤出|抹开|涂抹).{0,4}凝胶状|(?:内盛|罐内|粉红色|粉色|白色).{0,4}(?:膏体|膏状)|涂抹.*化妆品|涂抹.*眼霜|粉质产品",
+        pos,
+    ) and not re.search(r"货架|陈列架|展示架|堆头|零售店|礼盒", pos):
+        return "效果质地"
+
+    # 6. Talking-head portrait (`真人口播`): full face clearly visible facing camera (with or without product in hand)
+    # Only reached AFTER pain-point / experiment / active eye-face-hand application / texture checks!
+    no_full_face = bool(re.search(
+        r"未露脸|未完全露脸|并未完全露出|未清晰露出人脸|无面部可见|无明确露脸|看不到脸|不露脸|仅见手部|人物未清晰可见",
+        raw,
+    ))
+    has_full_face = (not no_full_face) and bool(re.search(
+        r"完整露出人脸|人物面部始终清晰可见|人物面部同样清晰|面部清晰可见|面部清晰展示|正脸|面带微笑|面部表情|面对镜头|"
+        r"(?:展示|出现|看见)(?:一位|一名)?(?:年轻)?(?:女性|女子|男性|男子|博主|主播)",
+        pos,
+    ))
+    if not is_cover_face and has_full_face:
+        # Pure glowing bare-skin close-up without holding product still maps to 超级效果
+        if re.search(r"素颜|水光|光泽肌|皮肤光滑|饱满紧致", pos) and not re.search(r"手持|托举|托着|拿着|握着|礼盒|托盘|瓶|罐|产品", pos):
+            return "超级效果"
+        return "真人口播"
+
+    # 7. Concrete product display (no full face: unboxing, opening lid, hands holding bottle/jar/box/set/mask/gua-sha/report)
+    if not is_cover_face and re.search(
+        r"开箱|开盒|开盖|打开.{0,6}(?:罐|瓶|盒|包装)|礼盒|包装盒|包装袋|面膜包装|面膜袋|刮痧板|按摩板|旅行装|替换装|试用装|宣传卡|卡片|陈列架|展示架|货架|堆头|检测报告|展示产品|"
+        r"(?:白色)?纸张.{0,6}(?:瓶|液体|产品)|"
+        r"(?:手持|手捏|捏着|手拿|托举|托起|托着|轻提|举起|举着|拿着|握着|双手持|左手持|右手持|轻触|触碰|指着|指向|捧着|端着|摆弄).{0,14}(?:瓶|罐|盒|包|产品|护肤|容器|物件|物体|液体|油|霜|袋|卡|板|装|托盘)|"
+        r"瓶装|罐装|盒装|袋装|套组|套装|瓶状物|瓶身|瓶子|罐子|盒子|玻璃罐|玻璃瓶|玻璃杯|透明罐|罐状|金瓶|小瓶|油瓶|护肤品|化妆品|商品|精华油|精华液|眼霜|面霜",
+        pos,
+    ):
+        return "产品展示"
+
+    # 8. Clean bare-skin glowing close-up (no product, no applying, not male/anime)
+    if not is_cover_face and re.search(r"素颜|水光|光泽肌|皮肤光滑|饱满紧致", pos) and not re.search(r"男", pos):
+        return "超级效果"
+
+    return None
+
+
 def _predict_visual_tag_qwen35_gpu(
     image_path: Optional[str] = None,
     gif_path: Optional[str] = None,
 ) -> Optional[List[Tuple[str, float]]]:
     """
-    GPU-first pure-visual hierarchical decision tree on `Qwen3.5-0.8B` GGUF (`llama-server`
-    Apple Metal / Windows Vulkan). Thresholds calibrated across 68 real multi-brand scenes.
+    GPU-first pure-visual tagging (`llama-server` Apple Metal / Windows Vulkan):
+    - When `VisionPsy2-850M` GGUF is installed (preferred): uses Hybrid 3-frame
+      ("中帧 720px 高清 + 首尾 256px 快帧") factual observation -> deterministic mapping into
+      the user's own canonical visual tags (~320ms/scene, zero overconfidence collapse).
+    - When legacy `Qwen3.5-0.8B` GGUF is installed: runs the calibrated hierarchical binary tree.
     Returns `None` if GPU backend is unavailable/failed so caller seamlessly falls back to ONNX CPU.
     """
     try:
         from .local_qwen35_gpu import (
+            encode_hybrid_scene_frames_b64,
             encode_scene_frames_b64,
             get_qwen35_gpu_engine,
             is_qwen35_gpu_available,
@@ -1013,6 +1179,33 @@ def _predict_visual_tag_qwen35_gpu(
     gpu_engine = get_qwen35_gpu_engine()
     if gpu_engine is None or not gpu_engine.has_vision():
         return None
+
+    # Preferred VisionPsy2-850M path: Hybrid 3-frame HD factual observation -> User's own fixed visual tags
+    if getattr(gpu_engine, "is_visionpsy2", False):
+        hybrid_b64s = encode_hybrid_scene_frames_b64(
+            frame_path=image_path,
+            gif_path=gif_path,
+            edge_max_side=256,
+            center_max_side=720,
+        )
+        if not hybrid_b64s:
+            return []
+        try:
+            if len(hybrid_b64s) >= 3:
+                prompt = (
+                    "以上按时间顺序展示了同一个短视频分镜的连续画面（第2帧高清）。"
+                    "请先回答“是否完整露出人脸”（露脸/未露脸），再用一句简短中文客观描述人物动作、手中物品及脸上是否有黑线或帽子等特殊标记，不要念字幕文字："
+                )
+            else:
+                prompt = (
+                    "请先回答“是否完整露出人脸”（露脸/未露脸），再用一句简短中文客观描述这张画面里的人物动作、手中物品及脸上是否有黑线或帽子等特殊标记，不要念字幕文字："
+                )
+            raw_obs = gpu_engine.generate_vision_multiframe(hybrid_b64s, prompt, max_new_tokens=56, repeat_penalty=1.08)
+            mapped_tag = _map_visual_obs_to_fixed_tag(raw_obs)
+            return [(mapped_tag, 0.95)] if mapped_tag else []
+        except Exception as e:
+            logger.warning(f"VisionPsy2 GPU visual tagging failed on {gif_path or image_path}, falling back: {e}")
+            return None
 
     img_b64s = encode_scene_frames_b64(frame_path=image_path, gif_path=gif_path, num_frames=3, max_side=256)
     if not img_b64s:
@@ -1252,7 +1445,8 @@ def describe_scene_visual_qwen35(image_path: str, spoken_text: str = "") -> str:
         if is_qwen35_gpu_available():
             gpu_eng = get_qwen35_gpu_engine()
             if gpu_eng is not None and gpu_eng.has_vision():
-                raw = gpu_eng.generate_vision(image_path, prompt, max_new_tokens=44, max_side=320)
+                desc_side = 448 if getattr(gpu_eng, "is_visionpsy2", False) else 320
+                raw = gpu_eng.generate_vision(image_path, prompt, max_new_tokens=44, max_side=desc_side)
                 if raw:
                     return _clean_visual_desc_text(raw)
     except Exception as e:
@@ -1491,10 +1685,10 @@ def predict_tags_for_scene(
     """
     selected: List[str] = []
 
-    # 1. PURE VISUAL prediction (3-frame Qwen3.5-0.8B -> static frame / CLIP fallback; ZERO text passed!)
+    # 1. PURE VISUAL prediction (Hybrid 3-frame VisionPsy2 GPU / Qwen3.5 GPU -> ONNX CPU / CLIP fallback; ZERO text passed!)
     media_candidate = frame_path if (frame_path and os.path.exists(frame_path)) else gif_path
     has_gif = bool(gif_path and os.path.exists(gif_path))
-    visual_tag = None
+    visual_tags: List[str] = []
     if fav_type != "quote" and (has_gif or (media_candidate and os.path.exists(media_candidate))):
         preds, encoded_media = _predict_visual_tag_qwen35(
             image_path=frame_path,
@@ -1507,14 +1701,21 @@ def predict_tags_for_scene(
                 preds = _ClipEngine.predict_visual_tag(media_candidate, top_k=3)
             else:
                 preds = []
-            visual_tag = _resolve_visual_tag_with_text(preds, "")
+            resolved_single = _resolve_visual_tag_with_text(preds, "")
+            if resolved_single:
+                visual_tags = [resolved_single]
         else:
-            # Qwen3.5 hierarchical debiased tree already returns the final calibrated visual tag
-            visual_tag = preds[0][0] if preds else None
-        if visual_tag == "使用动作" and encoded_media is not None:
+            # Open-vocabulary VisionPsy2 may return 1..3 visual tags; legacy Qwen3.5 returns 0..1 calibrated tag
+            for t_name, _ in preds[:3]:
+                t_clean = str(t_name or "").strip()
+                if t_clean and t_clean not in visual_tags:
+                    visual_tags.append(t_clean)
+        if len(visual_tags) == 1 and visual_tags[0] == "使用动作" and encoded_media is not None:
             try:
                 from .local_qwen35 import get_qwen35_engine
-                visual_tag = _refine_usage_action_part_qwen35(get_qwen35_engine(), encoded_media)
+                refined = _refine_usage_action_part_qwen35(get_qwen35_engine(), encoded_media)
+                if refined:
+                    visual_tags = [refined]
             except Exception as e:
                 logger.debug(f"Skip usage-action body-part refinement: {e}")
 
@@ -1529,18 +1730,184 @@ def predict_tags_for_scene(
         )
 
     if fav_type == "visual":
-        if visual_tag:
-            selected.append(visual_tag)
+        selected.extend(visual_tags)
     elif fav_type == "quote":
         if script_tag:
             selected.append(script_tag)
     else:
-        if visual_tag:
-            selected.append(visual_tag)
+        selected.extend(visual_tags)
         if script_tag and script_tag not in selected:
             selected.append(script_tag)
 
     return ", ".join(selected)
+
+
+_VFX_PURE_PROMPT = (
+    "画面中是否叠加了明显的后期视觉特效（不含普通文字字幕）？"
+    "如有，用1句话客观描述该特效的样子；如没有，只回答：无。"
+)
+_VFX_SPEEDLINE_CONFIRM_PROMPT = (
+    "画面四周边缘是否叠加了漫画风格的放射状速度线特效？只回答：是 或 否。"
+)
+_VFX_NEG_RE = re.compile(r"^(?:无|没有|未发现|未见|不包含|不存在|否)[。，,.！!\s]*$")
+
+
+def _map_vfx_obs_to_tag(obs: str) -> str:
+    """Deterministically map VisionPsy2's factual VFX observation into a crisp short VFX label."""
+    text = str(obs or "").strip()
+    if not text or _VFX_NEG_RE.match(text):
+        return ""
+    if any(k in text for k in ("没有明显", "没有后期", "没有视觉特效", "未叠加", "未发现特效", "不含特效", "不是特效", "普通字幕")):
+        if not any(k in text for k in ("礼花", "彩带", "纸屑", "火焰", "爆炸", "闪电", "粒子", "星光", "光效", "烟雾", "速度线")):
+            return ""
+    if any(k in text for k in ("礼花", "彩带", "彩纸", "纸屑", "彩色碎片", "撒花", "花瓣")):
+        return "礼花特效"
+    if any(k in text for k in ("火焰", "爆炸", "火球", "烈火", "燃烧", "火星", "火花")):
+        return "火焰爆炸特效"
+    if any(k in text for k in ("闪电", "雷电", "电弧", "雷击")):
+        return "闪电特效"
+    if any(k in text for k in ("速度线", "放射线", "漫画线", "射线")):
+        return "速度线特效"
+    if any(k in text for k in ("星光", "星星", "闪光", "光斑", "亮片", "粒子", "光点", "光效", "光芒", "闪耀", "炫光")):
+        return "闪光粒子特效"
+    if any(k in text for k in ("烟雾", "雾气", "蒸汽", "云雾")):
+        return "烟雾特效"
+    if any(k in text for k in ("爱心", "红心", "贴纸", "气泡", "弹窗", "卡通")):
+        return "贴纸动效"
+    if any(k in text for k in ("分屏", "画中画", "镜像")):
+        return "分屏特效"
+    if any(k in text for k in ("是的", "有明显", "叠加了", "视觉特效", "特效")):
+        return "后期特效"
+    return ""
+
+
+def _detect_radial_speedlines_cv(frame_path: str) -> bool:
+    """Fast (~2ms) outer-border radial HoughLinesP detector for comic speed-line overlays."""
+    if not frame_path or not os.path.isfile(frame_path):
+        return False
+    try:
+        import cv2
+        import numpy as np
+
+        bgr = cv2.imread(frame_path)
+        if bgr is None or bgr.size == 0:
+            return False
+        h, w = bgr.shape[:2]
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        scale = 360.0 / max(h, w, 1)
+        small = cv2.resize(gray, (max(32, int(w * scale)), max(32, int(h * scale))))
+        sh, sw = small.shape
+        edges = cv2.Canny(small, 70, 170)
+        mask = np.ones_like(edges)
+        mask[int(sh * 0.22):int(sh * 0.78), int(sw * 0.22):int(sw * 0.78)] = 0
+        b_edges = edges & (mask * 255)
+        lines = cv2.HoughLinesP(
+            b_edges, 1, np.pi / 180,
+            threshold=24,
+            minLineLength=max(12, int(min(sh, sw) * 0.10)),
+            maxLineGap=6,
+        )
+        if lines is None:
+            return False
+        cx, cy = sw / 2.0, sh / 2.0
+        radial_sectors = set()
+        radial_count = 0
+        for x1, y1, x2, y2 in lines.reshape(-1, 4):
+            dx, dy = float(x2 - x1), float(y2 - y1)
+            ang = abs(np.degrees(np.arctan2(dy, dx))) % 180
+            if ang < 10 or ang > 170 or (80 < ang < 100):
+                continue
+            mx, my = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+            vx, vy = cx - mx, cy - my
+            vnorm = float(np.hypot(vx, vy))
+            lnorm = float(np.hypot(dx, dy))
+            if vnorm < 1e-3 or lnorm < 1e-3:
+                continue
+            cos_sim = abs((dx * vx + dy * vy) / (lnorm * vnorm))
+            if cos_sim > 0.94:
+                radial_count += 1
+                radial_sectors.add(int(np.degrees(np.arctan2(my - cy, mx - cx)) // 30))
+        return len(radial_sectors) >= 5 and radial_count >= 17
+    except Exception:
+        return False
+
+
+def _extract_video_frame_b64(video_path: str, timestamp_sec: float, max_side: int = 512) -> Optional[str]:
+    try:
+        import base64
+        import io
+        import cv2
+        from PIL import Image
+
+        cap = cv2.VideoCapture(str(video_path))
+        if not cap.isOpened():
+            return None
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        fidx = max(0, min(max(total - 1, 0), int(round(float(timestamp_sec) * fps))))
+        cap.set(cv2.CAP_PROP_POS_FRAMES, fidx)
+        ok, bgr = cap.read()
+        cap.release()
+        if not ok or bgr is None:
+            return None
+        im = Image.fromarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+        im.thumbnail((max_side, max_side), Image.BICUBIC)
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", quality=85)
+        return base64.b64encode(buf.getvalue()).decode("ascii")
+    except Exception:
+        return None
+
+
+def detect_scene_vfx_tag(
+    video_path: Optional[str],
+    frame_path: Optional[str],
+    vfx_peak_time: Optional[float] = None,
+) -> str:
+    """
+    Identify intra-shot post-production VFX overlays (confetti, fireball/explosion,
+    comic speed lines, sparkle particles) using VisionPsy2-850M on the burst peak frame
+    or CV-flagged border speedlines. Returns a short VFX tag or ''.
+    """
+    gpu_eng = None
+    try:
+        from .local_qwen35_gpu import get_qwen35_gpu_engine, is_qwen35_gpu_available
+        if is_qwen35_gpu_available():
+            gpu_eng = get_qwen35_gpu_engine()
+    except Exception:
+        gpu_eng = None
+
+    # Path 1: Intra-shot transient VFX burst peak (confetti, fireball, flash, particles)
+    if vfx_peak_time is not None and video_path and os.path.isfile(str(video_path)) and gpu_eng is not None and gpu_eng.has_vision():
+        b64 = _extract_video_frame_b64(str(video_path), float(vfx_peak_time), max_side=512)
+        if b64:
+            try:
+                obs = gpu_eng.generate_vision_multiframe([b64], _VFX_PURE_PROMPT, max_new_tokens=36)
+                tag = _map_vfx_obs_to_tag(obs)
+                if tag:
+                    return tag
+            except Exception as e:
+                logger.debug(f"VFX burst vision check skipped at {vfx_peak_time}s: {e}")
+
+    # Path 2: Persistent comic speed-lines along the outer frame border (2ms CV + Vision confirm)
+    if frame_path and _detect_radial_speedlines_cv(frame_path):
+        if gpu_eng is not None and gpu_eng.has_vision():
+            try:
+                import base64
+                import io
+                from PIL import Image
+                with Image.open(frame_path) as im:
+                    rgb = im.convert("RGB")
+                    rgb.thumbnail((512, 512), Image.BICUBIC)
+                    buf = io.BytesIO()
+                    rgb.save(buf, format="JPEG", quality=85)
+                    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+                ans = gpu_eng.generate_vision_multiframe([b64], _VFX_SPEEDLINE_CONFIRM_PROMPT, max_new_tokens=8)
+                if ans and ("是" in ans or "有" in ans) and "否" not in ans and "无" not in ans:
+                    return "速度线特效"
+            except Exception as e:
+                logger.debug(f"VFX speedline vision confirm skipped: {e}")
+    return ""
 
 
 def tag_scenes_batch(
@@ -1548,11 +1915,16 @@ def tag_scenes_batch(
     force: bool = False,
     progress_callback=None,
     enable_visual: bool = True,
+    video_path: Optional[str] = None,
+    preserve_manual: bool = False,
 ) -> int:
     """
-    Run AI visual + script auto-tagging across a list of scene dicts in-place.
+    Run AI visual + script auto-tagging (plus intra-shot VFX detection) across a list of
+    scene dicts in-place.
     When `enable_visual=False`, skips visual model inference completely and only assigns
     lightweight rule-based script tags (if spoken text exists).
+    When `preserve_manual=True`, scenes previously edited by the user (`tags_manual=True`)
+    keep their manually curated `tags` untouched.
     Returns the number of scenes with non-empty assigned tags.
     """
     if not scenes:
@@ -1560,6 +1932,17 @@ def tag_scenes_batch(
     total = len(scenes)
     updated = 0
     fav_mode = "all" if enable_visual else "quote"
+
+    # When re-tagging an existing video without pre-computed `_vfx_peak_time`, do a fast
+    # lightweight VFX peak scan (<0.5s) so burst VFX (confetti/fireball) are still discovered.
+    if enable_visual and video_path and os.path.isfile(str(video_path)):
+        if not any(sc.get("_vfx_peak_time") is not None for sc in scenes):
+            try:
+                from .transnetv2_detector import scan_scenes_vfx_peaks
+                scan_scenes_vfx_peaks(str(video_path), scenes)
+            except Exception as e:
+                logger.debug(f"Fallback VFX peak scan skipped: {e}")
+
     for idx, sc in enumerate(scenes):
         if progress_callback:
             try:
@@ -1569,23 +1952,41 @@ def tag_scenes_batch(
             except Exception:
                 pass
         existing = (sc.get("tags") or "").strip()
-        if existing and not force:
-            continue
-        s_idx = int(sc.get("index") or (idx + 1))
-        raw_txt = (sc.get("text") or "").strip()
-        ocr_txt = (sc.get("ocr_subtitle") or "").strip()
-        merged_txt = raw_txt if (not ocr_txt or ocr_txt in raw_txt) else f"{raw_txt} {ocr_txt}".strip()
-        pred_tags = predict_tags_for_scene(
-            frame_path=sc.get("frame_path"),
-            gif_path=sc.get("gif_path") or sc.get("webp_path"),
-            text=merged_txt,
-            golden_quote=sc.get("golden_quote", ""),
-            scene_index=s_idx,
-            total_scenes=total,
-            fav_type=fav_mode
-        )
-        if pred_tags or force:
-            sc["tags"] = pred_tags
-            if pred_tags:
-                updated += 1
+        is_manual_protected = bool(preserve_manual and sc.get("tags_manual") and existing)
+        if not is_manual_protected and (force or not existing):
+            s_idx = int(sc.get("index") or (idx + 1))
+            raw_txt = (sc.get("text") or "").strip()
+            ocr_txt = (sc.get("ocr_subtitle") or "").strip()
+            merged_txt = raw_txt if (not ocr_txt or ocr_txt in raw_txt) else f"{raw_txt} {ocr_txt}".strip()
+            pred_tags = predict_tags_for_scene(
+                frame_path=sc.get("frame_path"),
+                gif_path=sc.get("gif_path") or sc.get("webp_path"),
+                text=merged_txt,
+                golden_quote=sc.get("golden_quote", ""),
+                scene_index=s_idx,
+                total_scenes=total,
+                fav_type=fav_mode
+            )
+            if pred_tags or force:
+                sc["tags"] = pred_tags
+                if not preserve_manual:
+                    sc.pop("tags_manual", None)
+                if pred_tags:
+                    updated += 1
+
+        if enable_visual:
+            peak_t = sc.pop("_vfx_peak_time", None)
+            sc.pop("_vfx_burst_score", None)
+            vfx_tag = detect_scene_vfx_tag(
+                video_path=video_path,
+                frame_path=sc.get("frame_path"),
+                vfx_peak_time=peak_t,
+            )
+            if vfx_tag:
+                sc["vfx_tag"] = vfx_tag
+                if peak_t is not None:
+                    sc["vfx_peak_time"] = round(float(peak_t), 2)
+            elif force and not is_manual_protected:
+                sc.pop("vfx_tag", None)
+                sc.pop("vfx_peak_time", None)
     return updated

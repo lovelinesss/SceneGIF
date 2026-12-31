@@ -169,7 +169,7 @@ def _build_search_text(scenes: List[Dict[str, Any]]) -> str:
     parts: List[str] = []
     seen = set()
     for s in scenes:
-        for key in ("text", "golden_quote", "ocr_subtitle", "tags", "notes", "visual_desc"):
+        for key in ("text", "golden_quote", "ocr_subtitle", "tags", "notes", "visual_desc", "vfx_tag"):
             val = (s.get(key) or "").strip()
             if val and val not in seen:
                 seen.add(val)

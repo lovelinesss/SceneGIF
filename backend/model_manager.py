@@ -158,47 +158,49 @@ def _extract_llama_runtime(archive_path: Path, archive_kind: str, dest_dir: Path
 LEGACY_MODEL_DIRS = (
     "text_referee_llm",
     "chinese-clip-vit-base-patch16",
+    "qwen3.5-0.8b-gguf",
+    *(("qwen3.5-0.8b-onnx",) if _is_llama_gpu_supported_host() else ()),
 )
 
-
-MODEL_CATALOG: List[Dict[str, Any]] = [
+_VISION_CORE_MODEL: Dict[str, Any] = (
     {
-        "id": "qwen3.5-0.8b-gguf",
-        "dir_name": "qwen3.5-0.8b-gguf",
-        "group": "qwen35_core",
-        "name": "Qwen3.5-0.8B 视觉与纠错 (GPU 加速版)",
-        "badge": "GPU推荐 · 二选一",
+        "id": "visionpsy2-850m-gguf",
+        "dir_name": "visionpsy2-850m-gguf",
+        "group": "vision_core",
+        "name": "VisionPsy2-850M 视觉打标与纠错",
+        "badge": "核心 · 550MB",
         "category": "vision_gpu",
-        "recommended": _is_llama_gpu_supported_host(),
+        "recommended": True,
         "requires_llama_bin": True,
-        "size_mb": 725,
-        "mirror_label": "国内源 (hf-mirror + gh-proxy)",
-        "description": "一模全包（画面打标 + 字幕纠错）：Mac Metal / Windows Vulkan 显卡加速，提速约 3 倍且风扇安静。与下方 CPU 版二选一，装此版后可直接删除 CPU 版节省 ~700 MB。",
+        "size_mb": 550,
+        "mirror_label": "国内源 (hf-mirror)",
+        "description": "画面打标、特效识别与字幕纠错（Apple Metal / Windows Vulkan GPU 加速）。",
         "required_files": [
-            "Qwen3.5-0.8B-Q4_K_M.gguf",
-            "mmproj-F16.gguf",
+            "VisionPsy2-850M-q4_k_m-imat.gguf",
+            "mmproj-VisionPsy2-850M-q8.gguf",
         ],
         "download_type": "gguf_gpu_bundle",
         "mirrors": [
-            ("国内源 (hf-mirror)", "https://hf-mirror.com/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/{path}"),
-            ("海外原站 (HuggingFace)", "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/{path}"),
+            ("国内源 (hf-mirror)", "https://hf-mirror.com/qvac/VisionPsy2-850M-GGUF/resolve/main/{path}"),
+            ("海外原站 (HuggingFace)", "https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/main/{path}"),
         ],
         "files": [
-            "mmproj-F16.gguf",
-            "Qwen3.5-0.8B-Q4_K_M.gguf",
+            "mmproj-VisionPsy2-850M-q8.gguf",
+            "VisionPsy2-850M-q4_k_m-imat.gguf",
         ],
-    },
-    {
+    }
+    if _is_llama_gpu_supported_host()
+    else {
         "id": "qwen3.5-0.8b-onnx",
         "dir_name": "qwen3.5-0.8b-onnx",
-        "group": "qwen35_core",
-        "name": "Qwen3.5-0.8B 视觉与纠错 (CPU 兼容版)",
-        "badge": "CPU兼容 · 二选一",
+        "group": "vision_core",
+        "name": "Qwen3.5-0.8B 视觉打标与纠错 (CPU)",
+        "badge": "核心 · 725MB",
         "category": "vision_llm",
-        "recommended": not _is_llama_gpu_supported_host(),
+        "recommended": True,
         "size_mb": 725,
         "mirror_label": "国内源 (hf-mirror)",
-        "description": "一模全包（画面打标 + 字幕纠错）：纯 CPU 离线兼容版，适合无独立显卡或老款 Intel Mac。与上方 GPU 版二选一，已装 GPU 版时可安全删除释放空间。",
+        "description": "离线画面打标与字幕纠错（CPU 兼容版，适配老款设备）。",
         "required_files": [
             "tokenizer.json",
             "onnx/embed_tokens_q4.onnx",
@@ -227,17 +229,22 @@ MODEL_CATALOG: List[Dict[str, Any]] = [
             "onnx/decoder_model_merged_q4.onnx",
             "onnx/decoder_model_merged_q4.onnx_data",
         ],
-    },
+    }
+)
+
+
+MODEL_CATALOG: List[Dict[str, Any]] = [
+    _VISION_CORE_MODEL,
     {
         "id": "sherpa-onnx-qwen3-asr-0.6B-int8",
         "dir_name": "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25",
-        "name": "Qwen3-ASR 0.6B 高精度语音",
-        "badge": "主力语音",
+        "name": "Qwen3-ASR 0.6B 语音识别",
+        "badge": "核心 · 941MB",
         "category": "asr",
         "recommended": True,
         "size_mb": 941,
         "mirror_label": "国内代理 (gh-proxy)",
-        "description": "主力离线语音转文字引擎，支持普通话、多地方言、中英混说及强 BGM 场景，识别最准。",
+        "description": "离线高精度语音转文字，支持普通话、方言、中英混说与强 BGM 场景。",
         "required_files": [
             "conv_frontend.onnx",
             "encoder.int8.onnx",
@@ -252,42 +259,37 @@ MODEL_CATALOG: List[Dict[str, Any]] = [
         ],
     },
     {
-        "id": "sherpa-onnx-paraformer-zh",
-        "dir_name": "sherpa-onnx-paraformer-zh-2023-09-14",
-        "name": "Paraformer-zh 极速轻量语音",
-        "badge": "轻量可选",
-        "category": "asr",
-        "recommended": False,
-        "size_mb": 232,
+        "id": "transnetv2-onnx",
+        "dir_name": "transnetv2-onnx",
+        "name": "TransNetV2 AI 精准切镜",
+        "badge": "核心 · 30MB",
+        "category": "scene_detect",
+        "recommended": True,
+        "size_mb": 30,
         "mirror_label": "国内源 (hf-mirror)",
-        "description": "仅 232 MB 的极速中文语音识别引擎，适合低配电脑或作为 Qwen3-ASR 的快速备用引擎。",
+        "description": "深度镜头切分，过滤礼花/闪光等特效误切并补抓细微硬切。",
         "required_files": [
-            "model.int8.onnx",
-            "tokens.txt",
+            "transnetv2.onnx",
         ],
         "download_type": "files",
         "mirrors": [
-            ("国内源 (hf-mirror)", "https://hf-mirror.com/csukuangfj/sherpa-onnx-paraformer-zh-2023-09-14/resolve/main/{path}"),
-            ("海外原站 (HuggingFace)", "https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-2023-09-14/resolve/main/{path}"),
+            ("国内源 (hf-mirror)", "https://hf-mirror.com/elya5/transnetv2/resolve/main/{path}"),
+            ("海外原站 (HuggingFace)", "https://huggingface.co/elya5/transnetv2/resolve/main/{path}"),
         ],
         "files": [
-            "model.int8.onnx",
-            "tokens.txt",
-            "am.mvn",
-            "config.yaml",
-            "configuration.json",
+            "transnetv2.onnx",
         ],
     },
     {
         "id": "ocr-ppocrv5",
         "dir_name": "ocr",
-        "name": "PP-OCRv6 极速高精度硬字幕识别",
-        "badge": "必装推荐",
+        "name": "PP-OCRv6 硬字幕识别",
+        "badge": "核心 · 22MB",
         "category": "ocr",
         "recommended": True,
         "size_mb": 22,
         "mirror_label": "阿里魔搭 (ModelScope)",
-        "description": "新一代 PP-OCRv6 黄金组合（det_tiny + rec_small，仅 22 MB），比旧版 v5 更快 14% 且疑难花字/错别字识别率大幅跃升。",
+        "description": "高速离线识别画面花字与硬字幕，辅助双轨校对口播文案。",
         "required_files": [
             "PP-OCRv6_det_tiny.onnx",
             "PP-OCRv6_rec_small.onnx",
@@ -314,12 +316,12 @@ MODEL_CATALOG: List[Dict[str, Any]] = [
         "id": "yamnet-audio-cls",
         "dir_name": "audio_cls",
         "name": "YAMNet 音轨场景分类",
-        "badge": "必装推荐",
+        "badge": "核心 · 15MB",
         "category": "audio_cls",
         "recommended": True,
         "size_mb": 15,
         "mirror_label": "国内源 (hf-mirror)",
-        "description": "15 MB 极速音轨检测：自动区分纯唱歌/纯音乐与口播视频，纯音乐跳过乱码识别并提速无字幕 OCR。",
+        "description": "自动区分口播与纯音乐，纯音乐镜头跳过语音识别避免乱码。",
         "required_files": [
             "yamnet.onnx",
             "yamnet_class_map.csv",
@@ -355,24 +357,83 @@ def _dir_size_bytes(path: Path) -> int:
     return total
 
 
+def _candidate_models_roots() -> List[Path]:
+    """Return writable `models/` plus frozen read-only bundled `_internal/models` & `_MEIPASS/models`."""
+    roots: List[Path] = [get_models_root()]
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        roots.append(exe_dir / "models")
+        roots.append(exe_dir / "_internal" / "models")
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            roots.append(Path(meipass) / "models")
+    seen = set()
+    uniq: List[Path] = []
+    for r in roots:
+        try:
+            k = str(r.resolve())
+        except Exception:
+            k = str(r)
+        if k not in seen:
+            seen.add(k)
+            uniq.append(r)
+    return uniq
+
+
+def _locate_installed_model_dir(spec: Dict[str, Any]) -> Optional[Path]:
+    req_files = spec.get("required_files", [])
+    for mroot in _candidate_models_roots():
+        model_dir = mroot / spec["dir_name"]
+        if not model_dir.exists():
+            continue
+        ok = True
+        for rel in req_files:
+            f = model_dir / rel
+            if not f.exists() or f.stat().st_size <= 0:
+                ok = False
+                break
+        if ok:
+            return model_dir
+    return None
+
+
 def _is_model_installed(spec: Dict[str, Any]) -> bool:
-    model_dir = get_models_root() / spec["dir_name"]
-    if not model_dir.exists():
+    if _locate_installed_model_dir(spec) is None:
         return False
-    for rel in spec.get("required_files", []):
-        f = model_dir / rel
-        if not f.exists() or f.stat().st_size <= 0:
-            return False
     if spec.get("requires_llama_bin") and not _is_llama_bin_installed():
         return False
     return True
+
+
+def _is_paraformer_installed() -> bool:
+    for mroot in _candidate_models_roots():
+        pdir = mroot / "sherpa-onnx-paraformer-zh-2023-09-14"
+        if (pdir / "model.int8.onnx").is_file() and (pdir / "tokens.txt").is_file():
+            return True
+    return False
+
+
+def _get_safe_legacy_dirs() -> List[str]:
+    """
+    Only offer old Qwen3.5 vision folders for cleanup when the active core vision model
+    (VisionPsy2-850M) is already installed, preventing deletion of the sole fallback vision model.
+    """
+    vision_core_ready = any(
+        _is_model_installed(m) for m in MODEL_CATALOG if m.get("group") == "vision_core"
+    )
+    allowed: List[str] = []
+    for name in LEGACY_MODEL_DIRS:
+        if name in ("qwen3.5-0.8b-gguf", "qwen3.5-0.8b-onnx") and not vision_core_ready:
+            continue
+        allowed.append(name)
+    return allowed
 
 
 def _get_legacy_info() -> Dict[str, Any]:
     root = get_models_root()
     found: List[Dict[str, Any]] = []
     total_bytes = 0
-    for name in LEGACY_MODEL_DIRS:
+    for name in _get_safe_legacy_dirs():
         p = root / name
         if p.exists():
             sz = _dir_size_bytes(p)
@@ -403,7 +464,8 @@ def get_models_status() -> Dict[str, Any]:
     for spec in MODEL_CATALOG:
         mid = spec["id"]
         grp = spec.get("group") or ""
-        mdir = root / spec["dir_name"]
+        found_dir = _locate_installed_model_dir(spec)
+        mdir = found_dir if found_dir is not None else (root / spec["dir_name"])
         installed = installed_map[mid]
         group_satisfied = bool(grp and grp in satisfied_groups)
         disk_bytes = _dir_size_bytes(mdir) if mdir.exists() else 0
@@ -449,6 +511,7 @@ def get_models_status() -> Dict[str, Any]:
         "total_disk_mb": round(total_installed_bytes / (1024 * 1024), 1),
         "missing_recommended": missing_recommended,
         "has_any_asr": has_any_asr,
+        "paraformer_installed": _is_paraformer_installed(),
         "models": items,
         "legacy": legacy,
     }
@@ -635,6 +698,11 @@ def _run_download_worker(mid: str):
                 reset_qwen35_gpu_engine()
             except Exception:
                 pass
+            try:
+                from .text_referee import unload_referee_model
+                unload_referee_model()
+            except Exception:
+                pass
 
         elif dtype == "tar.bz2":
             archive_path = root / spec["archive_name"]
@@ -653,6 +721,13 @@ def _run_download_worker(mid: str):
 
         if not _is_model_installed(spec):
             raise RuntimeError("模型文件校验不完整，请点击重试")
+
+        if spec.get("group") == "vision_core":
+            try:
+                from .text_referee import unload_referee_model
+                unload_referee_model()
+            except Exception:
+                pass
 
         _set_state(
             mid,
@@ -738,7 +813,7 @@ def delete_model(model_id: str) -> Dict[str, Any]:
             reset_qwen35_gpu_engine()
         except Exception:
             pass
-    if model_id in ("qwen3.5-0.8b-onnx", "qwen3.5-0.8b-gguf"):
+    if model_id in ("qwen3.5-0.8b-onnx", "qwen3.5-0.8b-gguf", "visionpsy2-850m-gguf"):
         try:
             from .text_referee import unload_referee_model
             unload_referee_model()
@@ -753,12 +828,38 @@ def delete_model(model_id: str) -> Dict[str, Any]:
 
 def clean_legacy_models() -> Dict[str, Any]:
     root = get_models_root()
+    targets = _get_safe_legacy_dirs()
+    # Unload GPU/referee engines first so Windows won't hold file locks on old GGUF/ONNX weights
+    if any((root / name).exists() for name in targets):
+        try:
+            from .local_qwen35_gpu import reset_qwen35_gpu_engine
+            reset_qwen35_gpu_engine()
+        except Exception:
+            pass
+        try:
+            from .text_referee import unload_referee_model
+            unload_referee_model()
+        except Exception:
+            pass
+
     freed = 0
     removed: List[str] = []
-    for name in LEGACY_MODEL_DIRS:
+    failed: List[str] = []
+    for name in targets:
         p = root / name
         if p.exists():
-            freed += _dir_size_bytes(p)
+            sz_before = _dir_size_bytes(p)
             shutil.rmtree(p, ignore_errors=True)
-            removed.append(name)
-    return {"ok": True, "removed": removed, "freed_mb": round(freed / (1024 * 1024), 1)}
+            if not p.exists():
+                freed += sz_before
+                removed.append(name)
+            else:
+                sz_after = _dir_size_bytes(p)
+                freed += max(0, sz_before - sz_after)
+                failed.append(name)
+    return {
+        "ok": len(failed) == 0,
+        "removed": removed,
+        "failed": failed,
+        "freed_mb": round(freed / (1024 * 1024), 1),
+    }

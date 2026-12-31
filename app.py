@@ -648,6 +648,13 @@ def start_app():
         except KeyboardInterrupt:
             pass
     
+    # Gracefully stop local llama-server GPU child process before os._exit (which skips atexit)
+    try:
+        from backend.local_qwen35_gpu import shutdown_qwen35_gpu_engine
+        shutdown_qwen35_gpu_engine()
+    except Exception:
+        pass
+
     # Force kill the app to prevent background uvicorn/server threads from hanging
     os._exit(0)
 

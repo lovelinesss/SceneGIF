@@ -156,7 +156,17 @@ def build_patch_zip(version: str, build_num: int, notes: str, out_dir: Path):
 def sync_windows_mirror():
     if not WIN_MIRROR.is_dir():
         return
-    for fname in ("app.py", "server.py", "version.json", "build.bat", "使用说明.md"):
+    for fname in (
+        "app.py",
+        "server.py",
+        "version.json",
+        "build.bat",
+        "build_win_lite.bat",
+        "SceneGIF.spec",
+        "SceneGIF_Lite.spec",
+        "requirements.txt",
+        "使用说明.md",
+    ):
         src = PROJECT_ROOT / fname
         if src.is_file():
             shutil.copy2(src, WIN_MIRROR / fname)

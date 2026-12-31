@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SceneGIF Lite</title>
   <link rel="icon" type="image/png" href="/frontend/icon.png">
-  <link rel="stylesheet" href="/frontend/style.css?v=20261229_v147">
+  <link rel="stylesheet" href="/frontend/style.css?v=20261229_v189">
 </head>
 <body>
   <div class="mac-window">
@@ -47,6 +47,16 @@
             </svg>
             <span>爆款灵感库</span>
             <span class="nav-badge" id="favBadge">0</span>
+          </button>
+          <button class="nav-item" id="navScripts" data-view="scripts">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <line x1="16" y1="13" x2="8" y2="13"></line>
+              <line x1="16" y1="17" x2="8" y2="17"></line>
+            </svg>
+            <span>AI 新脚本</span>
+            <span class="nav-badge" id="scriptsBadge">0</span>
           </button>
         </div>
 
@@ -242,6 +252,47 @@
           </div>
         </div>
 
+        <!-- Section 3: AI Scripts Sidebar Options -->
+        <div id="scriptsSettingsSection" style="display: none;">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+            <div class="sidebar-section-title" style="margin-bottom: 0;">按产品筛选</div>
+            <button type="button" onclick="openMcpModal('products')" style="background: transparent; border: none; color: var(--accent); font-size: 11px; font-weight: 600; cursor: pointer; padding: 2px 4px;">+ 管理产品</button>
+          </div>
+          <div class="filter-pills" id="scriptsProductFilters" style="max-height: 360px; overflow-y: auto; padding-right: 2px;">
+            <button type="button" class="filter-pill active" data-script-product="全部" onclick="setMainScriptsProductFilter('全部')">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+              <span>全部脚本</span>
+            </button>
+          </div>
+
+          <div class="scripts-sidebar-actions">
+            <button type="button" class="sidebar-dock-tile" onclick="openMcpScriptsExportDir()" title="打开本机 AI 新脚本 Excel / TXT 导出文件夹">
+              <div class="sidebar-dock-head">
+                <span class="sidebar-dock-icon">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
+                </span>
+                <span class="sidebar-dock-title">导出文件夹</span>
+              </div>
+              <div class="sidebar-dock-sub">
+                <span class="sidebar-dock-meta">打开</span>
+                <svg class="sidebar-dock-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+              </div>
+            </button>
+            <button type="button" class="sidebar-dock-tile" onclick="openMcpModal('connect')" title="查看 MCP 接入配置与写稿提示词">
+              <div class="sidebar-dock-head">
+                <span class="sidebar-dock-icon">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><line x1="10.8" y1="7.2" x2="6.3" y2="15.8"/><line x1="13.2" y1="7.2" x2="17.7" y2="15.8"/><line x1="7.5" y1="18" x2="16.5" y2="18"/></svg>
+                </span>
+                <span class="sidebar-dock-title">AI 写稿引导</span>
+              </div>
+              <div class="sidebar-dock-sub">
+                <span class="sidebar-dock-meta">MCP</span>
+                <svg class="sidebar-dock-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+              </div>
+            </button>
+          </div>
+        </div>
+
         <!-- Bottom-Left Compact Update & Theme Row (Single row to avoid sidebar overflow) -->
         <div class="sidebar-bottom-footer" id="sidebarThemeFooter">
           <button type="button" class="sidebar-theme-btn sidebar-footer-pill sidebar-update-btn" id="checkUpdateBtn" onclick="openUpdateModal()" title="检查国内源增量热更新或导入离线补丁包">
@@ -397,6 +448,12 @@
                   <button type="button" class="param-seg-btn" data-value="list" onclick="setDownloadsViewMode('list')">列表</button>
                 </div>
 
+                <button class="secondary-btn" id="dlSortOrderBtn" type="button" onclick="toggleDownloadsSortOrder()" style="padding: 4px 9px; font-size: 11px;" title="当前按下载时间倒序（最新下载在前），点击切换为正序">
+                  <svg class="dl-sort-icon-desc" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5h10"/><path d="M11 9h7"/><path d="M11 13h4"/><path d="m3 17 3 3 3-3"/><path d="M6 18V4"/></svg>
+                  <svg class="dl-sort-icon-asc" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="display: none;"><path d="M11 5h4"/><path d="M11 9h7"/><path d="M11 13h10"/><path d="m3 7 3-3 3 3"/><path d="M6 6v14"/></svg>
+                  <span class="dl-sort-label">倒序</span>
+                </button>
+
                 <button class="secondary-btn history-script-export-btn" id="historyScriptExportToggleBtn" style="padding: 4px 10px; font-size: 11px;" title="勾选已拆解视频，生成一行一个视频的图文脚本总表或分镜多子表并导出 Excel">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/></svg>
                   <span>脚本导出</span>
@@ -430,6 +487,10 @@
                 <button class="workbench-btn" id="historyBatchScriptExportBtn" style="padding: 4px 12px; font-size: 11.5px;" title="预览并编辑选中视频的一行一视频脚本总表或分镜多子表，再导出 Excel">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/></svg>
                   <span>生成脚本总表</span>
+                </button>
+                <button class="secondary-btn" id="historyBatchViralPatternsBtn" type="button" onclick="openViralPatternsModal()" style="padding: 4px 11px; font-size: 11.5px; font-weight: 600;" title="汇总分析选中多条已拆解视频的前3秒钩子、结构公式、出产品/实测秒数、剪辑节奏与口播密度">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+                  <span>爆款规律</span>
                 </button>
                 <button class="secondary-btn" id="historyBatchRetagBtn" style="padding: 4px 10px; font-size: 11px;" title="使用最新优化的 AI 模型重新为选中已拆解视频打标">
                   <span>✨ AI 批量重打标</span>
@@ -544,6 +605,103 @@
           </div>
         </div>
 
+        <!-- View 2.5: AI Generated Scripts Studio View (Two-Zone: Compose Top + Review Bottom) -->
+        <div id="viewScripts" class="app-view" style="display: none;">
+          <!-- Zone 1: Writing Workbench (Product -> Reference Videos w/ Lead -> Mimicry 0-100% -> Single Copy CTA) -->
+          <div class="scripts-compose-box" id="scriptsPromptBar">
+            <div class="scripts-compose-head">
+              <div class="scripts-compose-title-row">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent);"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                <span class="scripts-compose-title">AI 写稿工作台</span>
+                <select id="scriptsComposeProductSelect" class="scripts-prod-select" onchange="setScriptsComposeProduct(this.value)" title="选择本次写稿的目标产品（与左侧成稿筛选互不干扰）">
+                  <option value="">默认产品</option>
+                </select>
+                <label class="scripts-patterns-chk" title="勾选后提示词会先让 AI 调用 analyze_viral_patterns 提炼品类规律再动笔">
+                  <input type="checkbox" id="scriptsUsePatternsChk" onchange="toggleScriptsUsePatterns(this.checked)">
+                  <span>结合品类规律</span>
+                </label>
+              </div>
+              <div class="scripts-prompt-bar-actions">
+                <button type="button" class="secondary-btn" id="scriptsRefPickerToggleBtn" style="padding: 5px 10px; font-size: 11.5px;" onclick="toggleScriptsRefPicker()" title="默认不选，AI 会先扫近期 20 条目录，按品类和卖点贴合度自动挑最对口的；如需手动锁定再展开">指定参考(可选) ▾</button>
+                <button type="button" class="secondary-btn" id="scriptsPromptPreviewToggleBtn" style="padding: 5px 10px; font-size: 11.5px;" onclick="toggleScriptsPromptPreview()">预览 ▾</button>
+                <button type="button" class="primary-btn" id="scriptsBarCopyPromptBtn" style="padding: 6px 14px; font-size: 12px; display: inline-flex; align-items: center; gap: 5px;" onclick="copyScriptsStudioPrompt(this)">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                  <span>复制写稿提示词</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Step 2: 0% - 100% Mimicry Slider (Zero video picking required by default) -->
+            <div class="scripts-mimic-row">
+              <div class="scripts-mimic-label-wrap">
+                <span class="scripts-mimic-title">模仿度</span>
+                <span class="scripts-mimic-badge" id="scriptsMimicBadge">50% · 保留节奏·重写卖点</span>
+              </div>
+              <div class="scripts-mimic-slider-wrap">
+                <input type="range" id="scriptsMimicRange" class="scripts-mimic-range" min="0" max="100" step="10" value="50" oninput="setScriptsMimicPercent(this.value)">
+                <div class="scripts-mimic-ticks">
+                  <button type="button" class="scripts-mimic-tick" onclick="setScriptsMimicPercent(0)">0% 仅借结构·用我卖点</button>
+                  <button type="button" class="scripts-mimic-tick" onclick="setScriptsMimicPercent(50)">50% 保留节奏·重写卖点</button>
+                  <button type="button" class="scripts-mimic-tick" onclick="setScriptsMimicPercent(100)">100% 只换产品和USP</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Optional Collapsed Reference Video Picker (default hidden; AI auto-picks high-likes when empty) -->
+            <div class="scripts-ref-row" id="scriptsRefPickerWrap" style="display: none;">
+              <div class="scripts-ref-head">
+                <span class="scripts-ref-label">参考爆款</span>
+                <span class="scripts-ref-mode-pill" id="scriptsRefModePill">未指定（AI 按品类卖点自动挑）</span>
+                <input type="text" id="scriptsRefSearchInput" class="scripts-ref-search" placeholder="筛选参考视频..." oninput="renderScriptsRefVideoPicker()">
+                <button type="button" class="scripts-ref-clear-btn" id="scriptsRefClearBtn" style="display: none;" onclick="clearScriptsRefSelection()">清空已选</button>
+              </div>
+              <div class="scripts-ref-chips" id="scriptsRefVideoList">
+                <!-- Clickable analyzed video chips injected here -->
+              </div>
+            </div>
+
+            <div class="scripts-prompt-preview-wrap" id="scriptsPromptPreviewWrap" style="display: none;">
+              <textarea id="scriptsPromptPreviewText" class="scripts-prompt-textarea" rows="8" spellcheck="false" oninput="markScriptsPromptPreviewDirty()"></textarea>
+            </div>
+          </div>
+
+          <!-- Zone 2: Master-Detail Split Workspace (Left Compact List + Right Live Editor) -->
+          <div id="scriptsEmptyState" class="empty-state" style="display: none; flex: 1;">
+            <div class="empty-icon">
+              <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-tertiary); margin: 0 auto;"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            </div>
+            <h3>暂无 AI 生成的新脚本</h3>
+            <p>在上方选好产品与模仿度，点「复制写稿提示词」发给已连 MCP 的 AI，AI 写完保存后成稿会自动出现在这里。</p>
+          </div>
+
+          <div class="scripts-workspace-split" id="scriptsWorkspaceSplit">
+            <!-- Left Pane: High-Density Script List (See 7~9 scripts at once) -->
+            <div class="scripts-list-pane">
+              <div class="scripts-list-toolbar">
+                <div class="scripts-list-search-wrap">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                  </svg>
+                  <input type="text" id="scriptsViewSearchInput" placeholder="搜标题或正文..." oninput="renderMainScriptsView()">
+                </div>
+                <span class="count-tag scripts-count-pill" id="scriptsHeaderCount">0 篇</span>
+                <button type="button" class="secondary-btn scripts-icon-btn" onclick="refreshMcpScripts(); refreshMcpProducts();" title="刷新脚本列表">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+                </button>
+              </div>
+              <div class="scripts-list-scroll" id="scriptsMainList">
+                <!-- Compact clickable script items rendered here -->
+              </div>
+            </div>
+
+            <!-- Right Pane: Full-Height Script Reader & Inline Editor -->
+            <div class="scripts-detail-pane" id="scriptsDetailPane">
+              <!-- Active script editor rendered here -->
+            </div>
+          </div>
+        </div>
+
         <!-- View 3: Storyboard Workbench View -->
         <div id="viewWorkbench" class="app-view" style="display: none;">
           <div class="workbench-header">
@@ -586,9 +744,13 @@
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
                 <span>✨ 1:1 仿写</span>
               </button>
-              <button class="secondary-btn" id="wbAutoTagBtn" onclick="handleAutoTagCurrentWorkbench(this)" title="使用本地 Qwen3.5-0.8B 结合画面与文案自动识别当前视频所有分镜标签">
+              <button class="secondary-btn" id="wbAutoTagBtn" onclick="handleAutoTagCurrentWorkbench(this)" title="使用本地视觉 AI 模型结合画面与文案自动识别当前视频所有分镜标签">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
                 <span>AI 视觉打标</span>
+              </button>
+              <button class="secondary-btn wb-mcp-prompt-btn" id="wbCopyMcpPromptBtn" type="button" title="复制本片专属 MCP 仿写提示词（自动锁定本片 ID、分镜节奏与默认产品），直接粘给豆包 / Claude / Cursor 生成新脚本">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><line x1="10.8" y1="7.2" x2="6.3" y2="15.8"/><line x1="13.2" y1="7.2" x2="17.7" y2="15.8"/><line x1="7.5" y1="18" x2="16.5" y2="18"/></svg>
+                <span>AI 仿写提示词</span>
               </button>
               <button class="secondary-btn" id="wbCopyPureTextBtn" title="复制干净连贯的纯文本，适合发帖或做笔记">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
@@ -640,7 +802,6 @@
                     <span class="wb-time-readout" id="wbTimeReadout">0:00 / 0:00</span>
                   </div>
                   <div class="wb-player-ctrl-right">
-                    <span class="wb-tl-hover-readout" id="wbTlHoverReadout">点击或拖动进度与节奏轨</span>
                     <button type="button" class="wb-ctrl-pill-btn" id="wbSpeedBtn" onclick="cycleWorkbenchPlaybackRate()" title="切换倍速">1x</button>
                     <button type="button" class="wb-ctrl-icon-btn" id="wbPlayerMuteBtn" onclick="toggleHoverVideoAudio()" title="工作台静音 / 原声（仅影响工作台）" aria-label="工作台静音 / 原声">
                       <svg class="wb-mute-on" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
@@ -651,6 +812,7 @@
 
                 <!-- Unified Interactive Timeline: Top Playback Progress Bar + Directly Underneath Rhythm Track -->
                 <div class="wb-unified-timeline" id="wbUnifiedTimeline">
+                  <div class="wb-dock-tooltip" id="wbDockTooltip" aria-hidden="true"></div>
                   <div class="wb-scrub-bar" id="wbScrubBar">
                     <div class="wb-scrub-fill" id="wbScrubFill" style="width: 0%;"></div>
                     <div class="wb-scrub-knob" id="wbScrubKnob" style="left: 0%;"></div>
@@ -661,24 +823,34 @@
 
                 <div class="wb-rhythm-footer">
                   <div id="wbTlSpeedLegend" class="wb-tl-speed-legend">
-                    <button type="button" class="wb-tl-speed-btn" data-speed="fast" title="点击筛选快切分镜">
+                    <button type="button" class="wb-tl-speed-btn" data-speed="fast" title="点击筛选快切分镜 (<1.5s)">
                       <span class="wb-tl-swatch" style="background: #4f8df9;"></span>
                       <span class="wb-tl-speed-label">快切</span>
                     </button>
-                    <button type="button" class="wb-tl-speed-btn" data-speed="brisk" title="点击筛选偏快分镜">
+                    <button type="button" class="wb-tl-speed-btn" data-speed="brisk" title="点击筛选偏快分镜 (1.5~3s)">
                       <span class="wb-tl-swatch" style="background: #10b981;"></span>
                       <span class="wb-tl-speed-label">偏快</span>
                     </button>
-                    <button type="button" class="wb-tl-speed-btn" data-speed="normal" title="点击筛选常规分镜">
+                    <button type="button" class="wb-tl-speed-btn" data-speed="normal" title="点击筛选常规分镜 (3~5s)">
                       <span class="wb-tl-swatch" style="background: #f59e0b;"></span>
                       <span class="wb-tl-speed-label">常规</span>
                     </button>
-                    <button type="button" class="wb-tl-speed-btn" data-speed="long" title="点击筛选长镜头分镜">
+                    <button type="button" class="wb-tl-speed-btn" data-speed="long" title="点击筛选长镜头分镜 (>5s)">
                       <span class="wb-tl-swatch" style="background: #fb7185;"></span>
                       <span class="wb-tl-speed-label">长镜</span>
                     </button>
                   </div>
-                  <button id="wbTlResetBtn" type="button" class="wb-tl-link-btn" style="display: none;">清除筛选</button>
+                </div>
+
+                <div class="wb-rhythm-action-row">
+                  <span class="wb-tl-hover-readout" id="wbTlHoverReadout">点击或拖动节奏轨锁首帧</span>
+                  <div class="wb-rhythm-footer-right">
+                    <button id="wbTlResetBtn" type="button" class="wb-tl-link-btn" style="display: none;">清除筛选</button>
+                    <button id="wbCopyRhythmBtn" type="button" class="wb-copy-rhythm-btn" title="复制本片纯剪辑节奏蓝图（精确切点时间码、4档分布、节奏曲线与 JSON 切点数组），可直接给剪映 / 剪辑 AI 参考，不影响写文案">
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h3l2-6 4 12 3-8 2 2h6"/></svg>
+                      <span>导出节奏</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -909,19 +1081,6 @@
     <video id="miniVideoElement" playsinline loop class="mini-video-el"></video>
   </div>
 
-  <!-- Custom macOS Dialog Modal (Always displays SceneGIF's own product logo) -->
-  <div id="appDialogOverlay" class="app-dialog-overlay" style="display: none;">
-    <div class="app-dialog-box">
-      <img src="/frontend/icon.png" alt="SceneGIF" class="app-dialog-logo">
-      <div id="appDialogTitle" class="app-dialog-title">SceneGIF 智能分镜提取</div>
-      <div id="appDialogMessage" class="app-dialog-message"></div>
-      <div id="appDialogButtons" class="app-dialog-buttons">
-        <button id="appDialogCancelBtn" class="app-dialog-btn secondary" style="display: none;">取消</button>
-        <button id="appDialogConfirmBtn" class="app-dialog-btn primary">确定</button>
-      </div>
-    </div>
-  </div>
-
   <!-- Unified Hot-Update & Local AI Model Center Modal -->
   <div id="updateModalOverlay" class="app-dialog-overlay" style="display: none;" onclick="if(event.target===this) closeUpdateModal()">
     <div class="app-dialog-box update-modal-box">
@@ -1013,7 +1172,7 @@
                   <span class="model-firstrun-title" id="modelFirstRunTitle">还差一步即可开启完整本地 AI 拆解</span>
                 </div>
                 <div class="model-firstrun-desc">
-                  当前为轻量无模型安装包（体积更小）。点击右侧按钮将通过国内高速源一次性下载推荐模型包（GPU 视觉打标 + 本地语音识别 + 字幕 OCR + 音频识别），支持断点续传，下载完即可离线使用。
+                  当前为轻量无模型安装包（体积更小）。点击右侧按钮将通过国内高速源一次性下载 5 个核心离线模型（视觉打标 + 语音识别 + AI 精准切镜 + 硬字幕 OCR + 音轨分类），支持断点续传，下载完即可离线使用。
                 </div>
               </div>
               <div class="model-firstrun-actions">
@@ -1352,7 +1511,7 @@
                 <span class="mcp-header-title">SceneGIF MCP</span>
                 <span class="mcp-hero-badge is-on" id="mcpModalStatusBadge"><span class="mcp-status-dot is-on" id="mcpModalStatusDot"></span><span id="mcpModalStatusLabel">运行中</span></span>
               </div>
-              <div class="mcp-header-sub" id="mcpModalMetaLine">已开放 8 个本地工具 · 3 套编导公式 · 仅本机安全访问</div>
+              <div class="mcp-header-sub" id="mcpModalMetaLine">已开放 9 个本地工具 · 3 套编导公式 · 仅本机安全访问</div>
             </div>
           </div>
           <div class="mcp-header-right">
@@ -1544,10 +1703,43 @@
     </div>
   </div>
 
+  <!-- Multi-Video Viral Patterns Analytics Modal (Wide Insight Drawer, preserves batch selection on close) -->
+  <div id="viralPatternsModal" class="vp-modal-overlay" style="display: none;" onclick="if(event.target===this) closeViralPatternsModal()">
+    <div class="vp-modal-box">
+      <div class="vp-modal-head">
+        <div class="vp-modal-title-wrap">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent);"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+          <span class="vp-modal-title">多视频爆款规律透视</span>
+          <span class="count-tag" id="vpSampleCountBadge">0 条样本</span>
+        </div>
+        <div class="vp-modal-head-actions">
+          <button type="button" class="primary-btn" id="vpCopyAiPromptBtn" style="padding: 5px 12px; font-size: 12px;" onclick="copyViralPatternsForAi()">复制品类规律给 AI</button>
+          <button type="button" class="secondary-btn" style="padding: 5px 10px; font-size: 12px;" onclick="closeViralPatternsModal()">关闭</button>
+        </div>
+      </div>
+      <div class="vp-modal-body" id="viralPatternsBody">
+        <div class="mcp-empty-state">正在聚合分析所选视频...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom macOS Dialog Modal (Placed last in DOM so it always renders crisp above any open modal in WKWebView/WebView2) -->
+  <div id="appDialogOverlay" class="app-dialog-overlay" style="display: none;">
+    <div class="app-dialog-box">
+      <img src="/frontend/icon.png" alt="SceneGIF" class="app-dialog-logo">
+      <div id="appDialogTitle" class="app-dialog-title">SceneGIF 智能分镜提取</div>
+      <div id="appDialogMessage" class="app-dialog-message"></div>
+      <div id="appDialogButtons" class="app-dialog-buttons">
+        <button id="appDialogCancelBtn" class="app-dialog-btn secondary" style="display: none;">取消</button>
+        <button id="appDialogConfirmBtn" class="app-dialog-btn primary">确定</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Global Toast -->
   <div id="toast" class="toast"></div>
 
-  <script src="/frontend/i18n.js?v=20261229_v147"></script>
-  <script src="/frontend/app.js?v=20261229_v147"></script>
+  <script src="/frontend/i18n.js?v=20261229_v180"></script>
+  <script src="/frontend/app.js?v=20261229_v189"></script>
 </body>
 </html>

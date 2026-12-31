@@ -178,24 +178,24 @@ def _detect_gradual_cuts(
     return extra
 
 
-def _merge_rapid_cut_bursts(
+def _tag_rapid_cut_bursts(
     scenes: List[Dict],
     fast_cut_max_sec: float = 1.15,
     min_run_count: int = 3,
-    max_merged_sec: float = 5.5,
 ) -> List[Dict]:
     """
-    Keep every normal distinct shot as 1 clean scene, while automatically grouping bursts of
-    3+ consecutive rapid-fire flash cuts (each <= `fast_cut_max_sec`) into one montage clip
-    (capped at `max_merged_sec` per merged chunk) so fast-cut montages don't fragment the board.
+    Preserve EVERY raw cut 1-to-1 (never destructively merge fast cuts so editing rhythm
+    analytics and beat-accurate exports stay 100% faithful), while tagging bursts of
+    3+ consecutive rapid-fire cuts (each <= `fast_cut_max_sec`) with `montage_group`
+    metadata so the Workbench UI can optionally collapse/expand them cleanly.
     """
     if len(scenes) < min_run_count:
         return scenes
 
-    merged: List[Dict] = []
+    out: List[Dict] = []
     i = 0
     n = len(scenes)
-    merged_groups = 0
+    group_id = 0
 
     while i < n:
         if float(scenes[i]["duration"]) <= fast_cut_max_sec:
@@ -204,39 +204,34 @@ def _merge_rapid_cut_bursts(
                 j += 1
             run_len = j - i
             if run_len >= min_run_count:
-                # Pack consecutive rapid cuts into montage chunk(s) <= max_merged_sec
-                k = i
-                while k < j:
-                    chunk_start = float(scenes[k]["start"])
-                    chunk_end = float(scenes[k]["end"])
-                    chunk_cnt = 1
-                    k += 1
-                    while k < j and (float(scenes[k]["end"]) - chunk_start) <= max_merged_sec:
-                        chunk_end = float(scenes[k]["end"])
-                        chunk_cnt += 1
-                        k += 1
-                    merged.append({
-                        "index": len(merged) + 1,
-                        "start": round(chunk_start, 3),
-                        "end": round(chunk_end, 3),
-                        "duration": round(chunk_end - chunk_start, 3),
-                        "is_montage": chunk_cnt >= 2,
-                    })
-                    if chunk_cnt >= 2:
-                        merged_groups += 1
+                group_id += 1
+                grp_dur = round(sum(float(scenes[k]["duration"]) for k in range(i, j)), 3)
+                for pos, k in enumerate(range(i, j)):
+                    s = dict(scenes[k])
+                    s["index"] = len(out) + 1
+                    s["is_montage"] = True
+                    s["montage_group"] = group_id
+                    s["montage_run_len"] = run_len
+                    s["montage_group_dur"] = grp_dur
+                    s["montage_pos"] = pos
+                    out.append(s)
                 i = j
                 continue
 
         s = dict(scenes[i])
-        s["index"] = len(merged) + 1
-        merged.append(s)
+        s["index"] = len(out) + 1
+        out.append(s)
         i += 1
 
-    if merged_groups > 0:
+    if group_id > 0:
         logger.info(
-            f"Merged rapid-cut bursts: {len(scenes)} -> {len(merged)} scenes ({merged_groups} montage group(s))"
+            f"Preserved all {len(out)} raw cuts and tagged {group_id} rapid-cut montage group(s)"
         )
-    return merged
+    return out
+
+
+# Backward-compatible alias
+_merge_rapid_cut_bursts = _tag_rapid_cut_bursts
 
 
 def detect_scenes(
@@ -246,13 +241,40 @@ def detect_scenes(
     detector_type: str = "content",
     progress_callback=None,
 ) -> List[Dict]:
-    ffmpeg = get_ffmpeg()
     video_path = str(video_path)
+
+    # Prefer TransNetV2 ONNX AI shot boundary detector when installed (~30 MB):
+    # dramatically suppresses VFX overlay false cuts (confetti/fireball/flash) and catches
+    # same-background hard cuts; falls back cleanly to fast FFmpeg scene detection if absent.
+    try:
+        from .transnetv2_detector import is_transnetv2_available, detect_scenes_transnetv2
+        if is_transnetv2_available():
+            # Map user slider threshold (default 27.0, range ~15..45) around TransNetV2's 0.50 sweet spot
+            prob_thr = min(0.75, max(0.30, 0.50 + (float(threshold) - 27.0) * 0.01))
+            tn_scenes = detect_scenes_transnetv2(
+                video_path,
+                prob_threshold=prob_thr,
+                min_scene_len_seconds=min(float(min_scene_len_seconds), 0.25),
+                progress_callback=progress_callback,
+            )
+            tn_scenes = _merge_rapid_cut_bursts(tn_scenes)
+            if progress_callback:
+                progress_callback(30, 100, f"TransNetV2 检测到 {len(tn_scenes)} 个分镜")
+            return tn_scenes
+    except Exception as tn_err:
+        logger.warning(f"TransNetV2 shot detection failed, falling back to FFmpeg: {tn_err}")
+
+    ffmpeg = get_ffmpeg()
 
     if progress_callback:
         progress_callback(0, 100, "正在通过 FFmpeg 快速检测分镜...")
 
     ffmpeg_threshold = threshold / 100.0
+    # High-confidence hard cuts (sharp frame-to-frame jump) are allowed down to 0.25s (~7-8 frames),
+    # capturing brief product inserts / B-roll flashes while still rejecting 1-6 frame transition glitches (<0.25s).
+    hard_cut_score = max(0.38, ffmpeg_threshold * 1.35)
+    hard_cut_min_len = min(float(min_scene_len_seconds), 0.25)
+    duration = get_video_duration(video_path)
 
     # Downscale to 320px width + skip audio/subtitle decoding before scene metric:
     # ~10x fewer pixels processed per frame with virtually identical cut detection accuracy.
@@ -263,7 +285,7 @@ def detect_scenes(
         "-sn",
         "-dn",
         "-i", video_path,
-        "-filter:v", f"scale=320:-2:flags=fast_bilinear,select='gt(scene,{ffmpeg_threshold})',showinfo",
+        "-filter:v", f"scale=320:-2:flags=fast_bilinear,select='gt(scene,{ffmpeg_threshold})',metadata=print:file=-",
         "-f", "null", "-",
     ]
 
@@ -272,8 +294,8 @@ def detect_scenes(
     process = subprocess.Popen(
         cmd,
         stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
         text=True,
         encoding="utf-8",
         errors="replace",
@@ -281,21 +303,22 @@ def detect_scenes(
     )
 
     scene_starts = [0.0]
-    duration = 0.0
+    pending_pts = None
 
-    for line in process.stderr:
-        if duration <= 0.0 and "Duration:" in line:
-            dm = re.search(r"Duration:\s*(\d+):(\d+):(\d+\.\d+)", line)
-            if dm:
-                h, m, s = dm.groups()
-                duration = float(h) * 3600 + float(m) * 60 + float(s)
-        match = re.search(r"pts_time:(\d+\.\d+|\d+)", line)
-        if match:
-            pts_time = float(match.group(1))
-            if pts_time - scene_starts[-1] >= min_scene_len_seconds:
-                scene_starts.append(pts_time)
+    for line in process.stdout:
+        if "pts_time:" in line:
+            match = re.search(r"pts_time:(\d+\.\d+|\d+)", line)
+            if match:
+                pending_pts = float(match.group(1))
+        elif "scene_score=" in line and pending_pts is not None:
+            m_sc = re.search(r"scene_score=(\d+\.\d+|\d+)", line)
+            score = float(m_sc.group(1)) if m_sc else ffmpeg_threshold
+            req_gap = hard_cut_min_len if score >= hard_cut_score else float(min_scene_len_seconds)
+            if pending_pts - scene_starts[-1] >= req_gap:
+                scene_starts.append(pending_pts)
                 if progress_callback:
-                    progress_callback(10, 100, f"发现新分镜：{pts_time:.2f}s")
+                    progress_callback(10, 100, f"发现新分镜：{pending_pts:.2f}s")
+            pending_pts = None
 
     process.wait()
 
@@ -318,12 +341,13 @@ def detect_scenes(
     elif len(scene_starts) == 1:
         scene_starts.append(max(duration, 1.0))
 
+    effective_min_len = hard_cut_min_len
     scenes = []
     for i in range(len(scene_starts) - 1):
         start = scene_starts[i]
         end = scene_starts[i + 1]
 
-        if end - start >= min_scene_len_seconds or len(scene_starts) == 2:
+        if end - start >= effective_min_len or len(scene_starts) == 2:
             scenes.append({
                 "index": len(scenes) + 1,
                 "start": round(start, 3),

@@ -410,17 +410,17 @@ def is_referee_available() -> bool:
 
 
 def unload_referee_model() -> bool:
-    """Release the cached local referee model from RAM when idle."""
+    """Release the cached local referee model from RAM and clear sticky init failure flags."""
     global _ENGINE, _ENGINE_FAILED
     unloaded = False
     with _ENGINE_LOCK:
+        _ENGINE_FAILED = False
         if _ENGINE is not None:
             try:
                 _ENGINE._pair_cache.clear()
             except Exception:
                 pass
             _ENGINE = None
-            _ENGINE_FAILED = False
             unloaded = True
     if _unload_qwen35_model is not None:
         try:
@@ -857,7 +857,15 @@ def _apply_span_candidate(
     local_right = _clip_right_context(right_in, 14, stop_at_terminal=True)
     if swap_terminal_q:
         local_right = ""
-    if prev_ctx and (require_local_support or not accepted) and len(_CJK_RE.findall(local_left)) >= 2:
+    has_strong_sentence_start = (
+        not local_left.strip()
+        and len(_CJK_RE.findall(local_right)) >= 6
+        and bool(prev_ctx)
+        and prev_ctx.rstrip()[-1:] in ("。", "！", "？", "!", "?")
+    )
+    if prev_ctx and (require_local_support or not accepted) and (
+        len(_CJK_RE.findall(local_left)) >= 2 or has_strong_sentence_start
+    ):
         lo, la, _, _ = eng.score_span_pair(local_left, cand_orig, cand_alt, local_right, back_chars=3)
         local_diff = la - lo
         local_alt_s = la
@@ -877,9 +885,17 @@ def _apply_span_candidate(
         elif (
             not require_local_support
             and local_diff is not None
-            and local_diff >= max(needed_margin, 0.30)
+            and local_alt_s is not None
             and local_alt_s >= -6.2
-            and diff >= -0.25
+            and (
+                (local_diff >= max(needed_margin, 0.30) and diff >= -0.25)
+                or (
+                    has_strong_sentence_start
+                    and local_diff >= needed_margin
+                    and diff >= -0.25
+                    and (orig_span in prev_ctx or (orig_span + right_in[:1]) in prev_ctx)
+                )
+            )
         ):
             accepted = True
 
@@ -1571,6 +1587,22 @@ def classify_script_tag_semantic(text: str, min_prob: float = 0.38) -> Optional[
 
     try:
         if isinstance(engine, _Qwen35RefereeAdapter):
+            if hasattr(engine._engine, "classify_text_choices"):
+                # VisionPsy2's 10-way single-token text logits collapse/drift into random 人群/场景/痛点 on short clips;
+                # rely cleanly on Tier-1 curated regex/keywords when VisionPsy2 is active.
+                if getattr(engine._engine, "is_visionpsy2", False):
+                    return None
+                choice_words = [w for w, _ in _SCRIPT_SEMANTIC_CLASSES]
+                word_to_tag = {w: tag for w, tag in _SCRIPT_SEMANTIC_CLASSES}
+                ranked = engine._engine.classify_text_choices(prompt_prefix, prompt_suffix, choice_words)
+                if not ranked:
+                    return None
+                best_word, best_prob = ranked[0]
+                best_tag = word_to_tag.get(best_word)
+                result = best_tag if (best_tag is not None and best_prob >= min_prob) else None
+                if len(_SCRIPT_CLASS_CACHE) < 512:
+                    _SCRIPT_CLASS_CACHE[cleaned] = result
+                return result
             tok = engine._engine.tokenizer
             if _SCRIPT_CLASS_TOKEN_IDS is None:
                 ids: List[int] = []

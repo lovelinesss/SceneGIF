@@ -800,6 +800,11 @@ def trigger_app_restart(delay_sec: float = 0.65):
         except Exception as e:
             logger.error(f"Failed to spawn restarted SceneGIF process: {e}")
         finally:
+            try:
+                from .local_qwen35_gpu import shutdown_qwen35_gpu_engine
+                shutdown_qwen35_gpu_engine()
+            except Exception:
+                pass
             os._exit(0)
 
     threading.Thread(target=_restart_worker, daemon=True).start()

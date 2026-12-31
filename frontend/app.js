@@ -192,14 +192,18 @@ function _setAsrSubpanelOpen(isOpen) {
 const navExtractor = document.getElementById('navExtractor');
 const navDownloads = document.getElementById('navDownloads');
 const navFavorites = document.getElementById('navFavorites');
+const navScripts = document.getElementById('navScripts');
 const dlBadge = document.getElementById('dlBadge');
 const favBadge = document.getElementById('favBadge');
+const scriptsBadge = document.getElementById('scriptsBadge');
 const extractorSettingsSection = document.getElementById('extractorSettingsSection');
 const downloadsSettingsSection = document.getElementById('downloadsSettingsSection');
 const favoritesSettingsSection = document.getElementById('favoritesSettingsSection');
+const scriptsSettingsSection = document.getElementById('scriptsSettingsSection');
 const viewExtractor = document.getElementById('viewExtractor');
 const viewDownloads = document.getElementById('viewDownloads');
 const viewFavorites = document.getElementById('viewFavorites');
+const viewScripts = document.getElementById('viewScripts');
 const viewWorkbench = document.getElementById('viewWorkbench');
 const viewCompare = document.getElementById('viewCompare');
 const viewScriptExport = document.getElementById('viewScriptExport');
@@ -208,6 +212,7 @@ const viewScriptExport = document.getElementById('viewScriptExport');
 const workbenchBackBtn = document.getElementById('workbenchBackBtn');
 const wbVideoName = document.getElementById('wbVideoName');
 const wbStats = document.getElementById('wbStats');
+const wbCopyMcpPromptBtn = document.getElementById('wbCopyMcpPromptBtn');
 const wbCopyPureTextBtn = document.getElementById('wbCopyPureTextBtn');
 const wbCopyScriptBtn = document.getElementById('wbCopyScriptBtn');
 const wbOpenFolderBtn = document.getElementById('wbOpenFolderBtn');
@@ -613,6 +618,40 @@ function showAppConfirm(message, { title = 'SceneGIF 智能分镜提取', confir
 // Override native window.alert so no dialog ever falls back to Python's rocket icon
 window.alert = (msg) => { showAppAlert(String(msg || '')); };
 
+// Dynamic Modal Z-Index Stack Manager:
+// Whenever any second modal (.app-dialog-overlay) opens on top of an existing modal,
+// automatically lift the newly opened modal above all previously opened ones (while keeping
+// #appDialogOverlay at 100800 and #toast at 200000 always on top).
+let _dynamicModalZTop = 100000;
+(function _initModalStackManager() {
+  const overlays = Array.from(document.querySelectorAll('.app-dialog-overlay')).filter(
+    el => el.id !== 'appDialogOverlay'
+  );
+  if (!overlays.length || typeof MutationObserver === 'undefined') return;
+  const observer = new MutationObserver((mutations) => {
+    for (const m of mutations) {
+      const el = m.target;
+      if (!el || !el.style) continue;
+      const shown = el.style.display && el.style.display !== 'none';
+      const wasShown = el.dataset._modalShown === '1';
+      if (shown && !wasShown) {
+        el.dataset._modalShown = '1';
+        _dynamicModalZTop = Math.min(_dynamicModalZTop + 1, 100450);
+        if (_dynamicModalZTop >= 100450) {
+          _dynamicModalZTop = 100001;
+        }
+        el.style.zIndex = String(_dynamicModalZTop);
+      } else if (!shown && wasShown) {
+        el.dataset._modalShown = '0';
+      }
+    }
+  });
+  overlays.forEach(el => {
+    el.dataset._modalShown = (el.style.display && el.style.display !== 'none') ? '1' : '0';
+    observer.observe(el, { attributes: true, attributeFilter: ['style'] });
+  });
+})();
+
 // Format Utilities
 function formatTime(seconds) {
   const s = Math.max(0, parseFloat(seconds) || 0);
@@ -656,23 +695,38 @@ function extractGoldenQuote(text) {
 }
 
 async function copyToClipboard(text, successMsg = '📋 已复制到剪贴板！') {
-  if (!text) return;
+  if (!text) return false;
+  let copied = false;
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       await navigator.clipboard.writeText(text);
-    } else {
+      copied = true;
+    }
+  } catch (clipErr) {
+    console.warn('Clipboard API rejected, falling back to execCommand:', clipErr);
+  }
+  if (!copied) {
+    try {
       const textarea = document.createElement('textarea');
       textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.left = '-9999px';
       document.body.appendChild(textarea);
+      textarea.focus();
       textarea.select();
-      document.execCommand('copy');
+      copied = Boolean(document.execCommand && document.execCommand('copy'));
       document.body.removeChild(textarea);
+    } catch (fallbackErr) {
+      console.error('Fallback copy failed:', fallbackErr);
+      copied = false;
     }
-    showToast(successMsg);
-  } catch (err) {
-    console.error('Copy failed:', err);
-    showToast('复制失败，请重试');
   }
+  if (copied) {
+    if (successMsg) showToast(successMsg);
+    return true;
+  }
+  showToast('复制失败，请手动全选复制');
+  return false;
 }
 
 let _currentViewName = 'extractor';
@@ -707,6 +761,7 @@ function switchView(viewName, opts = {}) {
     }
     if (viewExtractor) viewExtractor.style.display = 'none';
     if (viewFavorites) viewFavorites.style.display = 'none';
+    if (viewScripts) viewScripts.style.display = 'none';
     if (viewWorkbench) viewWorkbench.style.display = 'none';
     if (viewScriptExport) viewScriptExport.style.display = 'none';
 
@@ -719,18 +774,39 @@ function switchView(viewName, opts = {}) {
       if (viewExtractor) viewExtractor.style.display = 'flex';
       if (extractorSettingsSection) extractorSettingsSection.style.display = 'flex';
       if (favoritesSettingsSection) favoritesSettingsSection.style.display = 'none';
+      if (scriptsSettingsSection) scriptsSettingsSection.style.display = 'none';
       if (sidebarThemeFooter) sidebarThemeFooter.style.display = 'flex';
       if (navExtractor) navExtractor.classList.add('active');
       if (navFavorites) navFavorites.classList.remove('active');
+      if (navScripts) navScripts.classList.remove('active');
     } else if (viewName === 'favorites') {
       activeEl = viewFavorites;
       if (viewFavorites) viewFavorites.style.display = 'flex';
       if (extractorSettingsSection) extractorSettingsSection.style.display = 'none';
       if (favoritesSettingsSection) favoritesSettingsSection.style.display = 'block';
+      if (scriptsSettingsSection) scriptsSettingsSection.style.display = 'none';
       if (sidebarThemeFooter) sidebarThemeFooter.style.display = 'flex';
       if (navExtractor) navExtractor.classList.remove('active');
       if (navFavorites) navFavorites.classList.add('active');
+      if (navScripts) navScripts.classList.remove('active');
       loadFavorites();
+    } else if (viewName === 'scripts') {
+      activeEl = viewScripts;
+      if (viewScripts) viewScripts.style.display = 'flex';
+      if (extractorSettingsSection) extractorSettingsSection.style.display = 'none';
+      if (favoritesSettingsSection) favoritesSettingsSection.style.display = 'none';
+      if (scriptsSettingsSection) scriptsSettingsSection.style.display = 'block';
+      if (sidebarThemeFooter) sidebarThemeFooter.style.display = 'flex';
+      if (navExtractor) navExtractor.classList.remove('active');
+      if (navFavorites) navFavorites.classList.remove('active');
+      if (navScripts) navScripts.classList.add('active');
+      if (typeof refreshMcpProducts === 'function') refreshMcpProducts();
+      if (typeof refreshMcpScripts === 'function') refreshMcpScripts();
+      if (typeof renderScriptsRefVideoPicker === 'function') renderScriptsRefVideoPicker();
+      if (typeof _syncScriptsPromptBarUI === 'function') _syncScriptsPromptBarUI();
+      if ((!Array.isArray(historyJobsCache) || historyJobsCache.length === 0) && typeof fetchHistoryJobs === 'function') {
+        fetchHistoryJobs();
+      }
     } else if (viewName === 'workbench') {
       activeEl = viewWorkbench;
       if (viewWorkbench) viewWorkbench.style.display = 'flex';
@@ -810,6 +886,7 @@ if (navExtractor) navExtractor.addEventListener('click', () => {
   if (typeof loadDownloadsBox === 'function') loadDownloadsBox(true);
 });
 if (navFavorites) navFavorites.addEventListener('click', () => switchView('favorites'));
+if (navScripts) navScripts.addEventListener('click', () => switchView('scripts'));
 if (workbenchBackBtn) workbenchBackBtn.addEventListener('click', () => {
   goBackFromWorkbench();
 });
@@ -1905,6 +1982,13 @@ function updateHistoryBatchUI() {
     const span = historyBatchScriptExportBtn.querySelector('span');
     if (span) span.textContent = `生成脚本总表${countSuffix}`;
   }
+  const vpBtn = document.getElementById('historyBatchViralPatternsBtn');
+  if (vpBtn) {
+    vpBtn.style.display = (!isScriptExportMode && analyzedSelCount > 0) ? 'inline-flex' : 'none';
+    vpBtn.disabled = analyzedSelCount === 0;
+    const sp = vpBtn.querySelector('span');
+    if (sp) sp.textContent = `爆款规律 (${analyzedSelCount})`;
+  }
   if (historyBatchRetagBtn) {
     historyBatchRetagBtn.style.display = (isScriptExportMode || analyzedSelCount === 0) ? 'none' : '';
     historyBatchRetagBtn.disabled = analyzedSelCount === 0;
@@ -1924,6 +2008,7 @@ async function fetchHistoryJobs(highlightJobIds = null, scrollToHistory = false)
       historyJobsCache = data.jobs || [];
       renderHistoryJobs(getFilteredHistoryJobs(), highlightJobIds, scrollToHistory);
       updateHistoryBatchUI();
+      if (typeof renderScriptsRefVideoPicker === 'function') renderScriptsRefVideoPicker();
     }
   } catch (e) {
     console.error("Failed to fetch history jobs:", e);
@@ -3045,34 +3130,25 @@ document.addEventListener('keydown', (e) => {
       if (typeof closeSceneTagPicker === 'function') closeSceneTagPicker();
       return;
     }
-    if (_isShown('tagPresetModal')) {
+    const modalClosers = [
+      { id: 'tagPresetModal', fn: () => typeof closeTagPresetModal === 'function' && closeTagPresetModal() },
+      { id: 'updateModalOverlay', fn: () => typeof closeUpdateModal === 'function' && closeUpdateModal() },
+      { id: 'extGuideModalOverlay', fn: () => typeof closeExtensionGuideModal === 'function' && closeExtensionGuideModal() },
+      { id: 'mcpModalOverlay', fn: () => typeof closeMcpModal === 'function' && closeMcpModal() },
+      { id: 'rewriteModalOverlay', fn: () => typeof closeRewriteModal === 'function' && closeRewriteModal() },
+      { id: 'scriptAnalysisModalOverlay', fn: () => typeof closeScriptAnalysisModal === 'function' && closeScriptAnalysisModal() },
+    ];
+    const openModals = modalClosers
+      .filter(m => _isShown(m.id))
+      .map(m => {
+        const el = document.getElementById(m.id);
+        const z = el ? (parseInt(window.getComputedStyle(el).zIndex, 10) || 0) : 0;
+        return { ...m, z };
+      })
+      .sort((a, b) => b.z - a.z);
+    if (openModals.length > 0) {
       e.preventDefault();
-      if (typeof closeTagPresetModal === 'function') closeTagPresetModal();
-      return;
-    }
-    if (_isShown('updateModalOverlay')) {
-      e.preventDefault();
-      if (typeof closeUpdateModal === 'function') closeUpdateModal();
-      return;
-    }
-    if (_isShown('extGuideModalOverlay')) {
-      e.preventDefault();
-      if (typeof closeExtensionGuideModal === 'function') closeExtensionGuideModal();
-      return;
-    }
-    if (_isShown('mcpModalOverlay')) {
-      e.preventDefault();
-      if (typeof closeMcpModal === 'function') closeMcpModal();
-      return;
-    }
-    if (_isShown('rewriteModalOverlay')) {
-      e.preventDefault();
-      if (typeof closeRewriteModal === 'function') closeRewriteModal();
-      return;
-    }
-    if (_isShown('scriptAnalysisModalOverlay')) {
-      e.preventDefault();
-      if (typeof closeScriptAnalysisModal === 'function') closeScriptAnalysisModal();
+      openModals[0].fn();
       return;
     }
     if (_isShown('miniVideoPopover')) {
@@ -3134,9 +3210,11 @@ if (historyBatchRetagBtn) {
     const ids = Array.from(selectedHistoryJobIds);
     if (ids.length === 0) return;
     const origText = historyBatchRetagBtn.innerHTML;
+    const modelLabel = _getActiveVisionModelLabel();
     historyBatchRetagBtn.disabled = true;
     historyBatchRetagBtn.innerHTML = `<span>正在打标 (${ids.length}个)...</span>`;
     try {
+      showToast(`🧠 正在使用本地 ${modelLabel} 批量重新打标 ${ids.length} 个视频（纯本地离线）...`);
       const res = await fetch('/api/jobs/batch-auto-tag', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -3144,7 +3222,8 @@ if (historyBatchRetagBtn) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) throw new Error(data.detail || '批量打标失败');
-      showToast(`✨ 已完成 ${data.updated_jobs || 0} 个视频（${data.updated_scenes || 0} 个分镜）的 AI 重新打标！`);
+      const doneModel = data.model_name || modelLabel;
+      showToast(`✨ 本地 ${doneModel} 已完成 ${data.updated_jobs || 0} 个视频（${data.updated_scenes || 0} 个分镜）的 AI 重新打标！`);
       await fetchHistoryJobs();
     } catch (e) {
       showToast(e.message || '批量打标失败');
@@ -3330,6 +3409,7 @@ function renderCategoryTagInner(tagStr) {
   else if (cleanLabel.includes('促单') || cleanLabel.includes('转化')) iconSvg = UI_ICONS.bag;
   else if (cleanLabel.includes('趣味') || cleanLabel.includes('情节')) iconSvg = UI_ICONS.film;
   else if (cleanLabel.includes('文案')) iconSvg = UI_ICONS.doc;
+  else if (cleanLabel.includes('口播')) iconSvg = UI_ICONS.mic;
   else if (cleanLabel.includes('出镜') || cleanLabel.includes('特写') || cleanLabel.includes('展示') || cleanLabel.includes('质地') || cleanLabel.includes('试用') || cleanLabel.includes('使用动作') || cleanLabel.includes('对比') || cleanLabel.includes('背书') || cleanLabel.includes('科研')) iconSvg = UI_ICONS.image;
   return `${iconSvg}<span>${escapeHtml(cleanLabel)}</span>`;
 }
@@ -3411,18 +3491,115 @@ function _isHook3sScene(scene) {
   return scene && Number(scene.start || 0) < 3.0;
 }
 
+function _sliceTextByRatioClient(text, ratio) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean || ratio >= 0.96) return clean;
+  const target = Math.max(1, Math.round(clean.length * Math.max(0.05, Math.min(1, ratio))));
+  if (target >= clean.length) return clean;
+  const punc = /[，,。！？!?；;、\n ]/;
+  let bestPos = -1;
+  let bestDist = 999;
+  const lo = Math.max(1, target - 4);
+  const hi = Math.min(clean.length - 1, target + 5);
+  for (let i = lo; i <= hi; i++) {
+    if (punc.test(clean[i])) {
+      const d = Math.abs(i - target);
+      if (d < bestDist) {
+        bestDist = d;
+        bestPos = i;
+      }
+    }
+  }
+  const cutIdx = bestPos >= 0 ? bestPos + 1 : target;
+  return clean.slice(0, cutIdx).replace(/[，,、;； ]+$/, '') || clean.slice(0, target);
+}
+
+function _getPreciseHook3sForScene(scene, liveTextOverride = null) {
+  if (!scene || Number(scene.start || 0) >= 3.0) return '';
+  const raw = String(liveTextOverride !== null ? liveTextOverride : (scene.golden_quote || scene.text || '')).trim();
+  if (!raw) return '';
+  const st = Number(scene.start || 0);
+  const et = Number(scene.end || (st + Number(scene.duration || 0)));
+  if (et <= 3.15) return raw;
+  const savedHook = String(scene.hook_3s_text || '').trim();
+  if (savedHook && raw.includes(savedHook)) return savedHook;
+  const ratio = (typeof scene.hook_3s_ratio === 'number' && scene.hook_3s_ratio > 0)
+    ? scene.hook_3s_ratio
+    : ((3.0 - st) / Math.max(0.2, et - st));
+  return _sliceTextByRatioClient(raw, ratio);
+}
+
+function _getPreciseWorkbenchHook3sText(scenes) {
+  return (scenes || [])
+    .filter(_isHook3sScene)
+    .map(s => {
+      const el = document.getElementById(`scene-text-${s.index}`);
+      const liveTxt = el ? el.value : null;
+      return _getPreciseHook3sForScene(s, liveTxt);
+    })
+    .filter(Boolean)
+    .join(' ')
+    .trim();
+}
+
 function copyWorkbenchHook3sText() {
   const scenes = (currentWorkbenchData && currentWorkbenchData.scenes) || [];
-  const hookScenes = scenes.filter(_isHook3sScene);
-  const texts = hookScenes.map(s => {
-    const el = document.getElementById(`scene-text-${s.index}`);
-    return (el ? el.value : (s.golden_quote || s.text || '')).trim();
-  }).filter(Boolean);
-  if (texts.length === 0) {
+  const preciseText = _getPreciseWorkbenchHook3sText(scenes);
+  if (!preciseText) {
     showToast('前 3 秒镜头暂无口播台词');
     return;
   }
-  copyToClipboard(texts.join(' '), '⚡ 已复制黄金前 3 秒钩子文案！');
+  copyToClipboard(preciseText, '⚡ 已复制精准前 3 秒钩子文案！');
+}
+
+function toggleWorkbenchMontageGroup(groupId) {
+  const grpEl = document.getElementById(`wb-montage-group-${groupId}`);
+  if (!grpEl) return;
+  const collapsed = grpEl.classList.toggle('is-collapsed');
+  const btn = grpEl.querySelector('.wb-montage-toggle-btn');
+  if (btn) btn.textContent = collapsed ? '展开快切 ▾' : '折叠快切 ▴';
+}
+
+function _expandMontageGroupForScene(sceneIndex) {
+  const card = document.getElementById(`scene-card-${sceneIndex}`);
+  if (!card) return;
+  const grp = card.closest('.wb-montage-group.is-collapsed');
+  if (grp) {
+    grp.classList.remove('is-collapsed');
+    const btn = grp.querySelector('.wb-montage-toggle-btn');
+    if (btn) btn.textContent = '折叠快切 ▴';
+  }
+}
+
+function _computeWorkbenchMontageMeta(scenes) {
+  const meta = new Map();
+  let i = 0;
+  let gid = 0;
+  while (i < scenes.length) {
+    if (Number(scenes[i].duration || 0) <= 1.15) {
+      let j = i;
+      while (j < scenes.length && Number(scenes[j].duration || 0) <= 1.15) j++;
+      if (j - i >= 3) {
+        gid += 1;
+        const slice = scenes.slice(i, j);
+        const totalDur = slice.reduce((acc, s) => acc + Number(s.duration || 0), 0);
+        slice.forEach((sc, pos) => {
+          meta.set(sc.index, {
+            groupId: gid,
+            isStart: pos === 0,
+            isEnd: pos === slice.length - 1,
+            count: slice.length,
+            totalDur,
+            scenes: slice,
+          });
+        });
+        i = j;
+        continue;
+      }
+    }
+    i += 1;
+  }
+  return meta;
 }
 
 function _getTagStageClass(tag) {
@@ -3591,10 +3768,10 @@ let _wbTimelineCollapsed = (() => {
 })();
 
 const WB_SHOT_SPEED_META = {
-  fast:   { name: '快切',   range: '<1.5s',  color: '#4f8df9' },
-  brisk:  { name: '偏快',   range: '1.5~3s', color: '#10b981' },
-  normal: { name: '常规',   range: '3~5s',   color: '#f59e0b' },
-  long:   { name: '长镜头', range: '>5s',    color: '#fb7185' },
+  fast:   { name: '快切',   shortName: '快切', range: '<1.5s',  color: '#4f8df9' },
+  brisk:  { name: '偏快',   shortName: '偏快', range: '1.5~3s', color: '#10b981' },
+  normal: { name: '常规',   shortName: '常规', range: '3~5s',   color: '#f59e0b' },
+  long:   { name: '长镜头', shortName: '长镜', range: '>5s',    color: '#fb7185' },
 };
 
 function _getShotSpeedTier(dur) {
@@ -3686,25 +3863,23 @@ function renderWorkbenchTimeline(scenes) {
 
   const sumCutDur = Math.max(0.5, durs.reduce((a, b) => a + b, 0));
   if (cutsBar) {
+    if (typeof _resetWorkbenchDockMagnification === 'function') {
+      _resetWorkbenchDockMagnification(true);
+    }
     cutsBar.innerHTML = scenes.map((s, i) => {
       const d = durs[i];
-      const wPct = Math.max(0.65, (d / sumCutDur) * 100);
+      const baseW = Math.max(0.75, (d / sumCutDur) * 100);
       const speed = tiers[i];
       const meta = WB_SHOT_SPEED_META[speed];
       const sNum = String(s.index).padStart(2, '0');
       const sStart = Number(s.start || 0);
       const sEnd = Math.max(sStart, Number(s.end || (sStart + d)));
-      return `<button type="button" class="wb-tl-cut-cell" data-scene-idx="${s.index}" data-start="${sStart.toFixed(3)}" data-end="${sEnd.toFixed(3)}" data-dur="${d.toFixed(1)}" data-speed="${speed}" data-speed-label="${meta.name}" style="width:${wPct.toFixed(3)}%;background:${meta.color};" title="#${sNum} · ${d.toFixed(1)}s (${meta.name}) · 点击锁定第一帧"></button>`;
+      return `<button type="button" class="wb-tl-cut-cell" data-scene-idx="${s.index}" data-start="${sStart.toFixed(3)}" data-end="${sEnd.toFixed(3)}" data-dur="${d.toFixed(1)}" data-base-w="${baseW.toFixed(4)}" data-speed="${speed}" data-speed-label="${meta.name}" style="flex:${baseW.toFixed(4)} 1 0%;background:${meta.color};" title="#${sNum} · ${d.toFixed(1)}s (${meta.name}) · 点击锁定第一帧"></button>`;
     }).join('');
 
-    cutsBar.querySelectorAll('.wb-tl-cut-cell').forEach(cell => {
-      cell.onmouseenter = () => {
-        if (hoverReadout) {
-          const sNum = String(cell.dataset.sceneIdx).padStart(2, '0');
-          hoverReadout.textContent = `#${sNum} · ${cell.dataset.dur}s (${cell.dataset.speedLabel})`;
-        }
-      };
-    });
+    if (typeof _initWorkbenchDockMagnification === 'function') {
+      _initWorkbenchDockMagnification(cutsBar, hoverReadout);
+    }
   }
 
   const speedLabels = {};
@@ -3717,7 +3892,7 @@ function renderWorkbenchTimeline(scenes) {
     const m = WB_SHOT_SPEED_META[sp];
     const lblEl = btn.querySelector('.wb-tl-speed-label');
     if (m && lblEl) {
-      lblEl.textContent = `${m.name} ${speedCounts[sp]}`;
+      lblEl.textContent = `${m.shortName || m.name} ${speedCounts[sp]}`;
     }
     btn.onclick = () => {
       if (wbTimelineFilter && wbTimelineFilter.type === 'speed' && wbTimelineFilter.speed === sp) {
@@ -3747,6 +3922,430 @@ function renderWorkbenchTimeline(scenes) {
 }
 
 // =========================================================================
+// macOS Dock Fisheye Magnification Wave for Rhythm Track (#wbTlCutsBar)
+// Uses cached rest centers (zero feedback jitter) + 60fps spring-lerp RAF
+// =========================================================================
+let _wbDockRafId = 0;
+let _wbDockActive = false;
+let _wbDockPointerX = -9999;
+let _wbDockSmoothX = -9999;
+let _wbDockWaveAmt = 0; // 0..1 continuous master enter/exit envelope
+let _wbDockBarRef = null;
+let _wbDockCells = [];
+let _wbDockRestLefts = [];
+let _wbDockRestRights = [];
+let _wbDockRestCenters = [];
+let _wbDockRestWidths = [];
+let _wbDockLensLefts = [];
+let _wbDockLensRights = [];
+let _wbDockLensCenters = [];
+let _wbDockBoostCoeffs = [];
+let _wbDockLensTotal = 0;
+let _wbDockBaseWeights = [];
+let _wbDockBarWidth = 0;
+let _wbDockFocusIdx = -1;
+let _wbDockBoundBar = null;
+let _wbDockResizeObserver = null;
+let _wbDockLastTipText = '';
+
+function _fastErf(x) {
+  const sign = x < 0 ? -1 : 1;
+  const ax = x < 0 ? -x : x;
+  const t = 1 / (1 + 0.3275911 * ax);
+  const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-ax * ax);
+  return sign * y;
+}
+
+function _cacheWorkbenchDockGeometry(cutsBar) {
+  if (!cutsBar) return;
+  const barRect = cutsBar.getBoundingClientRect();
+  if (barRect.width <= 0) return;
+  const prevBarW = _wbDockBarWidth;
+  _wbDockBarWidth = barRect.width;
+  _wbDockCells = Array.from(cutsBar.querySelectorAll('.wb-tl-cut-cell'));
+  _wbDockBaseWeights = _wbDockCells.map(c => parseFloat(c.dataset.baseW) || 1);
+
+  const n = _wbDockCells.length;
+  const totalW = _wbDockBaseWeights.reduce((a, b) => a + b, 0) || 1;
+  const gap = 1.5;
+  const availW = Math.max(1, barRect.width - gap * Math.max(0, n - 1));
+
+  // Normalize rest widths so sum(_wbDockRestWidths) === availW exactly
+  const rawRestW = [];
+  let rawSum = 0;
+  for (let i = 0; i < n; i++) {
+    const rw = Math.max(1, (_wbDockBaseWeights[i] / totalW) * availW);
+    rawRestW.push(rw);
+    rawSum += rw;
+  }
+  const restScale = rawSum > 1e-6 ? (availW / rawSum) : 1;
+
+  _wbDockRestLefts = [];
+  _wbDockRestRights = [];
+  _wbDockRestCenters = [];
+  _wbDockRestWidths = [];
+  _wbDockLensLefts = [];
+  _wbDockLensRights = [];
+  _wbDockLensCenters = [];
+  _wbDockBoostCoeffs = [];
+
+  const boostAmp = 2.9;
+  let accX = 0;
+  let accS = 0;
+  for (let i = 0; i < n; i++) {
+    const w = rawRestW[i] * restScale;
+    _wbDockRestLefts.push(accX);
+    _wbDockRestRights.push(accX + w);
+    _wbDockRestCenters.push(accX + w * 0.5);
+    _wbDockRestWidths.push(w);
+    accX += w + gap;
+
+    // Warped lens coordinate s: every ultra-short sliver gets >= 7.5px of lens span
+    // so even 0.4s cuts expand cleanly to ~16-20px, while wide shots keep their full span.
+    const slotW = Math.max(7.5, w);
+    _wbDockLensLefts.push(accS);
+    _wbDockLensRights.push(accS + slotW);
+    _wbDockLensCenters.push(accS + slotW * 0.5);
+    _wbDockBoostCoeffs.push(w <= 18 ? boostAmp : boostAmp * Math.max(0.35, 18 / w));
+    accS += slotW + (i < n - 1 ? gap : 0);
+  }
+  _wbDockLensTotal = accS;
+
+  if (_wbDockWaveAmt <= 0.001) {
+    for (let i = 0; i < n; i++) {
+      const bw = _wbDockBaseWeights[i] || 1;
+      _wbDockCells[i].style.flex = `${bw.toFixed(4)} 1 0%`;
+    }
+  }
+}
+
+function _findWorkbenchDockCellAtX(localX) {
+  const n = _wbDockCells.length;
+  if (!n) return -1;
+  let bestIdx = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < n; i++) {
+    const l = _wbDockRestLefts[i];
+    const r = _wbDockRestRights[i];
+    if (localX >= l && localX <= r) return i;
+    const d = localX < l ? (l - localX) : (localX - r);
+    if (d < bestDist) {
+      bestDist = d;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+function _hideWorkbenchDockTooltip() {
+  const tip = document.getElementById('wbDockTooltip');
+  if (tip) tip.classList.remove('is-visible');
+}
+
+function _resetWorkbenchDockMagnification(instant = false) {
+  _wbDockActive = false;
+  _wbDockPointerX = -9999;
+  _wbDockLastTipText = '';
+  _hideWorkbenchDockTooltip();
+  if (_wbDockFocusIdx >= 0 && _wbDockCells[_wbDockFocusIdx]) {
+    _wbDockCells[_wbDockFocusIdx].classList.remove('is-dock-focus');
+  }
+  _wbDockFocusIdx = -1;
+  if (instant) {
+    if (_wbDockRafId) {
+      cancelAnimationFrame(_wbDockRafId);
+      _wbDockRafId = 0;
+    }
+    _wbDockWaveAmt = 0;
+    _wbDockSmoothX = -9999;
+    if (_wbDockBarRef) _wbDockBarRef.classList.remove('is-dock-active');
+    for (let i = 0; i < _wbDockCells.length; i++) {
+      const cell = _wbDockCells[i];
+      const bw = _wbDockBaseWeights[i] || parseFloat(cell.dataset.baseW) || 1;
+      cell.style.transform = '';
+      cell.style.zIndex = '';
+      cell.style.opacity = '';
+      cell.style.flex = `${bw.toFixed(4)} 1 0%`;
+      cell.classList.remove('is-dock-focus');
+    }
+  }
+}
+
+function _tickWorkbenchDockWave() {
+  _wbDockRafId = 0;
+  const cutsBar = _wbDockBarRef;
+  const n = _wbDockCells.length;
+  if (!cutsBar || !n) return;
+
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const active = _wbDockActive && !_wbTimelineScrubbing && !reduceMotion;
+
+  // 1. Master smooth enter/exit envelope (0 -> 1 on enter, 1 -> 0 on leave)
+  const targetAmt = active ? 1 : 0;
+  const envLerp = active ? 0.28 : 0.22;
+  _wbDockWaveAmt += (targetAmt - _wbDockWaveAmt) * envLerp;
+  if (!active && _wbDockWaveAmt < 0.004) _wbDockWaveAmt = 0;
+  if (active && _wbDockWaveAmt > 0.996) _wbDockWaveAmt = 1;
+
+  // 2. Smooth continuous pointer X (snappy tracking + eliminates mouse micro-jitter)
+  if (active) {
+    if (_wbDockSmoothX < -1000) {
+      _wbDockSmoothX = _wbDockPointerX;
+    } else {
+      _wbDockSmoothX += (_wbDockPointerX - _wbDockSmoothX) * 0.48;
+      if (Math.abs(_wbDockPointerX - _wbDockSmoothX) < 0.12) _wbDockSmoothX = _wbDockPointerX;
+    }
+  }
+
+  const amt = _wbDockWaveAmt;
+  if (amt <= 0.001) {
+    for (let i = 0; i < n; i++) {
+      const cell = _wbDockCells[i];
+      const bw = _wbDockBaseWeights[i] || parseFloat(cell.dataset.baseW) || 1;
+      cell.style.flex = `${bw.toFixed(4)} 1 0%`;
+      cell.style.transform = '';
+      cell.style.zIndex = '';
+      if (!cell.classList.contains('is-dimmed') && !cell.classList.contains('is-current')) {
+        cell.style.opacity = '';
+      }
+    }
+    _wbDockSmoothX = -9999;
+    _hideWorkbenchDockTooltip();
+    cutsBar.classList.remove('is-dock-active');
+    return;
+  }
+
+  const gap = 1.5;
+  const availW = Math.max(10, _wbDockBarWidth - gap * Math.max(0, n - 1));
+  const px = Math.max(0, Math.min(_wbDockBarWidth, _wbDockSmoothX));
+  const totalS = _wbDockLensTotal > 1e-4 ? _wbDockLensTotal : _wbDockBarWidth;
+
+  // Analytic Gaussian fisheye integral with a SINGLE uniform scale factor alpha:
+  // - Guarantees the bar under the cursor NEVER shrinks (even at edges or beside long shots)
+  // - Strictly monotone F(u) from 0..W -> 14-step bisection pins wave peak directly under px (<0.04px error)
+  const sigmaS = 11.2;
+  const invSqrt2Sig = 1 / (Math.SQRT2 * sigmaS);
+  const erfScale = sigmaS * 1.2533141373155001; // sigmaS * sqrt(pi/2)
+  const sigmaH = 9.5;
+  const inv2SigH2 = 1 / (2 * sigmaH * sigmaH);
+
+  let uStar = (px / Math.max(1, _wbDockBarWidth)) * totalS;
+  if (n > 1 && amt > 0.005) {
+    let lo = 0;
+    let hi = totalS;
+    for (let it = 0; it < 14; it++) {
+      const mid = 0.5 * (lo + hi);
+      let sumRaw = 0;
+      let leftRaw = 0;
+      let gapsBefore = 0;
+      let extraGap = 0;
+      for (let i = 0; i < n; i++) {
+        const l = _wbDockLensLefts[i];
+        const r = _wbDockLensRights[i];
+        const rw = _wbDockRestWidths[i];
+        const ai = _wbDockBoostCoeffs[i];
+        const g = rw + ai * erfScale * (_fastErf((r - mid) * invSqrt2Sig) - _fastErf((l - mid) * invSqrt2Sig)) * amt;
+        sumRaw += g;
+        if (mid >= r) {
+          leftRaw += g;
+          if (i < n - 1) {
+            const nextL = _wbDockLensLefts[i + 1];
+            if (mid >= nextL) {
+              gapsBefore += gap;
+            } else {
+              extraGap = mid - r;
+            }
+          }
+        } else if (mid > l) {
+          const tLin = r > l ? (mid - l) / (r - l) : 0.5;
+          leftRaw += rw * tLin + ai * erfScale * (-_fastErf((l - mid) * invSqrt2Sig)) * amt;
+        }
+      }
+      const alpha = sumRaw > 1e-6 ? (availW / sumRaw) : 1;
+      const fx = leftRaw * alpha + gapsBefore + extraGap;
+      if (fx < px) lo = mid;
+      else hi = mid;
+    }
+    uStar = 0.5 * (lo + hi);
+  }
+
+  // Final single uniform-alpha pass at solved wave center uStar
+  const rawG = new Array(n);
+  const hBells = new Array(n);
+  let sumRawFinal = 0;
+  for (let i = 0; i < n; i++) {
+    const l = _wbDockLensLefts[i];
+    const r = _wbDockLensRights[i];
+    const c = _wbDockLensCenters[i];
+    const rw = _wbDockRestWidths[i];
+    const ai = _wbDockBoostCoeffs[i];
+    const g = rw + ai * erfScale * (_fastErf((r - uStar) * invSqrt2Sig) - _fastErf((l - uStar) * invSqrt2Sig)) * amt;
+    rawG[i] = g;
+    sumRawFinal += g;
+
+    // Height bell in lens space: narrow bars peak crisply at center; wide bars lift evenly anywhere hovered
+    const dEdgeS = uStar < l ? (l - uStar) : (uStar > r ? (uStar - r) : 0);
+    const dH = rw <= 18 ? (dEdgeS * 0.35 + Math.abs(uStar - c) * 0.65) : dEdgeS;
+    hBells[i] = Math.exp(-(dH * dH) * inv2SigH2);
+  }
+  const alphaFinal = sumRawFinal > 1e-6 ? (availW / sumRawFinal) : 1;
+
+  // Determine exact live focused bar directly from the rendered bar intervals under pointer X
+  const ptrX = Math.max(0, Math.min(_wbDockBarWidth, _wbDockPointerX));
+  let bestIdx = -1;
+  let bestDist = Infinity;
+  let liveAccX = 0;
+  const liveWidths = new Array(n);
+  const liveCenters = new Array(n);
+
+  for (let i = 0; i < n; i++) {
+    const curW = rawG[i] * alphaFinal;
+    liveWidths[i] = curW;
+    liveCenters[i] = liveAccX + curW * 0.5;
+    if (active) {
+      const segL = liveAccX;
+      const segR = liveAccX + curW;
+      if (ptrX >= segL && ptrX <= segR) {
+        bestIdx = i;
+        bestDist = 0;
+      } else if (bestDist > 0) {
+        const d = ptrX < segL ? (segL - ptrX) : (ptrX - segR);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+    }
+    liveAccX += curW + gap;
+  }
+
+  const focusLiveCenterX = (bestIdx >= 0 && liveCenters[bestIdx] != null) ? liveCenters[bestIdx] : px;
+
+  for (let i = 0; i < n; i++) {
+    const curW = liveWidths[i];
+    const b = hBells[i] * amt;
+    const cell = _wbDockCells[i];
+
+    // Direct fixed flex-basis (skips CSS flex-grow solver pass -> fast in WKWebView)
+    cell.style.flex = `0 0 ${curW.toFixed(2)}px`;
+    if (b > 0.005) {
+      const b2 = b * b;
+      const scaleY = 1 + 0.52 * b;
+      const liftY = -1.8 * b2;
+      cell.style.transform = `translate3d(0,${liftY.toFixed(2)}px,0) scaleY(${scaleY.toFixed(3)})`;
+      cell.style.zIndex = i === bestIdx ? '12' : String(2 + Math.round(b * 4));
+      if (!cell.classList.contains('is-dimmed')) {
+        cell.style.opacity = (0.82 + 0.18 * b).toFixed(2);
+      }
+    } else {
+      cell.style.transform = '';
+      cell.style.zIndex = '';
+      if (!cell.classList.contains('is-dimmed') && !cell.classList.contains('is-current')) {
+        cell.style.opacity = '';
+      }
+    }
+  }
+
+  if (bestIdx !== _wbDockFocusIdx) {
+    if (_wbDockFocusIdx >= 0 && _wbDockCells[_wbDockFocusIdx]) {
+      _wbDockCells[_wbDockFocusIdx].classList.remove('is-dock-focus');
+    }
+    _wbDockFocusIdx = bestIdx;
+    if (bestIdx >= 0 && _wbDockCells[bestIdx]) {
+      _wbDockCells[bestIdx].classList.add('is-dock-focus');
+    }
+  }
+
+  if (active && bestIdx >= 0 && _wbDockCells[bestIdx]) {
+    const focusCell = _wbDockCells[bestIdx];
+    const sNum = String(focusCell.dataset.sceneIdx || '').padStart(2, '0');
+    const tipText = `#${sNum} · ${focusCell.dataset.dur}s ${focusCell.dataset.speedLabel}`;
+    if (tipText !== _wbDockLastTipText) {
+      _wbDockLastTipText = tipText;
+      const hoverReadout = document.getElementById('wbTlHoverReadout');
+      if (hoverReadout) hoverReadout.textContent = `#${sNum} · ${focusCell.dataset.dur}s (${focusCell.dataset.speedLabel})`;
+      const tip = document.getElementById('wbDockTooltip');
+      if (tip) tip.textContent = tipText;
+    }
+    const tip = document.getElementById('wbDockTooltip');
+    if (tip) {
+      const clampedX = Math.max(44, Math.min(_wbDockBarWidth - 44, focusLiveCenterX));
+      // Pure GPU translate3d positioning (zero layout reflow, zero backdrop-filter blur penalty!)
+      tip.style.transform = `translate3d(${clampedX.toFixed(1)}px, 0, 0) translateX(-50%)`;
+      tip.classList.add('is-visible');
+    }
+  } else if (!active) {
+    _hideWorkbenchDockTooltip();
+  }
+
+  const stillMoving = active
+    ? (Math.abs(targetAmt - _wbDockWaveAmt) > 0.002 || Math.abs(_wbDockPointerX - _wbDockSmoothX) > 0.15)
+    : (_wbDockWaveAmt > 0);
+  if (stillMoving) {
+    _wbDockRafId = requestAnimationFrame(_tickWorkbenchDockWave);
+  }
+}
+
+function _initWorkbenchDockMagnification(cutsBar, hoverReadout) {
+  _wbDockBarRef = cutsBar;
+  _cacheWorkbenchDockGeometry(cutsBar);
+  if (_wbDockBoundBar === cutsBar) return;
+  _wbDockBoundBar = cutsBar;
+
+  if (typeof ResizeObserver !== 'undefined') {
+    if (_wbDockResizeObserver) {
+      try { _wbDockResizeObserver.disconnect(); } catch (e) {}
+    }
+    _wbDockResizeObserver = new ResizeObserver(() => {
+      if (_wbDockBarRef === cutsBar) {
+        _cacheWorkbenchDockGeometry(cutsBar);
+      }
+    });
+    _wbDockResizeObserver.observe(cutsBar);
+  }
+
+  const startWave = (clientX) => {
+    const rect = cutsBar.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    if (Math.abs(rect.width - _wbDockBarWidth) > 2 || _wbDockCells.length === 0) {
+      _cacheWorkbenchDockGeometry(cutsBar);
+    }
+    _wbDockPointerX = Math.max(0, Math.min(rect.width, clientX - rect.left));
+    _wbDockActive = true;
+    cutsBar.classList.add('is-dock-active');
+    if (!_wbDockRafId) {
+      _wbDockRafId = requestAnimationFrame(_tickWorkbenchDockWave);
+    }
+  };
+
+  cutsBar.addEventListener('pointerenter', (e) => {
+    if (e.pointerType === 'touch') return;
+    _cacheWorkbenchDockGeometry(cutsBar);
+    startWave(e.clientX);
+  });
+
+  cutsBar.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return;
+    startWave(e.clientX);
+  });
+
+  cutsBar.addEventListener('pointerleave', () => {
+    // Parent #wbUnifiedTimeline.setPointerCapture fires a synthetic pointerleave on click;
+    // keep the Dock wave rock-solid open while clicking a magnified cut cell.
+    if (_wbTimelineDragging && !_wbTimelineScrubbing) return;
+    _wbDockActive = false;
+    _hideWorkbenchDockTooltip();
+    if (_wbDockFocusIdx >= 0 && _wbDockCells[_wbDockFocusIdx]) {
+      _wbDockCells[_wbDockFocusIdx].classList.remove('is-dock-focus');
+    }
+    _wbDockFocusIdx = -1;
+    if (!_wbDockRafId) {
+      _wbDockRafId = requestAnimationFrame(_tickWorkbenchDockWave);
+    }
+  });
+}
+
+// =========================================================================
 // Left Full-Video Studio Player + Unified Scrubber/Rhythm + Metrics Box
 // =========================================================================
 let _wbPlayerRafId = 0;
@@ -3755,6 +4354,7 @@ let _wbPlayerActiveSceneIdx = -1;
 let _wbPlayerPlaybackRateIdx = 0;
 const _WB_PLAYBACK_RATES = [1, 1.25, 1.5, 2, 0.75];
 let _wbTimelineDragging = false;
+let _wbTimelineScrubbing = false;
 let _wbTimelineBound = false;
 let _wbPlayerBound = false;
 let _wbMetricsRefreshing = false;
@@ -4130,7 +4730,16 @@ function _bindWorkbenchUnifiedTimeline() {
     _wbTimelineDragging = true;
     pointerDownX = e.clientX;
     movedEnough = false;
-    downCell = e.target.closest('.wb-tl-cut-cell');
+    if (e.target.closest('#wbTlCutsBar') && _wbDockActive && _wbDockFocusIdx >= 0 && _wbDockCells[_wbDockFocusIdx]) {
+      downCell = _wbDockCells[_wbDockFocusIdx];
+    } else {
+      downCell = e.target.closest('.wb-tl-cut-cell');
+    }
+    // Only collapse Dock magnification when dragging the top scrub bar, NOT when clicking a magnified cut cell
+    _wbTimelineScrubbing = !downCell;
+    if (_wbTimelineScrubbing && _wbDockBarRef && !_wbDockRafId) {
+      _wbDockRafId = requestAnimationFrame(_tickWorkbenchDockWave);
+    }
     const v = _getWbFullPlayerEl();
     wasPlayingBeforeDrag = Boolean(v && !v.paused);
     try { tl.setPointerCapture(e.pointerId); } catch (err) {}
@@ -4152,6 +4761,12 @@ function _bindWorkbenchUnifiedTimeline() {
     if (!_wbTimelineDragging) return;
     if (Math.abs(e.clientX - pointerDownX) > 6) {
       movedEnough = true;
+      if (!_wbTimelineScrubbing) {
+        _wbTimelineScrubbing = true;
+        if (_wbDockBarRef && !_wbDockRafId) {
+          _wbDockRafId = requestAnimationFrame(_tickWorkbenchDockWave);
+        }
+      }
     }
     // Keep locked on the clicked shot's first frame unless user deliberately drags (>6px)
     if (downCell && !movedEnough) return;
@@ -4169,6 +4784,18 @@ function _bindWorkbenchUnifiedTimeline() {
   const endDrag = (e) => {
     if (!_wbTimelineDragging) return;
     _wbTimelineDragging = false;
+    _wbTimelineScrubbing = false;
+    if (_wbDockBarRef) {
+      const r = _wbDockBarRef.getBoundingClientRect();
+      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (!inside) {
+        _wbDockActive = false;
+        _hideWorkbenchDockTooltip();
+      }
+      if (!_wbDockRafId) {
+        _wbDockRafId = requestAnimationFrame(_tickWorkbenchDockWave);
+      }
+    }
     const clickedCell = !movedEnough ? downCell : null;
     downCell = null;
     try { tl.releasePointerCapture(e.pointerId); } catch (err) {}
@@ -4712,6 +5339,29 @@ function renderWorkbench(data) {
     if (data.output_dir) openPath(data.output_dir);
   };
 
+  if (wbCopyMcpPromptBtn) {
+    wbCopyMcpPromptBtn.classList.remove('is-copied');
+    const lbl = wbCopyMcpPromptBtn.querySelector('span');
+    if (lbl) lbl.textContent = 'AI 仿写提示词';
+    wbCopyMcpPromptBtn.onclick = async () => {
+      if (typeof copyWorkbenchMcpPrompt === 'function') {
+        await copyWorkbenchMcpPrompt(data, wbCopyMcpPromptBtn);
+      }
+    };
+  }
+
+  const wbCopyRhythmBtn = document.getElementById('wbCopyRhythmBtn');
+  if (wbCopyRhythmBtn) {
+    wbCopyRhythmBtn.classList.remove('is-copied');
+    const lbl = wbCopyRhythmBtn.querySelector('span');
+    if (lbl) lbl.textContent = '导出节奏';
+    wbCopyRhythmBtn.onclick = async () => {
+      if (typeof copyWorkbenchEditingRhythm === 'function') {
+        await copyWorkbenchEditingRhythm(data, wbCopyRhythmBtn);
+      }
+    };
+  }
+
   wbCopyPureTextBtn.onclick = () => {
     const texts = scenes.map(s => (s.text || '').trim()).filter(t => t.length > 0);
     if (texts.length === 0) return showToast('当前分镜没有可复制的台词');
@@ -4724,7 +5374,8 @@ function renderWorkbench(data) {
       const timeStr = `${formatTime(s.start)} - ${formatTime(s.end)}`;
       const durStr = `${(s.duration || 0).toFixed(1)}s`;
       const text = (s.text || '').trim() || '(无台词)';
-      return `【分镜 #${String(s.index).padStart(2, '0')}】 ${timeStr} (${durStr})\n台词: ${text}\n`;
+      const vfxPart = (s.vfx_tag || '').trim() ? ` · ✨ 特效: ${s.vfx_tag}` : '';
+      return `【分镜 #${String(s.index).padStart(2, '0')}】 ${timeStr} (${durStr}${vfxPart})\n台词: ${text}\n`;
     });
     const fullScript = `🎬 《${videoName}》分镜拆解脚本\n\n` + scriptLines.join('\n');
     copyToClipboard(fullScript, '⏱️ 已复制结构化分镜脚本！');
@@ -4786,15 +5437,21 @@ function renderWorkbench(data) {
   }
 
   const categoryTags = currentPresetTags.map(t => t.tag);
+  const montageMeta = _computeWorkbenchMontageMeta(scenes);
   let lastHook3sIdx = -1;
   scenes.forEach((sc, i) => {
     if (_isHook3sScene(sc)) lastHook3sIdx = i;
   });
+  const preciseHook3sPreview = _getPreciseWorkbenchHook3sText(scenes);
 
   wbContentList.innerHTML = scenes.map((scene, idx) => {
     const isVisualFav = !!findFavItem(videoName, scene.index, 'visual');
     const isAllFav = !!findFavItem(videoName, scene.index, 'all');
     const isHook3s = _isHook3sScene(scene);
+    const mInfo = montageMeta.get(scene.index) || null;
+    const preciseSceneHook = (isHook3s && Number(scene.end || 0) > 3.25)
+      ? _getPreciseHook3sForScene(scene, scene.golden_quote || scene.text || '')
+      : '';
 
     const currentTag = (scene.tags !== undefined && scene.tags !== null) ? scene.tags : (sceneSelectedTags[scene.index] || '');
     sceneSelectedTags[scene.index] = currentTag;
@@ -4810,14 +5467,37 @@ function renderWorkbench(data) {
       <div class="wb-hook-divider">
         <span class="wb-hook-divider-line"></span>
         <span class="wb-hook-divider-pill">
-          <span>⚡ 以上为黄金前 3 秒（共 ${hook3sCount} 镜 · 完播钩子区）</span>
-          <button type="button" class="wb-hook-copy-btn" onclick="copyWorkbenchHook3sText()" title="一键复制前 3 秒全部钩子台词">复制前3秒钩子</button>
+          <span>⚡ 以上为黄金前 3 秒（共 ${hook3sCount} 镜${preciseHook3sPreview ? ` · 精准 ${preciseHook3sPreview.replace(/\s+/g, '').length} 字` : ''}）</span>
+          <button type="button" class="wb-hook-copy-btn" onclick="copyWorkbenchHook3sText()" title="按词级时间戳精确复制 0~3.0s 钩子台词">复制精准前3秒</button>
         </span>
         <span class="wb-hook-divider-line"></span>
       </div>
     ` : '';
 
+    let montageOpenHtml = '';
+    if (mInfo && mInfo.isStart) {
+      const avgD = (mInfo.totalDur / Math.max(1, mInfo.count)).toFixed(2);
+      const thumbsHtml = mInfo.scenes.map(ms => {
+        const mf = ms.frame_path ? `/api/media?path=${encodeURIComponent(ms.frame_path)}${ts}` : '';
+        return `<span class="wb-montage-mini-chip" onclick="toggleWorkbenchMontageGroup(${mInfo.groupId})" title="点击展开查看 #${ms.index}">
+          ${mf ? `<img src="${mf}" alt="#${ms.index}">` : ''}
+          <span>#${ms.index} · ${Number(ms.duration || 0).toFixed(1)}s</span>
+        </span>`;
+      }).join('');
+      montageOpenHtml = `
+        <div class="wb-montage-group" id="wb-montage-group-${mInfo.groupId}" data-group-id="${mInfo.groupId}">
+          <div class="wb-montage-bar">
+            <span class="wb-montage-title">⚡ 密集快切组 · ${mInfo.count} 镜连续快切（共 ${mInfo.totalDur.toFixed(1)}s · 均 ${avgD}s/镜）</span>
+            <button type="button" class="wb-montage-toggle-btn" onclick="toggleWorkbenchMontageGroup(${mInfo.groupId})">折叠快切 ▴</button>
+          </div>
+          <div class="wb-montage-collapsed-strip">${thumbsHtml}</div>
+          <div class="wb-montage-cards">
+      `;
+    }
+    const montageCloseHtml = (mInfo && mInfo.isEnd) ? `</div></div>` : '';
+
     return `
+      ${montageOpenHtml}
       <div class="scene-card ${isHook3s ? 'is-hook-3s' : ''}" id="scene-card-${scene.index}" data-scene-index="${scene.index}" data-is-hook-3s="${isHook3s ? '1' : '0'}">
         <!-- 1. Visual Column: Natural Aspect Ratio (9:16 portrait or 16:9 landscape) with zero black bars -->
         <div class="scene-media-col">
@@ -4843,10 +5523,11 @@ function renderWorkbench(data) {
           <!-- Scene Speech Box -->
           <div class="scene-speech-box">
             <div class="box-header-row">
-              <span class="box-title-quote" style="display: inline-flex; align-items: center; gap: 5px;">
+              <span class="box-title-quote" style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
                 ${UI_ICONS.quote}
                 <span>分镜 #${scene.index} 台词</span>
                 ${isHook3s ? '<span class="scene-hook-badge" title="位于视频前 3 秒黄金完播钩子区">⚡ 黄金前3秒</span>' : ''}
+                ${scene.vfx_tag ? `<span class="scene-vfx-badge" title="AI 识别到的镜头内后期特效${scene.vfx_peak_time ? `（约 ${Number(scene.vfx_peak_time).toFixed(1)}s 处）` : ''}">✨ ${escapeHtml(scene.vfx_tag)}</span>` : ''}
               </span>
               <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                 <span id="save-status-${scene.index}" style="font-size: 11px; color: #34c759; display: none; font-weight: 600;">✓ 已同步至表格</span>
@@ -4876,6 +5557,7 @@ function renderWorkbench(data) {
                       id="scene-text-${scene.index}"
                       placeholder="此分镜台词，修改后实时自动同步到 Excel 表格与报告..."
                       oninput="handleSceneTextInput(${scene.index}, this.value)">${escapeHtml(scene.golden_quote || scene.text || '')}</textarea>
+            ${preciseSceneHook ? `<div class="scene-hook3s-slice-hint" title="该镜头超过 3 秒，已按词级时间戳精确截出前 3.0 秒完播钩子">⚡ 0–3.0s 精准钩子：${escapeHtml(preciseSceneHook)}</div>` : ''}
           </div>
 
           <!-- Tag Toolbar & All-in-one Favorite -->
@@ -4911,6 +5593,7 @@ function renderWorkbench(data) {
           </div>
         </div>
       </div>
+      ${montageCloseHtml}
       ${hookDividerHtml}
     `;
   }).join('');
@@ -5073,10 +5756,22 @@ function updateTopFullScriptFromScenes() {
   }
 }
 
-// Debounced Scene Text & Note Editing -> Real-time Sync to Excel / HTML / TXT Reports
+// Debounced Scene Text, Tag & Note Editing -> Real-time Sync to Excel / HTML / TXT Reports
+// Merges pending fields per (job_id, scene_index) and binds targetJobId at edit time so
+// rapid multi-field edits never drop earlier fields and switching videos never writes cross-job.
+const scenePendingSyncPayloads = {};
+
 function triggerSceneSync(sceneIndex, payload) {
-  if (!currentWorkbenchData) return;
-  clearTimeout(sceneSaveDebounceTimers[`sync_${sceneIndex}`]);
+  if (!currentWorkbenchData || !currentWorkbenchData.job_id) return;
+  const targetJobId = currentWorkbenchData.job_id;
+  const syncKey = `${targetJobId}::${sceneIndex}`;
+
+  scenePendingSyncPayloads[syncKey] = Object.assign(
+    scenePendingSyncPayloads[syncKey] || {},
+    payload || {}
+  );
+
+  clearTimeout(sceneSaveDebounceTimers[syncKey]);
   const statusEl = document.getElementById(`save-status-${sceneIndex}`);
   if (statusEl) {
     statusEl.style.display = 'inline';
@@ -5084,28 +5779,49 @@ function triggerSceneSync(sceneIndex, payload) {
     statusEl.style.color = 'var(--text-secondary)';
   }
 
-  sceneSaveDebounceTimers[`sync_${sceneIndex}`] = setTimeout(async () => {
+  sceneSaveDebounceTimers[syncKey] = setTimeout(async () => {
+    const mergedPayload = scenePendingSyncPayloads[syncKey];
+    delete scenePendingSyncPayloads[syncKey];
+    delete sceneSaveDebounceTimers[syncKey];
+    if (!mergedPayload || !Object.keys(mergedPayload).length) return;
+
     try {
       const res = await fetch('/api/scenes/update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          job_id: currentWorkbenchData.job_id,
+          job_id: targetJobId,
           scene_index: sceneIndex,
-          ...payload
+          ...mergedPayload
         })
       });
       if (!res.ok) throw new Error('Update failed');
-      if (statusEl) {
-        statusEl.textContent = '✓ 已同步至表格';
-        statusEl.style.color = '#34c759';
-        setTimeout(() => { statusEl.style.display = 'none'; }, 2400);
+      if (currentWorkbenchData && currentWorkbenchData.job_id === targetJobId) {
+        const curStatusEl = document.getElementById(`save-status-${sceneIndex}`);
+        if (curStatusEl) {
+          curStatusEl.textContent = '✓ 已同步至表格';
+          curStatusEl.style.color = '#34c759';
+          setTimeout(() => {
+            if (currentWorkbenchData && currentWorkbenchData.job_id === targetJobId && !sceneSaveDebounceTimers[syncKey]) {
+              curStatusEl.style.display = 'none';
+            }
+          }, 2400);
+        }
       }
     } catch (e) {
       console.error("Failed to update scene:", e);
-      if (statusEl) {
-        statusEl.textContent = '同步失败';
-        statusEl.style.color = '#ff3b30';
+      // Restore failed fields only if user hasn't already superseded them
+      scenePendingSyncPayloads[syncKey] = Object.assign(
+        {},
+        mergedPayload,
+        scenePendingSyncPayloads[syncKey] || {}
+      );
+      if (currentWorkbenchData && currentWorkbenchData.job_id === targetJobId) {
+        const curStatusEl = document.getElementById(`save-status-${sceneIndex}`);
+        if (curStatusEl) {
+          curStatusEl.textContent = '同步失败';
+          curStatusEl.style.color = '#ff3b30';
+        }
       }
     }
   }, 550);
@@ -6361,16 +7077,31 @@ async function handleAutoTagAllFavorites(btnEl) {
   }
 }
 
+function _getActiveVisionModelLabel() {
+  const st = typeof _lastModelStatusData !== 'undefined' ? _lastModelStatusData : null;
+  if (st && st.active_vision_model) return st.active_vision_model;
+  if (st && Array.isArray(st.models)) {
+    const hasVp2 = st.models.some(m => m.id === 'visionpsy2-850m-gguf' && m.installed);
+    if (hasVp2) return 'VisionPsy2-850M (GPU)';
+    const hasQwenGpu = st.models.some(m => m.id === 'qwen3.5-0.8b-gguf' && m.installed);
+    if (hasQwenGpu) return 'Qwen3.5-0.8B (GPU)';
+    const hasQwenCpu = st.models.some(m => m.id === 'qwen3.5-0.8b-onnx' && m.installed);
+    if (hasQwenCpu) return 'Qwen3.5-0.8B (CPU)';
+  }
+  return '本地视觉 AI';
+}
+
 async function handleAutoTagCurrentWorkbench(btnEl) {
   if (!currentWorkbenchData || !currentWorkbenchData.job_id) return;
   if (btnEl && btnEl.disabled) return;
   const origHtml = btnEl ? btnEl.innerHTML : '';
+  const modelLabel = _getActiveVisionModelLabel();
   if (btnEl) {
     btnEl.disabled = true;
     btnEl.innerHTML = '<span>⏳ AI 视觉识别中...</span>';
   }
   try {
-    showToast('🧠 正在使用本地 Qwen3.5-0.8B 结合画面与文案精准打标（纯本地离线）...');
+    showToast(`🧠 正在使用本地 ${modelLabel} 结合画面与文案精准打标（纯本地离线）...`);
     const res = await fetch('/api/jobs/auto-tag', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -6382,7 +7113,8 @@ async function handleAutoTagCurrentWorkbench(btnEl) {
     if (!res.ok || !data.success || !data.job) throw new Error('打标失败');
     currentWorkbenchData = data.job;
     renderWorkbench(currentWorkbenchData);
-    showToast('✨ 本地 Qwen3.5-0.8B 画面+文案双维度打标完成，已同步至分镜与 Excel 表格！');
+    const doneModel = data.model_name || modelLabel;
+    showToast(`✨ 本地 ${doneModel} 画面+文案双维度打标完成，已同步至分镜与 Excel 表格！`);
   } catch (e) {
     console.error(e);
     showToast('AI 打标失败，请重试');
@@ -6399,12 +7131,13 @@ async function handleVisualAnalysisCurrentWorkbench(btnEl) {
   if (btnEl && btnEl.disabled) return;
   const origHtml = btnEl ? btnEl.innerHTML : '';
   const totalScenes = (currentWorkbenchData.scenes || []).length;
+  const modelLabel = _getActiveVisionModelLabel();
   if (btnEl) {
     btnEl.disabled = true;
-    btnEl.innerHTML = '<span>⏳ 本地 Qwen3.5 看图中...</span>';
+    btnEl.innerHTML = `<span>⏳ ${modelLabel.split(' ')[0]} 看图中...</span>`;
   }
   try {
-    showToast(`🎬 本地 Qwen3.5-0.8B 正在逐镜分析 ${totalScenes} 个画面（纯本地离线，约 ${Math.max(3, totalScenes)} 秒）...`);
+    showToast(`🎬 本地 ${modelLabel} 正在逐镜分析 ${totalScenes} 个画面（纯本地离线，约 ${Math.max(3, Math.ceil(totalScenes * 0.45))} 秒）...`);
     const res = await fetch('/api/jobs/visual-analysis', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -6428,7 +7161,8 @@ async function handleVisualAnalysisCurrentWorkbench(btnEl) {
         if (inp) inp.value = sc.visual_desc;
       }
     });
-    showToast(`🎬 画面分析完成！已为 ${data.updated || 0} 个分镜写入画面描述，并自动同步至 Excel 表格！`);
+    const doneModel = data.model_name || modelLabel;
+    showToast(`🎬 本地 ${doneModel} 画面分析完成！已为 ${data.updated || 0} 个分镜写入画面描述，并自动同步至 Excel 表格！`);
   } catch (e) {
     console.error(e);
     showToast(`画面分析失败：${e.message || '请重试'}`);
@@ -8248,6 +8982,27 @@ async function refreshModelManagerStatus(showMissingToast = false) {
     const data = await res.json();
     _lastModelStatusData = data;
     _lastModelStatusTs = Date.now();
+    const autoTagBtn = document.getElementById('wbAutoTagBtn');
+    if (autoTagBtn && data && data.active_vision_model) {
+      autoTagBtn.title = `使用本地 ${data.active_vision_model} 结合画面与文案自动识别当前视频所有分镜标签`;
+    }
+    const paraBtn = document.querySelector('.param-seg-btn[data-value="paraformer"]');
+    const asrInput = document.getElementById('asrModelInput');
+    if (paraBtn && data && typeof data.paraformer_installed === 'boolean') {
+      paraBtn.disabled = !data.paraformer_installed;
+      paraBtn.style.opacity = data.paraformer_installed ? '' : '0.42';
+      paraBtn.style.cursor = data.paraformer_installed ? '' : 'not-allowed';
+      paraBtn.title = data.paraformer_installed
+        ? 'Paraformer：极速轻量语音识别'
+        : '当前轻量版未包含 Paraformer，请使用主力 Qwen3-ASR';
+      if (!data.paraformer_installed && asrInput && asrInput.value === 'paraformer') {
+        asrInput.value = 'qwen3_asr';
+        const qwenBtn = document.querySelector('.param-seg-btn[data-value="qwen3_asr"]');
+        paraBtn.classList.remove('active');
+        if (qwenBtn) qwenBtn.classList.add('active');
+        if (typeof _syncAllVisibleSegThumbs === 'function') _syncAllVisibleSegThumbs(true);
+      }
+    }
     _renderSidebarModelBadge(data);
     // Keep DOM warm even before the user switches to Tab 2 so tab switching is 0ms
     _renderModelManagerModal(data);
@@ -8382,7 +9137,11 @@ async function handleCancelModelDownload(modelId) {
 }
 
 async function handleDeleteModel(modelId, modelName) {
-  if (!confirm(`确定删除本地模型「${modelName}」以释放磁盘空间吗？之后随时可以重新下载。`)) return;
+  const ok = await showAppConfirm(
+    `确定删除本地模型「${modelName}」以释放磁盘空间吗？\n之后随时可以重新下载。`,
+    { confirmText: '删除模型', danger: true }
+  );
+  if (!ok) return;
   await fetch('/api/models/delete', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -8544,7 +9303,7 @@ const _ONBOARDING_STEPS = [
     icon: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>',
     zh: {
       title: '统一视频素材库、工作台与多表导出',
-      desc: '拆解完成的视频与插件下载的原片都会以封面卡片整齐汇聚在此，悬停即可原声预览；待拆解原片支持原地一键拆解，已拆解视频点击即进工作台，也可点「脚本导出」导出完整脚本表或多子表分镜 Excel。',
+      desc: '拆解完成的视频与插件下载的原片都会以封面卡片整齐汇聚在此，悬停即可原声预览；待拆解原片支持一键开始拆解，已拆解视频点击即进工作台，也可点「脚本导出」导出完整脚本表或多子表分镜 Excel。',
       tip: '支持按「全部 / 已拆解 / 待拆解」切换筛选，并支持按视频名、博主、口播台词或 AI 标签搜索。'
     },
     en: {
@@ -8869,6 +9628,14 @@ let _dlRawItems = [];
 let _dlDirPath = '';
 let _dlFilter = 'all';
 let _dlViewMode = 'grid';
+const DL_SORT_ORDER_KEY = 'scenegif_dl_sort_order';
+let _dlSortOrder = (() => {
+  try {
+    return localStorage.getItem(DL_SORT_ORDER_KEY) === 'asc' ? 'asc' : 'desc';
+  } catch (e) {
+    return 'desc';
+  }
+})();
 let _dlSelectedIds = new Set();
 let _dlHoverVideoEl = null;
 let _dlHoverHostEl = null;
@@ -9280,6 +10047,18 @@ function _getUnifiedVideoLibraryItems() {
     const platform = mergedSm.platform || (matchedDl && matchedDl.platform) || 'local';
     const author = mergedSm.author || (matchedDl && matchedDl.author) || '';
     const duration = Number(job.duration || (matchedDl && matchedDl.duration) || 0);
+    // Preserve original download/file timestamp so analyzing or refreshing metrics never jumps a video forward
+    const dlTs = _parseSortTs(matchedDl && matchedDl.mtime);
+    const recTs = _parseSortTs(mergedSm && mergedSm.recorded_at);
+    const jobTs = _parseSortTs(job.created_at);
+    let stableSortTs = dlTs || jobTs || recTs;
+    if (!dlTs && jobTs && recTs && (jobTs - recTs) > 120000) {
+      stableSortTs = recTs;
+    }
+    const displayCreatedAt = (matchedDl && matchedDl.created_at)
+      || (stableSortTs ? _formatShortDateTime(new Date(stableSortTs).toISOString()) : '')
+      || _formatShortDateTime(job.created_at)
+      || '';
     combined.push({
       id: `job_${job.job_id}`,
       _extractKey: '',
@@ -9295,13 +10074,13 @@ function _getUnifiedVideoLibraryItems() {
       file_size: (matchedDl && matchedDl.file_size) || 0,
       duration,
       scene_count: Number(job.scene_count || 0),
-      created_at: _formatShortDateTime(job.created_at) || (matchedDl && matchedDl.created_at) || '',
+      created_at: displayCreatedAt,
       search_text: job.search_text || '',
       product_name: job.product_name || '',
       platform,
       author,
       social_metrics: mergedSm,
-      _sortTs: _parseSortTs(job.created_at) || _parseSortTs(matchedDl && matchedDl.mtime),
+      _sortTs: stableSortTs,
     });
   }
 
@@ -9318,9 +10097,11 @@ function _getUnifiedVideoLibraryItems() {
     }));
   }
 
-  // Strictly newest -> oldest across ALL videos (analyzed, pending, downloading, extracting, images)
+  // Strictly ordered by original download/file timestamp (desc = newest first, asc = oldest first)
   combined.sort((a, b) => {
-    const diff = (b._sortTs || 0) - (a._sortTs || 0);
+    const diff = _dlSortOrder === 'asc'
+      ? (a._sortTs || 0) - (b._sortTs || 0)
+      : (b._sortTs || 0) - (a._sortTs || 0);
     if (diff !== 0) return diff;
     return String(a.title || '').localeCompare(String(b.title || ''));
   });
@@ -9544,7 +10325,8 @@ function renderUnifiedHomeLibrary(highlightJobIds = null, scrollToHistory = fals
     const sm = it.social_metrics || {};
     return `${it.id}|${it.status}|${it.job_id || ''}|${it.scene_count || 0}|${it.title || ''}|${it.cover_path || ''}|${it.created_at || ''}|${Math.round((it._sortTs || 0) / 1000)}|${ex ? `${ex.status}:${ex.cancelling ? 1 : 0}` : ''}|${sel ? 1 : 0}|${sm.likes || ''}:${sm.comments || ''}:${sm.collects || ''}`;
   }).join('~');
-  const nextSig = `${_dlViewMode}#${_dlFilter}#${(historySearchQuery || '').trim()}#${historyBatchMode ? 1 : 0}#${isScriptExportMode ? 1 : 0}#${hlSig}#${itemsSig}`;
+  _syncDownloadsSortOrderBtn();
+  const nextSig = `${_dlViewMode}#${_dlSortOrder}#${_dlFilter}#${(historySearchQuery || '').trim()}#${historyBatchMode ? 1 : 0}#${isScriptExportMode ? 1 : 0}#${hlSig}#${itemsSig}`;
   if (nextSig === _lastHomeGridRenderSig && !scrollToHistory) {
     return;
   }
@@ -9561,7 +10343,7 @@ function renderUnifiedHomeLibrary(highlightJobIds = null, scrollToHistory = fals
         emptyDesc.textContent = `未找到包含「${historySearchQuery.trim()}」的视频名、博主、台词或标签。`;
       } else if (_dlFilter === 'pending') {
         emptyTitle.textContent = '暂无待拆解原片';
-        emptyDesc.textContent = '用浏览器插件点击「仅下载」，下载的视频会先出现在这里，点卡片「立即拆解」即可原地完成拆解。';
+        emptyDesc.textContent = '用浏览器插件点击「仅下载」，下载的视频会先出现在这里，点卡片「开始拆解」即可直接分析。';
       } else if (_dlFilter === 'analyzed') {
         emptyTitle.textContent = '暂无已拆解视频';
         emptyDesc.textContent = '拖入视频、粘贴链接或从待拆解卡片点「立即拆解」，完成后即可直接进入分镜工作台。';
@@ -9878,6 +10660,30 @@ function setDownloadsViewMode(mode) {
   renderUnifiedHomeLibrary();
 }
 
+function _syncDownloadsSortOrderBtn() {
+  const btn = document.getElementById('dlSortOrderBtn');
+  if (!btn) return;
+  const isAsc = _dlSortOrder === 'asc';
+  const label = btn.querySelector('.dl-sort-label');
+  const iconDesc = btn.querySelector('.dl-sort-icon-desc');
+  const iconAsc = btn.querySelector('.dl-sort-icon-asc');
+  if (label) label.textContent = isAsc ? '正序' : '倒序';
+  if (iconDesc) iconDesc.style.display = isAsc ? 'none' : '';
+  if (iconAsc) iconAsc.style.display = isAsc ? '' : 'none';
+  btn.title = isAsc
+    ? '当前按下载时间正序（最早下载在前），点击切换为倒序'
+    : '当前按下载时间倒序（最新下载在前），点击切换为正序';
+}
+
+function toggleDownloadsSortOrder() {
+  _dlSortOrder = _dlSortOrder === 'asc' ? 'desc' : 'asc';
+  try {
+    localStorage.setItem(DL_SORT_ORDER_KEY, _dlSortOrder);
+  } catch (e) {}
+  _syncDownloadsSortOrderBtn();
+  renderUnifiedHomeLibrary();
+}
+
 function toggleDownloadItemSelect(id) {
   toggleUnifiedItemSelect('pending', id);
 }
@@ -10092,8 +10898,8 @@ function _enqueueInPlaceDownloadExtract(entries) {
   renderUnifiedHomeLibrary();
   showToast(
     added > 1
-      ? `已加入 ${added} 条视频卡片原地拆解`
-      : `开始原地拆解：《${entries[0].title || '视频'}》`
+      ? `已开始拆解 ${added} 条视频`
+      : `开始拆解：《${entries[0].title || '视频'}》`
   );
   _pumpDownloadsExtractQueue();
 }
@@ -10367,6 +11173,7 @@ let _mcpScriptsCache = [];
 const _MCP_TOOL_LABELS = {
   list_videos: '浏览爆款视频库',
   get_video_storyboard: '读取逐镜分镜与文案',
+  get_editing_rhythm: '导出纯剪辑节奏蓝图',
   get_scene_frames: '查看指定分镜关键帧',
   search_favorites: '检索灵感收藏库',
   list_product_profiles: '读取多产品档案库',
@@ -10467,15 +11274,19 @@ function _buildMcpConfigForClient(clientKey, endpointUrl) {
     };
   }
   return {
-    title: '通用编导提示词 · 粘贴发给任意 AI',
+    title: '通用编导提示词 · 同品类纯口播',
     btnText: '一键复制提示词',
     isPrompt: true,
-    hint: '连接好 MCP 后，把下方整段通用提示词直接发给豆包、Claude、Antigravity 或 Cursor，AI 会自动查爆款、读卖点并回写拍摄脚本。',
-    code: `你现在是我的资深短视频爆款编导，已连接本地 SceneGIF MCP（${url}）。请按 4 步产出可直接开拍的新脚本：
-1. 调用 list_videos 挑 2~3 条高赞视频，用 get_video_storyboard 读取分镜节奏、黄金前3秒与口播结构（需看画面细节时调用 get_scene_frames）。
-2. 调用 list_product_profiles 读取「${prod}」的卖点、活动机制与禁用词红线（若尚未建档，先向我询问并调用 save_product_profile 入库）。
-3. 结合爆款节奏与产品卖点，写出 2 版不同钩子的新口播文案 + 逐镜拍摄分镜表，严格避开禁用词。
-4. 定稿后调用 save_new_script 保存回 SceneGIF，方便我一键导出带参考图与合规检测的拍摄 Excel。`,
+    hint: '粘贴发给任意已连 MCP 的 AI：自动锁定大类与细分赛道（护肤绝不混彩妆），通读原稿复核后写出自然流畅的纯口播并保存回软件。',
+    code: `你是资深带货编导，已连接本地 SceneGIF MCP（${url}），为「${prod}」写一篇自然流畅、能直接面对镜头念的完整口播。
+
+【选稿】
+先调 list_product_profiles 读取目标产品档案（若需新建或更新产品先调 save_product_profile），锁定大类（护肤/彩妆）及细分剂型或赛道。
+调用 list_videos(category="目标细分品类", limit=20) 初筛，再用 get_spoken_scripts(job_ids=[...]) 通读候选原稿；逐条复核主推产品，仅保留大类和细分赛道均一致的参考，跨类、混类或无法判断的一律剔除，宁缺毋滥（无合格参考先询问）。
+
+【写稿与保存】
+从合格参考中选 1 条主稿定口吻与节奏，前3秒严格沿用主稿的留人钩子句式（严禁前3秒硬塞品牌参数或自编算术设问），其余合格稿仅借说服角度，严禁分段硬拼；正文严禁混入其他品类的痛点、使用场景、功效及转化话术。
+严守产品事实与禁用词，不残留竞品词；只输出自然分段的口播正文（不解释、不标镜头、不制表），复核品类后调用 save_new_script(title="简短归档标签（不照搬首句）", spoken_script, product_name="${prod}", hook_strategy="主稿《原片名》｜沿用前3秒「原句」", primary_job_id=实际主稿ID, source_job_ids=[实际合格ID], export_format="none") 保存纯正文。`,
   };
 }
 
@@ -10646,12 +11457,252 @@ async function copyMcpConfigJson() {
   }
 }
 
+async function copyWorkbenchEditingRhythm(wbData, btnEl = null) {
+  const data = wbData || currentWorkbenchData;
+  const scenes = data && Array.isArray(data.scenes) ? data.scenes : [];
+  if (!data || scenes.length === 0) {
+    showToast('当前视频没有可导出的剪辑节奏数据');
+    return;
+  }
+
+  const videoName = (data.video_filename || '参考视频').replace(/\.[^.]+$/, '');
+  const jobId = data.job_id || '';
+  const fmtPreciseTime = (sec) => {
+    const s = Math.max(0, Number(sec) || 0);
+    const mm = Math.floor(s / 60);
+    const rem = s - mm * 60;
+    return `${String(mm).padStart(2, '0')}:${rem < 10 ? '0' : ''}${rem.toFixed(2)}`;
+  };
+
+  const durs = [];
+  const cutStarts = [];
+  const counts = { fast: 0, brisk: 0, normal: 0, long: 0 };
+  const openDurs = [];
+  const firstHalfDurs = [];
+  const secondHalfDurs = [];
+  const totalDur = Math.max(
+    Number(scenes[scenes.length - 1].end) || 0,
+    scenes.reduce((acc, s) => acc + (Number(s.duration) || 0), 0)
+  );
+  const halfPoint = totalDur / 2;
+
+  const cutRows = scenes.map((s, idx) => {
+    const sIdx = Number(s.index) || (idx + 1);
+    const start = Number((Number(s.start) || 0).toFixed(2));
+    const end = Number((Number(s.end) || (start + (Number(s.duration) || 0))).toFixed(2));
+    const dur = Number((Number(s.duration) || Math.max(0, end - start)).toFixed(2));
+    const tier = _getShotSpeedTier(dur);
+    const tierName = WB_SHOT_SPEED_META[tier].name;
+    counts[tier] += 1;
+    durs.push(dur);
+    cutStarts.push(start);
+    if (start < 3.5) openDurs.push(dur);
+    if (start + dur / 2 <= halfPoint) firstHalfDurs.push(dur);
+    else secondHalfDurs.push(dur);
+
+    const rawTags = Array.isArray(s.tags)
+      ? s.tags
+      : String(s.tags || '').split(/[,，、;；|]+/).map(x => x.trim()).filter(Boolean);
+    const visualTags = rawTags
+      .filter(t => !t.startsWith('文案:') && !t.startsWith('文案：'))
+      .map(t => t.replace(/^画面[:：]/, '').trim())
+      .filter(Boolean);
+    const hasSpeech = Boolean((s.text || '').trim());
+    const roleHints = [];
+    if (start < 3.5) roleHints.push('前3秒');
+    if (idx === scenes.length - 1) roleHints.push('结尾');
+    if (dur < 1.5) roleHints.push('快切冲击');
+    else if (dur > 5.0) roleHints.push('长镜停留');
+
+    return {
+      sIdx, start, end, dur, tierName, visualTags, hasSpeech,
+      vfxTag: String(s.vfx_tag || '').trim(),
+      roleText: roleHints.length ? roleHints.join('/') : '常规推进',
+    };
+  });
+
+  const sortedDurs = [...durs].sort((a, b) => a - b);
+  const mid = Math.floor(sortedDurs.length / 2);
+  const medianDur = sortedDurs.length % 2 === 1
+    ? sortedDurs[mid]
+    : (sortedDurs[mid - 1] + sortedDurs[mid]) / 2;
+  const avgDur = totalDur / scenes.length;
+  const cutsPerMin = totalDur > 0.5 ? (scenes.length / (totalDur / 60)) : 0;
+  const pct = (n) => `${((n / scenes.length) * 100).toFixed(0)}%`;
+  const avgOf = (arr) => arr.length ? (arr.reduce((a, b) => a + b, 0) / arr.length) : 0;
+
+  const arcParts = [];
+  if (openDurs.length) {
+    const oa = avgOf(openDurs);
+    arcParts.push(`前3秒 ${openDurs.length} 镜(${WB_SHOT_SPEED_META[_getShotSpeedTier(oa)].name} ${oa.toFixed(2)}s/镜)`);
+  }
+  if (firstHalfDurs.length) {
+    const fa = avgOf(firstHalfDurs);
+    arcParts.push(`前半段 ${WB_SHOT_SPEED_META[_getShotSpeedTier(fa)].name}(${fa.toFixed(2)}s/镜)`);
+  }
+  if (secondHalfDurs.length) {
+    const sa = avgOf(secondHalfDurs);
+    arcParts.push(`后半段 ${WB_SHOT_SPEED_META[_getShotSpeedTier(sa)].name}(${sa.toFixed(2)}s/镜)`);
+  }
+
+  const shifts = [];
+  for (let i = 1; i < cutRows.length; i++) {
+    const prev = cutRows[i - 1];
+    const cur = cutRows[i];
+    if ((prev.dur < 1.5 && cur.dur >= 3.5) || (prev.dur >= 3.5 && cur.dur < 1.5) ||
+        (prev.dur > 0 && (cur.dur / prev.dur >= 3 || prev.dur / Math.max(cur.dur, 0.1) >= 3))) {
+      shifts.push(`- ${fmtPreciseTime(cur.start)}（#${prev.sIdx}→#${cur.sIdx}）：${prev.tierName}(${prev.dur}s) → ${cur.tierName}(${cur.dur}s)（${cur.dur > prev.dur ? '减速停留' : '骤然加速'}）`);
+    }
+  }
+
+  const timelineLines = cutRows.map(r => {
+    const vPart = r.visualTags.length ? ` | 画面:${r.visualTags.join('、')}` : '';
+    const vfxPart = r.vfxTag ? ` | 特效:${r.vfxTag}` : '';
+    const spPart = r.hasSpeech ? ' | 有口播' : ' | 无口播';
+    return `#${String(r.sIdx).padStart(2, '0')} | ${fmtPreciseTime(r.start)}-${fmtPreciseTime(r.end)} (${r.dur.toFixed(2)}s) | ${r.tierName} | ${r.roleText}${vPart}${vfxPart}${spPart}`;
+  });
+
+  const machineJson = JSON.stringify({
+    job_id: jobId,
+    mcp_tool: 'get_editing_rhythm',
+    total_duration_sec: Number(totalDur.toFixed(2)),
+    scene_count: scenes.length,
+    cut_timestamps_sec: cutStarts,
+    cut_durations_sec: durs,
+  });
+
+  const output = [
+    `【SceneGIF 剪辑节奏参考蓝图｜仅参考下刀节拍与切镜结构，不照搬原片文案】`,
+    `参考视频：《${videoName}》（ID: ${jobId}）`,
+    ``,
+    `一、全片剪辑节奏指标`,
+    `- 总时长：${totalDur.toFixed(2)} 秒 · 总切镜：${scenes.length} 刀 · 频率：${cutsPerMin.toFixed(1)} 刀/分钟`,
+    `- 镜长统计：平均 ${avgDur.toFixed(2)}s · 中位 ${medianDur.toFixed(2)}s · 最短 ${sortedDurs[0].toFixed(2)}s · 最长 ${sortedDurs[sortedDurs.length - 1].toFixed(2)}s`,
+    `- 4 档分布：快切(<1.5s) ${counts.fast}镜(${pct(counts.fast)}) ｜ 偏快(1.5~3s) ${counts.brisk}镜(${pct(counts.brisk)}) ｜ 常规(3~5s) ${counts.normal}镜(${pct(counts.normal)}) ｜ 长镜头(>5s) ${counts.long}镜(${pct(counts.long)})`,
+    `- 节奏曲线：${arcParts.join(' → ') || '单镜平推'}`,
+    ...(shifts.length ? [``, `二、关键快慢切拐点`, ...shifts.slice(0, 6)] : []),
+    ``,
+    `${shifts.length ? '三' : '二'}、逐刀切点时间轴`,
+    ...timelineLines,
+    ``,
+    `${shifts.length ? '四' : '三'}、机器可解析切点 JSON（供剪映 / 剪辑 AI 直接按秒卡点）`,
+    machineJson,
+  ].join('\n');
+
+  const flashBtn = () => {
+    if (!btnEl) return;
+    btnEl.classList.add('is-copied');
+    const sp = btnEl.querySelector('span');
+    if (sp) sp.textContent = '已复制 ✓';
+    clearTimeout(btnEl._copyTimer);
+    btnEl._copyTimer = setTimeout(() => {
+      btnEl.classList.remove('is-copied');
+      if (sp) sp.textContent = '导出节奏';
+    }, 1600);
+  };
+
+  try {
+    await navigator.clipboard.writeText(output);
+    flashBtn();
+    showToast('已复制纯剪辑节奏蓝图（含精确切点与 JSON），可直接发给剪辑 AI');
+  } catch (e) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = output;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      flashBtn();
+      showToast('已复制纯剪辑节奏蓝图（含精确切点与 JSON），可直接发给剪辑 AI');
+    } catch (e2) {
+      showToast('复制失败，请稍后重试');
+    }
+  }
+}
+
+async function copyWorkbenchMcpPrompt(wbData, btnEl = null) {
+  const data = wbData || currentWorkbenchData;
+  if (!data) {
+    showToast('当前没有已加载的分镜视频');
+    return;
+  }
+  if (!_mcpDefaultProduct && _mcpProductsCache.length === 0) {
+    try {
+      await refreshMcpProducts();
+    } catch (e) {}
+  }
+  const url = (_mcpStatusCache && _mcpStatusCache.endpoint_url) || 'http://localhost:18765/scenegif-mcp';
+  const jobId = data.job_id || '';
+  const videoName = (data.video_filename || '当前参考视频').replace(/\.[^.]+$/, '');
+  const scenes = Array.isArray(data.scenes) ? data.scenes : [];
+  const totalDur = scenes.reduce((acc, s) => acc + (Number(s.duration) || 0), 0);
+  const spokenChars = scenes
+    .map(s => (s.text || s.golden_quote || '').trim())
+    .join('')
+    .replace(/\s+/g, '').length;
+  const hookIndices = scenes
+    .filter(s => typeof _isHook3sScene === 'function' && _isHook3sScene(s))
+    .map(s => s.index)
+    .filter(n => Number.isFinite(n));
+  const frameIndices = hookIndices.length > 0 ? hookIndices.slice(0, 4) : [1, 2, 3].slice(0, Math.max(1, scenes.length));
+  const prod = typeof _getEffectiveScriptPromptProduct === 'function'
+    ? _getEffectiveScriptPromptProduct()
+    : (_mcpDefaultProduct || '我的产品');
+  const mimicPct = typeof _getScriptsMimicPercent === 'function' ? _getScriptsMimicPercent() : 50;
+  const mimicRule = typeof _buildMimicryRuleLine === 'function' ? _buildMimicryRuleLine(mimicPct) : '';
+  const promptText = `你是资深带货编导，已连接 SceneGIF MCP（${url}），为「${prod}」写一篇自然流畅、能直接面对镜头念的完整口播。
+
+【选稿】
+先调 list_product_profiles 读取目标产品档案，锁定大类（护肤/彩妆）及细分剂型或赛道。
+调用 get_spoken_scripts(job_ids=["${jobId}"]) 通读指定主参考《${videoName}》完整原稿；复核其主推产品是否与目标产品同大类且同细分赛道，跨类、混类或无法判断请直接提醒我换稿，不要硬套。
+
+【模仿度 ${mimicPct}%】
+${mimicRule}
+品类隔离优先于模仿度，正文不得混入其他品类的痛点、使用场景、功效及转化话术。
+
+【成稿】
+全文统一口吻与说服逻辑，自然衔接，避免机械短句；严守产品事实与禁用词，不残留竞品信息。
+只输出自然分段的口播正文（不解释、不标镜头、不制表），写完复核品类后调用 save_new_script(title="简短归档标签（不照搬首句）", spoken_script, product_name="${prod}", mimic_pct=${mimicPct}, hook_strategy="主稿《${videoName}》｜沿用前3秒「原句」", primary_job_id="${jobId}", source_job_ids=["${jobId}"], export_format="none") 保存纯正文。`;
+
+  const flashBtn = () => {
+    if (!btnEl) return;
+    btnEl.classList.add('is-copied');
+    const sp = btnEl.querySelector('span');
+    if (sp) sp.textContent = '已复制 ✓';
+    clearTimeout(btnEl._copyTimer);
+    btnEl._copyTimer = setTimeout(() => {
+      btnEl.classList.remove('is-copied');
+      if (sp) sp.textContent = 'AI 仿写提示词';
+    }, 1600);
+  };
+
+  try {
+    await navigator.clipboard.writeText(promptText);
+    flashBtn();
+    showToast('已复制本片专属 AI 仿写提示词，直接粘贴给豆包 / Claude / Cursor 即可');
+  } catch (e) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = promptText;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      flashBtn();
+      showToast('已复制本片专属 AI 仿写提示词，直接粘贴给豆包 / Claude / Cursor 即可');
+    } catch (e2) {
+      showToast('复制失败，请稍后重试');
+    }
+  }
+}
+
 async function copyMcpPromptExample() {
-  const prod = _mcpDefaultProduct || '我的产品';
-  const example = `请连接 scenegif-mcp：先调用 list_videos 挑 2~3 条我最近的高赞视频，读取它们的分镜节奏（必要时看前3秒关键帧），再调用 list_product_profiles 读取「${prod}」的卖点与禁用词红线，为我写出 2 版可直接开拍的新口播文案与逐镜分镜，并调用 save_new_script 保存导出拍摄 Excel。`;
+  const url = (_mcpStatusCache && _mcpStatusCache.endpoint_url) || 'http://localhost:18765/scenegif-mcp';
+  const example = _buildMcpConfigForClient('prompt', url).code;
   try {
     await navigator.clipboard.writeText(example);
-    showToast('已复制 AI 写新脚本示例提问，直接粘贴到 AI 对话框即可');
+    showToast('已复制通用编导提示词（支持指定模仿 & 爆款混搭）');
   } catch (e) {
     showToast('复制失败，请稍后重试');
   }
@@ -10790,6 +11841,9 @@ async function refreshMcpProducts() {
     if (pill) pill.textContent = String(_mcpProductsCache.length);
     _renderMcpProductCategories(data.categories || []);
     renderMcpProductsList();
+    if (typeof renderScriptsProductSidebar === 'function') renderScriptsProductSidebar();
+    if (typeof renderScriptsComposeProductSelect === 'function') renderScriptsComposeProductSelect();
+    if (typeof _syncScriptsPromptBarUI === 'function') _syncScriptsPromptBarUI();
     if (_mcpClientPreset === 'prompt') selectMcpClientPreset('prompt');
   } catch (e) {}
 }
@@ -10970,29 +12024,718 @@ async function setMcpDefaultProduct(name) {
 }
 
 async function deleteMcpProductByName(name) {
-  if (!confirm(`确定删除产品档案「${name}」吗？`)) return;
+  const ok = await showAppConfirm(
+    `确定删除产品档案「${name}」吗？`,
+    { confirmText: '删除档案', danger: true }
+  );
+  if (!ok) return;
   try {
-    await fetch('/api/mcp/products/delete', {
+    const resp = await fetch('/api/mcp/products/delete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name })
     });
+    if (!resp.ok) throw new Error('删除请求失败');
     showToast(`已删除产品「${name}」`);
     await refreshMcpProducts();
     if (typeof loadRewriteProducts === 'function') loadRewriteProducts();
-  } catch (e) {}
+  } catch (e) {
+    showToast(`删除失败：${e.message || '请稍后重试'}`);
+  }
 }
 
-// --- AI Saved Scripts Tab ---
+// --- AI Saved Scripts Tab + Dedicated Two-Zone Studio (#viewScripts) ---
+let _mainScriptsProductFilter = '全部';
+let _scriptsComposeProduct = '';
+let _scriptsUsePatterns = false;
+let _scriptsPromptUserDirty = false;
+let _scriptsSelectedRefIds = []; // Ordered list: index 0 is the primary lead video!
+const SCRIPT_MIMIC_PCT_KEY = 'scenegif_script_mimic_pct';
+let _scriptsMimicPct = (() => {
+  try {
+    const raw = localStorage.getItem(SCRIPT_MIMIC_PCT_KEY);
+    if (raw !== null && raw !== '') {
+      const v = Number(raw);
+      if (Number.isFinite(v) && v >= 0 && v <= 100) return Math.round(v / 10) * 10;
+    }
+  } catch (e) {}
+  return 50;
+})();
+const _expandedScriptShotIds = new Set();
+const _expandedScriptStrategyIds = new Set();
+const _scriptDraftMap = new Map();
+let _activeMainScriptId = '';
+let _lastKnownNewestScriptId = '';
+
+function _getScriptsMimicPercent() {
+  return _scriptsMimicPct;
+}
+
+function _getMimicryLabel(pct) {
+  if (pct <= 0) return '仅借结构·用我卖点';
+  if (pct <= 30) return '借结构与开头·原创为主';
+  if (pct <= 60) return '保留节奏·重写卖点';
+  if (pct < 100) return '贴近句式·按品替换';
+  return '只换产品和USP';
+}
+
+function _buildMimicryRuleLine(pct) {
+  const p = Math.max(0, Math.min(100, Number(pct) || 0));
+  if (p === 0) {
+    return '0%（仅借结构）：仅借同品类参考的叙事结构，场景、措辞和购买理由全部围绕目标产品原创；不要自编算术设问或像念商品标题。';
+  }
+  if (p <= 30) {
+    return `${p}%（低模仿）：保留同品类主稿的叙事顺序与前3秒留人钩子套路（如反常识/痛点/价格反差），严禁前3秒硬塞品牌参数或自编脑筋急转弯，其余内容围绕目标产品原创。`;
+  }
+  if (p <= 60) {
+    return `${p}%（融合改写）：前3秒严格沿用主稿的黄金钩子句式与留人逻辑（原片怎么留人就照样留人，严禁前3秒硬抛产品参数或自编算术设问），中后段保留情绪转折与节奏并用目标产品卖点重写；辅稿仅借说服角度，严禁分段硬拼。`;
+  }
+  if (p < 100) {
+    return `${p}%（高度贴近）：前3秒严格沿用主稿黄金钩子句式，保留主稿大部分句式节奏、转折衔接与口吻，按目标产品卖点自然替换内容；严禁自编生硬设问。`;
+  }
+  return '100%（贴身换品）：仅用同品类主稿，前3秒及全文逐句贴近原稿语序、句式、停顿与口吻；替换产品及关联事实，不适用于目标品类的表达必须重写。';
+}
+
+function setScriptsMimicPercent(val) {
+  const pct = Math.max(0, Math.min(100, Math.round((Number(val) || 0) / 10) * 10));
+  _scriptsMimicPct = pct;
+  _scriptsPromptUserDirty = false;
+  try {
+    localStorage.setItem(SCRIPT_MIMIC_PCT_KEY, String(pct));
+  } catch (e) {}
+  _syncScriptsPromptBarUI(true);
+  renderScriptsRefVideoPicker();
+}
+
+function setScriptsComposeProduct(val) {
+  _scriptsComposeProduct = String(val || '').trim();
+  _scriptsPromptUserDirty = false;
+  _syncScriptsPromptBarUI(true);
+}
+
+function toggleScriptsUsePatterns(checked) {
+  _scriptsUsePatterns = Boolean(checked);
+  _scriptsPromptUserDirty = false;
+  _syncScriptsPromptBarUI(true);
+}
+
+function toggleScriptsRefVideo(jobId) {
+  const jid = String(jobId || '').trim();
+  if (!jid) return;
+  const idx = _scriptsSelectedRefIds.indexOf(jid);
+  if (idx >= 0) {
+    _scriptsSelectedRefIds.splice(idx, 1);
+  } else {
+    if (_scriptsSelectedRefIds.length >= 5) {
+      showToast('最多选择 5 条参考视频（1 主稿 + 4 辅参考）');
+      return;
+    }
+    _scriptsSelectedRefIds.push(jid);
+  }
+  _scriptsPromptUserDirty = false;
+  renderScriptsRefVideoPicker();
+  _syncScriptsPromptBarUI(true);
+}
+
+function setScriptsPrimaryRefVideo(jobId, ev) {
+  if (ev) ev.stopPropagation();
+  const jid = String(jobId || '').trim();
+  const idx = _scriptsSelectedRefIds.indexOf(jid);
+  if (idx > 0) {
+    _scriptsSelectedRefIds.splice(idx, 1);
+    _scriptsSelectedRefIds.unshift(jid);
+    _scriptsPromptUserDirty = false;
+    renderScriptsRefVideoPicker();
+    _syncScriptsPromptBarUI(true);
+  }
+}
+
+function clearScriptsRefSelection() {
+  _scriptsSelectedRefIds = [];
+  _scriptsPromptUserDirty = false;
+  renderScriptsRefVideoPicker();
+  _syncScriptsPromptBarUI(true);
+}
+
+function _getEffectiveScriptPromptProduct() {
+  if (_scriptsComposeProduct) return _scriptsComposeProduct;
+  return _mcpDefaultProduct || '我的产品';
+}
+
+function renderScriptsComposeProductSelect() {
+  const sel = document.getElementById('scriptsComposeProductSelect');
+  if (!sel) return;
+  const names = [];
+  (_mcpProductsCache || []).forEach(p => {
+    if (p && p.name && !names.includes(p.name)) names.push(p.name);
+  });
+  if (!_scriptsComposeProduct && _mcpDefaultProduct) {
+    _scriptsComposeProduct = _mcpDefaultProduct;
+  }
+  if (_scriptsComposeProduct && !names.includes(_scriptsComposeProduct)) {
+    names.unshift(_scriptsComposeProduct);
+  }
+  if (names.length === 0) {
+    sel.innerHTML = `<option value="">产品：未建档（点左侧管理产品）</option>`;
+  } else {
+    sel.innerHTML = names.map(n =>
+      `<option value="${escapeHtml(n)}" ${n === _scriptsComposeProduct ? 'selected' : ''}>写稿产品：${escapeHtml(n)}</option>`
+    ).join('');
+  }
+}
+
+function _updateScriptsRefToggleLabel() {
+  const wrap = document.getElementById('scriptsRefPickerWrap');
+  const btn = document.getElementById('scriptsRefPickerToggleBtn');
+  if (!btn) return;
+  const isOpen = wrap && wrap.style.display !== 'none';
+  const cnt = _scriptsSelectedRefIds.length;
+  const arrow = isOpen ? '▴' : '▾';
+  btn.textContent = cnt > 0 ? `已指定 ${cnt} 条 ${arrow}` : `指定参考(可选) ${arrow}`;
+}
+
+function toggleScriptsRefPicker() {
+  const wrap = document.getElementById('scriptsRefPickerWrap');
+  if (!wrap) return;
+  const nextOpen = wrap.style.display === 'none';
+  wrap.style.display = nextOpen ? 'flex' : 'none';
+  if (nextOpen) renderScriptsRefVideoPicker();
+  _updateScriptsRefToggleLabel();
+}
+
+function renderScriptsRefVideoPicker() {
+  const listEl = document.getElementById('scriptsRefVideoList');
+  const pillEl = document.getElementById('scriptsRefModePill');
+  const clearBtn = document.getElementById('scriptsRefClearBtn');
+  if (!listEl) return;
+
+  const jobs = Array.isArray(historyJobsCache) ? historyJobsCache : [];
+  const validSet = new Set(jobs.map(j => j.job_id));
+  _scriptsSelectedRefIds = _scriptsSelectedRefIds.filter(id => validSet.has(id));
+  _updateScriptsRefToggleLabel();
+
+  const pct = _getScriptsMimicPercent();
+  const selCount = _scriptsSelectedRefIds.length;
+  if (clearBtn) clearBtn.style.display = selCount > 0 ? 'inline-block' : 'none';
+  if (pillEl) {
+    if (selCount === 0) {
+      pillEl.textContent = '未指定（AI 按品类卖点自动挑）';
+    } else if (selCount === 1 || pct === 100) {
+      pillEl.textContent = pct === 100 && selCount > 1
+        ? `100% 模仿度 · 仅使用主稿`
+        : `单篇仿写 · 已锁定主稿`;
+    } else {
+      pillEl.textContent = `一主多辅 · 1 主稿 + ${selCount - 1} 辅参考`;
+    }
+  }
+
+  const q = ((document.getElementById('scriptsRefSearchInput') || {}).value || '').trim().toLowerCase();
+  const filtered = jobs.filter(j => {
+    if (!q) return true;
+    return `${j.video_filename || ''} ${j.search_text || ''}`.toLowerCase().includes(q);
+  });
+
+  // Sort selected chips first (lead at index 0), then recent videos
+  const selOrder = new Map(_scriptsSelectedRefIds.map((id, i) => [id, i]));
+  const ordered = [...filtered].sort((a, b) => {
+    const ia = selOrder.has(a.job_id) ? selOrder.get(a.job_id) : 9999;
+    const ib = selOrder.has(b.job_id) ? selOrder.get(b.job_id) : 9999;
+    return ia - ib;
+  }).slice(0, 24);
+
+  if (ordered.length === 0) {
+    listEl.innerHTML = `<span style="font-size:11.5px;color:var(--text-tertiary);">暂无已拆解视频，请先到「视频拆解」拆解参考爆款</span>`;
+    return;
+  }
+
+  listEl.innerHTML = ordered.map(j => {
+    const jid = String(j.job_id || '');
+    const shortName = (j.video_filename || '视频').replace(/\.(mp4|mov|mkv|webm|m4v|avi)$/i, '').slice(0, 18);
+    const selPos = _scriptsSelectedRefIds.indexOf(jid);
+    const isSel = selPos >= 0;
+    const isLead = selPos === 0;
+    const leadBadge = isLead
+      ? `<span class="scripts-lead-tag">主稿</span>`
+      : (isSel ? `<span class="scripts-set-lead-btn" onclick="setScriptsPrimaryRefVideo('${escapeJsString(jid)}', event)" title="将此视频设为主稿">设主稿</span>` : '');
+    return `
+      <div class="scripts-ref-chip ${isSel ? 'is-selected' : ''} ${isLead ? 'is-lead' : ''}" onclick="toggleScriptsRefVideo('${escapeJsString(jid)}')" title="${escapeHtml(j.video_filename || '')}">
+        ${leadBadge}
+        <span class="scripts-ref-chip-name">${escapeHtml(shortName)}</span>
+      </div>
+    `;
+  }).join('');
+}
+
+function _buildScriptsStudioPrompt() {
+  const url = (_mcpStatusCache && _mcpStatusCache.endpoint_url) || 'http://localhost:18765/scenegif-mcp';
+  const prod = _getEffectiveScriptPromptProduct();
+  const pct = _getScriptsMimicPercent();
+  const ruleLine = _buildMimicryRuleLine(pct);
+
+  const jobsById = new Map((historyJobsCache || []).map(j => [j.job_id, j]));
+  const selIds = _scriptsSelectedRefIds.filter(id => jobsById.has(id));
+  const leadId = selIds[0] || '';
+  const auxIds = pct === 100 ? [] : selIds.slice(1);
+  const useIds = pct === 100 ? (leadId ? [leadId] : []) : selIds;
+
+  let refStep = '';
+  if (leadId) {
+    const leadName = (jobsById.get(leadId).video_filename || '').replace(/\.[^.]+$/, '');
+    if (auxIds.length > 0) {
+      const auxNames = auxIds.map(id => `《${(jobsById.get(id).video_filename || '').replace(/\.[^.]+$/, '')}》`).join('、');
+      refStep = `调用 get_spoken_scripts(job_ids=${JSON.stringify(useIds)}) 通读指定原稿（首条《${leadName}》为主参考，其余 ${auxNames} 为辅参考）。若指定主稿跨类，请先提醒我换稿，不要擅自替换。`;
+    } else {
+      refStep = `调用 get_spoken_scripts(job_ids=["${leadId}"]) 通读指定主参考《${leadName}》完整原稿；若该主稿跨类，请先提醒我换稿。`;
+    }
+  } else if (pct === 100) {
+    refStep = `调用 list_videos(category="目标细分品类", limit=20) 初筛（也可结合 query），再用 get_spoken_scripts(job_ids=[...]) 通读复核，只选 1 条同大类且同细分赛道最匹配的主参考（不要只看点赞）。`;
+  } else {
+    refStep = `调用 list_videos(category="目标细分品类", limit=20) 初筛（也可结合 query），再用 get_spoken_scripts(job_ids=[...]) 通读候选原稿，择优保留 1~5 条同大类且同细分赛道的合格参考，一主多辅（不要只看点赞）。`;
+  }
+
+  const patternStep = (_scriptsUsePatterns && pct < 100)
+    ? '\n仅当复核合格的同品类参考不少于 2 条时，调用 analyze_viral_patterns(job_ids=[实际合格ID]) 提炼共性，否则跳过。'
+    : '';
+
+  return `你是资深带货编导，已连接 SceneGIF MCP（${url}），为「${prod}」写一篇自然流畅、能直接面对镜头念的完整口播。
+
+【选稿】
+先调 list_product_profiles 读取目标产品档案，锁定大类（护肤/彩妆）及细分剂型或赛道。
+${refStep}
+通读原稿后逐条复核主推产品，仅保留大类和细分赛道均一致的参考，跨类、混类或无法判断的一律剔除，宁缺毋滥；指定参考同样适用，无合格参考时先询问。${patternStep}
+
+【模仿度 ${pct}%】
+${ruleLine}
+品类隔离优先于模仿度，正文不得混入其他品类的痛点、使用场景、功效及转化话术。
+
+【成稿】
+全文统一口吻与说服逻辑，自然衔接，避免机械短句；严守产品事实与禁用词，不残留竞品信息。
+只输出自然分段的口播正文（不解释、不标镜头、不制表），写完复核品类后调用 save_new_script(title="简短归档标签（不照搬首句）", spoken_script, product_name="${prod}", mimic_pct=${pct}, hook_strategy="主稿《原片名》｜沿用前3秒「原句」", primary_job_id=实际主稿ID, source_job_ids=[实际合格ID], export_format="none") 保存纯正文。`;
+}
+
+function markScriptsPromptPreviewDirty() {
+  _scriptsPromptUserDirty = true;
+}
+
+function _syncScriptsPromptBarUI(forceOverwrite = false) {
+  renderScriptsComposeProductSelect();
+  const pct = _getScriptsMimicPercent();
+  const rangeEl = document.getElementById('scriptsMimicRange');
+  if (rangeEl) {
+    rangeEl.value = String(pct);
+    rangeEl.style.setProperty('--mimic-pct', `${pct}%`);
+  }
+  const badgeEl = document.getElementById('scriptsMimicBadge');
+  if (badgeEl) {
+    badgeEl.textContent = `${pct}% · ${_getMimicryLabel(pct)}`;
+  }
+  const patChk = document.getElementById('scriptsUsePatternsChk');
+  if (patChk) patChk.checked = _scriptsUsePatterns;
+  const ta = document.getElementById('scriptsPromptPreviewText');
+  if (ta && (forceOverwrite || !_scriptsPromptUserDirty)) {
+    ta.value = _buildScriptsStudioPrompt();
+  }
+}
+
+function toggleScriptsPromptPreview() {
+  const wrap = document.getElementById('scriptsPromptPreviewWrap');
+  const btn = document.getElementById('scriptsPromptPreviewToggleBtn');
+  if (!wrap) return;
+  const nextOpen = wrap.style.display === 'none';
+  wrap.style.display = nextOpen ? 'block' : 'none';
+  if (btn) btn.textContent = nextOpen ? '收起预览 ▴' : '预览 ▾';
+  if (nextOpen) _syncScriptsPromptBarUI(false);
+}
+
+async function copyScriptsStudioPrompt(btnEl = null) {
+  const wrap = document.getElementById('scriptsPromptPreviewWrap');
+  const ta = document.getElementById('scriptsPromptPreviewText');
+  const text = (wrap && wrap.style.display !== 'none' && ta && ta.value.trim())
+    ? ta.value.trim()
+    : _buildScriptsStudioPrompt();
+  const selCnt = _scriptsSelectedRefIds.length;
+  const refHint = selCnt === 0 ? 'AI按品类卖点挑稿' : (selCnt === 1 || _scriptsMimicPct === 100 ? '单主稿' : `1主${selCnt - 1}辅`);
+  const ok = await copyToClipboard(text, `✨ 已复制写稿提示词（模仿度 ${_scriptsMimicPct}% · ${refHint} · 产品：${_getEffectiveScriptPromptProduct()}）`);
+  if (ok && btnEl) {
+    const sp = btnEl.querySelector('span') || btnEl;
+    const orig = sp.textContent;
+    sp.textContent = '已复制 ✓';
+    clearTimeout(btnEl._cpTimer);
+    btnEl._cpTimer = setTimeout(() => { sp.textContent = orig; }, 1500);
+  }
+}
+
+function setMainScriptsProductFilter(prodName) {
+  _mainScriptsProductFilter = prodName || '全部';
+  renderScriptsProductSidebar();
+  renderMainScriptsView();
+}
+
+function toggleScriptShotsTable(scriptId) {
+  if (_expandedScriptShotIds.has(scriptId)) _expandedScriptShotIds.delete(scriptId);
+  else _expandedScriptShotIds.add(scriptId);
+  renderActiveMainScriptDetail();
+}
+
+function toggleScriptStrategyNote(scriptId) {
+  if (_expandedScriptStrategyIds.has(scriptId)) _expandedScriptStrategyIds.delete(scriptId);
+  else _expandedScriptStrategyIds.add(scriptId);
+  renderActiveMainScriptDetail();
+}
+
+function selectMainScript(scriptId) {
+  const sid = String(scriptId || '');
+  if (!sid || sid === _activeMainScriptId) return;
+  _activeMainScriptId = sid;
+  const listEl = document.getElementById('scriptsMainList');
+  if (listEl) {
+    listEl.querySelectorAll('.script-list-item').forEach(el => {
+      el.classList.toggle('is-active', el.dataset.scriptId === sid);
+    });
+  }
+  renderActiveMainScriptDetail();
+}
+
+function handleScriptInlineEdit(scriptId) {
+  const ta = document.getElementById(`script-editor-${scriptId}`);
+  const orig = (_mcpScriptsCache || []).find(s => s.id === scriptId);
+  const origText = (orig && orig.spoken_script ? orig.spoken_script : '').trim();
+  const curText = ta ? ta.value : '';
+  const isDirty = curText.trim() !== origText;
+  if (isDirty) _scriptDraftMap.set(scriptId, curText);
+  else _scriptDraftMap.delete(scriptId);
+  const saveBtn = document.getElementById(`script-save-btn-${scriptId}`);
+  const saveAsBtn = document.getElementById(`script-saveas-btn-${scriptId}`);
+  if (saveBtn) saveBtn.style.display = isDirty ? 'inline-flex' : 'none';
+  if (saveAsBtn) saveAsBtn.style.display = isDirty ? 'inline-flex' : 'none';
+  const dot = document.getElementById(`script-draft-dot-${scriptId}`);
+  if (dot) dot.style.display = isDirty ? 'inline' : 'none';
+}
+
+async function saveEditedMainScript(scriptId, saveAsNew = false) {
+  const ta = document.getElementById(`script-editor-${scriptId}`);
+  if (!ta) return;
+  const newSpoken = ta.value.trim();
+  if (!newSpoken) {
+    showToast('脚本正文不能为空');
+    return;
+  }
+  const orig = (_mcpScriptsCache || []).find(s => s.id === scriptId);
+  const newTitle = saveAsNew && orig ? `${orig.title || '新脚本'}（微调版）` : (orig ? orig.title : undefined);
+  try {
+    const resp = await fetch('/api/mcp/scripts/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        script_id: scriptId,
+        title: newTitle,
+        spoken_script: newSpoken,
+        save_as_new: Boolean(saveAsNew),
+      })
+    });
+    const d = await resp.json();
+    if (!resp.ok || !d.ok) throw new Error(d.error || '保存失败');
+    _scriptDraftMap.delete(scriptId);
+    showToast(saveAsNew ? '已另存为新微调稿 ✓' : '脚本微调已保存 ✓');
+    await refreshMcpScripts();
+  } catch (e) {
+    showToast(`保存失败：${e.message}`);
+  }
+}
+
+function renderScriptsProductSidebar() {
+  const wrap = document.getElementById('scriptsProductFilters');
+  if (!wrap) return;
+  const prodSet = new Set();
+  (_mcpProductsCache || []).forEach(p => { if (p && p.name) prodSet.add(p.name); });
+  (_mcpScriptsCache || []).forEach(s => { if (s && s.product_name) prodSet.add(s.product_name); });
+  const prods = Array.from(prodSet);
+  if (_mainScriptsProductFilter !== '全部' && !prodSet.has(_mainScriptsProductFilter)) {
+    _mainScriptsProductFilter = '全部';
+  }
+  const totalCnt = (_mcpScriptsCache || []).length;
+  const pills = [
+    `<button type="button" class="filter-pill ${_mainScriptsProductFilter === '全部' ? 'active' : ''}" data-script-product="全部" onclick="setMainScriptsProductFilter('全部')">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+      <span>全部脚本</span>
+      <span style="margin-left: auto; font-size: 11px; opacity: 0.7;">${totalCnt}</span>
+    </button>`
+  ];
+  prods.forEach(pName => {
+    const cnt = (_mcpScriptsCache || []).filter(s => s.product_name === pName).length;
+    const activeCls = _mainScriptsProductFilter === pName ? 'active' : '';
+    pills.push(
+      `<button type="button" class="filter-pill ${activeCls}" onclick="setMainScriptsProductFilter('${escapeJsString(pName)}')">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(pName)}</span>
+        <span style="margin-left: auto; font-size: 11px; opacity: 0.7;">${cnt}</span>
+      </button>`
+    );
+  });
+  wrap.innerHTML = pills.join('');
+  if (typeof _syncScriptsPromptBarUI === 'function') _syncScriptsPromptBarUI();
+}
+
+function _getFilteredMainScripts() {
+  const q = ((document.getElementById('scriptsViewSearchInput') || {}).value || '').trim().toLowerCase();
+  return (_mcpScriptsCache || []).filter(s => {
+    if (_mainScriptsProductFilter !== '全部' && s.product_name !== _mainScriptsProductFilter) return false;
+    if (!q) return true;
+    const hay = `${s.title || ''} ${s.product_name || ''} ${s.hook_strategy || ''} ${s.spoken_script || ''}`.toLowerCase();
+    return hay.includes(q);
+  });
+}
+
+function renderActiveMainScriptDetail() {
+  const detailEl = document.getElementById('scriptsDetailPane');
+  if (!detailEl) return;
+  const filtered = _getFilteredMainScripts();
+  const s = filtered.find(item => String(item.id || '') === _activeMainScriptId) || filtered[0];
+  if (!s) {
+    detailEl.innerHTML = `<div class="scripts-detail-empty">点击左侧任意脚本即可在此查看和微调正文</div>`;
+    return;
+  }
+
+  const newestId = (_mcpScriptsCache && _mcpScriptsCache[0]) ? String(_mcpScriptsCache[0].id || '') : '';
+  const sid = escapeJsString(s.id || '');
+  const rawId = String(s.id || '');
+  _activeMainScriptId = rawId;
+  const isNewest = Boolean(newestId && rawId === newestId);
+  const hits = Array.isArray(s.forbidden_hits) ? s.forbidden_hits : [];
+  const compHtml = hits.length > 0
+    ? `<span class="mcp-compliance-warn">⚠️ 禁用词：${escapeHtml(hits.join('、'))}</span>`
+    : `<span class="mcp-compliance-ok">✓ 合规通过</span>`;
+  const newTag = isNewest ? `<span class="script-new-badge">NEW</span>` : '';
+  const prodTag = s.product_name ? `<span class="model-card-tag is-rec">${escapeHtml(s.product_name)}</span>` : '';
+  const hasMimic = s.mimic_pct !== null && s.mimic_pct !== undefined && s.mimic_pct !== '';
+  const mimicTag = hasMimic ? `<span class="model-card-tag">模仿度 ${Number(s.mimic_pct)}%</span>` : '';
+  const scenesArr = Array.isArray(s.scenes) ? s.scenes : [];
+  const scCount = scenesArr.length || Number(s.scene_count || 0);
+  const audit = s.shootability_audit || null;
+  let auditBadgeHtml = '';
+  if (audit && audit.total_shots > 0) {
+    if (audit.over_count > 0) {
+      auditBadgeHtml = `<span class="script-audit-pill is-over" title="${escapeHtml((audit.issues || []).join('\n'))}">🔴 ${audit.over_count} 镜超时</span>`;
+    } else if (audit.tight_count > 0) {
+      auditBadgeHtml = `<span class="script-audit-pill is-tight" title="参考语速 ${audit.target_cps || 4.4} 字/秒">🟡 ${audit.tight_count} 镜偏紧</span>`;
+    } else {
+      auditBadgeHtml = `<span class="script-audit-pill is-ok" title="参考语速 ${audit.target_cps || 4.4} 字/秒">🟢 时长可拍</span>`;
+    }
+  }
+  const previewText = (s.spoken_script || '').trim();
+  const hasDraft = _scriptDraftMap.has(rawId);
+  const displayText = hasDraft ? _scriptDraftMap.get(rawId) : previewText;
+  const isExpanded = _expandedScriptShotIds.has(rawId);
+  const isStrategyOpen = _expandedScriptStrategyIds.has(rawId);
+
+  let shotsHtml = '';
+  if (scenesArr.length > 0 && isExpanded) {
+    shotsHtml = `
+      <div class="script-shots-flow">
+        ${scenesArr.map((sc, idx) => {
+          const sNo = sc.shot_no || sc.scene_no || (idx + 1);
+          const dur = sc.duration_sec !== '' && sc.duration_sec !== undefined && sc.duration_sec !== null
+            ? `${Number(sc.duration_sec).toFixed(1)}s` : '';
+          const vis = sc.visual_guide || sc.visual_action || sc.visual || '';
+          const sp = sc.spoken_text || sc.text || '';
+          const ref = sc.ref_scene_index ? `参考镜 #${sc.ref_scene_index}` : '';
+          const scA = sc.audit || null;
+          const aCls = scA ? (scA.status === 'over' ? 'is-over' : (scA.status === 'tight' ? 'is-tight' : 'is-ok')) : '';
+          const aHtml = (scA && scA.status !== 'ok')
+            ? `<span class="script-audit-pill ${aCls}">${escapeHtml(scA.tip || '')}</span>`
+            : '';
+          return `
+            <div class="script-shot-line">
+              <div class="script-shot-line-head">
+                <strong>第 ${sNo} 镜</strong>
+                ${dur ? `<span>· ${escapeHtml(dur)}</span>` : ''}
+                ${ref ? `<span>· ${escapeHtml(ref)}</span>` : ''}
+                ${aHtml}
+              </div>
+              ${sp ? `<div class="script-shot-line-spoken">🗣️ ${escapeHtml(sp)}</div>` : ''}
+              ${vis ? `<div class="script-shot-line-visual">🎬 画面：${escapeHtml(vis)}</div>` : ''}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  detailEl.innerHTML = `
+    <div class="scripts-detail-head">
+      <div class="script-studio-title-block">
+        <div class="script-studio-title-row">
+          ${newTag}
+          <span class="script-studio-title">${escapeHtml(s.title || '未命名脚本')}</span>
+          ${prodTag}${mimicTag}${auditBadgeHtml}
+        </div>
+        <div class="script-studio-meta">
+          <span>${s.char_count || 0} 字 · 约 ${s.est_duration_sec || 0}s</span>
+          <span>·</span>
+          ${compHtml}
+          <span>·</span>
+          <span>${escapeHtml(s.created_at || '')}</span>
+        </div>
+      </div>
+      <div class="script-studio-actions">
+        <button type="button" id="script-save-btn-${escapeHtml(rawId)}" class="secondary-btn" style="display: ${hasDraft ? 'inline-flex' : 'none'}; padding: 5px 10px; font-size: 12px;" onclick="saveEditedMainScript('${sid}', false)">保存修改</button>
+        <button type="button" id="script-saveas-btn-${escapeHtml(rawId)}" class="secondary-btn" style="display: ${hasDraft ? 'inline-flex' : 'none'}; padding: 5px 10px; font-size: 12px;" onclick="saveEditedMainScript('${sid}', true)">微调另存</button>
+        <button type="button" class="primary-btn" style="padding: 5px 13px; font-size: 12px;" onclick="copyMcpSavedScript('${sid}')">复制正文</button>
+      </div>
+    </div>
+    <div class="scripts-detail-body">
+      <textarea id="script-editor-${escapeHtml(rawId)}" class="script-studio-editor is-fill" spellcheck="false" placeholder="可直接在此微调口播正文…" oninput="handleScriptInlineEdit('${sid}')">${escapeHtml(displayText)}</textarea>
+      ${(s.hook_strategy && isStrategyOpen) ? `<div class="script-studio-strategy">💡 <strong>创作思路：</strong>${escapeHtml(s.hook_strategy)}</div>` : ''}
+      ${shotsHtml}
+    </div>
+    <div class="scripts-detail-foot">
+      <div class="script-card-sub-actions">
+        ${s.hook_strategy ? `<button type="button" class="script-shots-toggle" onclick="toggleScriptStrategyNote('${sid}')">${isStrategyOpen ? '▾ 收起思路' : '▸ 思路'}</button>` : ''}
+        ${scenesArr.length > 0 ? `<button type="button" class="script-shots-toggle" onclick="toggleScriptShotsTable('${sid}')">${isExpanded ? '▾ 收起逐镜' : `▸ 逐镜（${scCount} 镜）`}</button>` : ''}
+      </div>
+      <div class="script-card-sub-actions">
+        <button type="button" class="secondary-btn" style="padding: 3px 9px; font-size: 11.5px;" onclick="openMcpScriptsExportDir()">导出目录</button>
+        <button type="button" class="secondary-btn" style="padding: 3px 9px; font-size: 11.5px;" onclick="exportMcpSavedScript('${sid}', 'txt')">导出 TXT</button>
+        <button type="button" class="secondary-btn" style="padding: 3px 9px; font-size: 11.5px;" onclick="deleteMcpSavedScript('${sid}')">删除</button>
+      </div>
+    </div>
+  `;
+}
+
+function renderMainScriptsView() {
+  const listEl = document.getElementById('scriptsMainList');
+  const splitEl = document.getElementById('scriptsWorkspaceSplit');
+  const emptyEl = document.getElementById('scriptsEmptyState');
+  const countEl = document.getElementById('scriptsHeaderCount');
+  if (!listEl) return;
+
+  const q = ((document.getElementById('scriptsViewSearchInput') || {}).value || '').trim().toLowerCase();
+  const filtered = _getFilteredMainScripts();
+
+  if (countEl) {
+    countEl.textContent = _mainScriptsProductFilter === '全部' && !q
+      ? `${_mcpScriptsCache.length} 篇`
+      : `${filtered.length}/${_mcpScriptsCache.length} 篇`;
+  }
+
+  if ((_mcpScriptsCache || []).length === 0) {
+    listEl.innerHTML = '';
+    if (splitEl) splitEl.style.display = 'none';
+    if (emptyEl) {
+      emptyEl.style.display = 'flex';
+      const h3 = emptyEl.querySelector('h3');
+      const p = emptyEl.querySelector('p');
+      if (h3 && p) {
+        h3.textContent = '暂无 AI 生成的新脚本';
+        p.textContent = '在上方选好产品与模仿度，点「复制写稿提示词」发给已连 MCP 的 AI，AI 写完保存后成稿会自动出现在这里。';
+      }
+    }
+    return;
+  }
+
+  if (emptyEl) emptyEl.style.display = 'none';
+  if (splitEl) splitEl.style.display = 'grid';
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div style="padding: 24px 12px; text-align: center; font-size: 12px; color: var(--text-tertiary);">没有匹配的脚本，试试清空搜索或切换左侧产品</div>`;
+    renderActiveMainScriptDetail();
+    return;
+  }
+
+  const newestId = (_mcpScriptsCache && _mcpScriptsCache[0]) ? String(_mcpScriptsCache[0].id || '') : '';
+  if (!_activeMainScriptId || !filtered.some(it => String(it.id || '') === _activeMainScriptId)) {
+    _activeMainScriptId = String(filtered[0].id || '');
+  }
+
+  listEl.innerHTML = filtered.map(s => {
+    const sid = escapeJsString(s.id || '');
+    const rawId = String(s.id || '');
+    const isActive = rawId === _activeMainScriptId;
+    const isNewest = Boolean(newestId && rawId === newestId);
+    const hasDraft = _scriptDraftMap.has(rawId);
+    const hits = Array.isArray(s.forbidden_hits) ? s.forbidden_hits : [];
+    const compDot = hits.length > 0
+      ? `<span class="mcp-compliance-warn" title="命中禁用词：${escapeHtml(hits.join('、'))}">⚠️</span>`
+      : `<span class="mcp-compliance-ok" title="合规通过">✓</span>`;
+    const hasMimic = s.mimic_pct !== null && s.mimic_pct !== undefined && s.mimic_pct !== '';
+    const mimicTxt = hasMimic ? `<span>${Number(s.mimic_pct)}%</span>` : '';
+    const firstLine = (s.spoken_script || '').replace(/\s+/g, ' ').trim();
+    return `
+      <div class="script-list-item${isActive ? ' is-active' : ''}" data-script-id="${escapeHtml(rawId)}" onclick="selectMainScript('${sid}')">
+        <div class="script-list-item-top">
+          ${isNewest ? `<span class="script-new-badge">NEW</span>` : ''}
+          <span class="script-list-item-title">${escapeHtml(s.title || '未命名脚本')}</span>
+          <span id="script-draft-dot-${escapeHtml(rawId)}" class="script-draft-dot" style="display: ${hasDraft ? 'inline' : 'none'};">●</span>
+          <button type="button" class="script-list-quick-copy" onclick="event.stopPropagation(); copyMcpSavedScript('${sid}')" title="直接复制本篇口播正文">复制</button>
+        </div>
+        <div class="script-list-item-preview">${escapeHtml(firstLine || '（无正文）')}</div>
+        <div class="script-list-item-meta">
+          ${s.product_name ? `<span class="script-list-item-prod">${escapeHtml(s.product_name)}</span><span>·</span>` : ''}
+          ${mimicTxt ? `${mimicTxt}<span>·</span>` : ''}
+          <span>${s.char_count || 0}字/${s.est_duration_sec || 0}s</span>
+          <span>·</span>
+          ${compDot}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  renderActiveMainScriptDetail();
+}
+
+document.addEventListener('keydown', (e) => {
+  if (_currentViewName !== 'scripts') return;
+  if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+  const tag = (document.activeElement && document.activeElement.tagName || '').toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  const filtered = _getFilteredMainScripts();
+  if (filtered.length < 2) return;
+  const curIdx = filtered.findIndex(it => String(it.id || '') === _activeMainScriptId);
+  const nextIdx = e.key === 'ArrowDown'
+    ? Math.min(filtered.length - 1, (curIdx < 0 ? 0 : curIdx + 1))
+    : Math.max(0, (curIdx < 0 ? 0 : curIdx - 1));
+  if (nextIdx !== curIdx) {
+    e.preventDefault();
+    selectMainScript(String(filtered[nextIdx].id || ''));
+    const activeEl = document.querySelector(`.script-list-item[data-script-id="${CSS.escape(String(filtered[nextIdx].id || ''))}"]`);
+    if (activeEl) activeEl.scrollIntoView({ block: 'nearest' });
+  }
+});
+
+let _lastScriptsFocusRefreshAt = 0;
+window.addEventListener('focus', () => {
+  const mcpModal = document.getElementById('mcpModalOverlay');
+  const isMcpOpen = mcpModal && mcpModal.style.display !== 'none';
+  if (_currentViewName !== 'scripts' && !isMcpOpen) return;
+  const active = document.activeElement;
+  const tag = (active && active.tagName || '').toUpperCase();
+  if (tag === 'TEXTAREA' || tag === 'INPUT') return;
+  const now = Date.now();
+  if (now - _lastScriptsFocusRefreshAt < 2000) return;
+  _lastScriptsFocusRefreshAt = now;
+  refreshMcpProducts();
+  refreshMcpScripts();
+});
+
 async function refreshMcpScripts() {
   try {
     const resp = await fetch('/api/mcp/scripts');
     if (!resp.ok) return;
     const data = await resp.json();
     _mcpScriptsCache = Array.isArray(data.scripts) ? data.scripts : [];
+    const latestId = (_mcpScriptsCache[0] && _mcpScriptsCache[0].id) ? String(_mcpScriptsCache[0].id) : '';
+    if (latestId && latestId !== _lastKnownNewestScriptId) {
+      if (_lastKnownNewestScriptId) {
+        _activeMainScriptId = latestId;
+      }
+      _lastKnownNewestScriptId = latestId;
+    }
     const pill = document.getElementById('mcpScriptsCountPill');
     if (pill) pill.textContent = String(_mcpScriptsCache.length);
+    if (scriptsBadge) scriptsBadge.textContent = String(_mcpScriptsCache.length);
     renderMcpScriptsList();
+    renderScriptsProductSidebar();
+    renderMainScriptsView();
   } catch (e) {}
 }
 
@@ -11058,13 +12801,11 @@ function renderMcpScriptsList() {
 
 async function copyMcpSavedScript(scriptId) {
   const found = _mcpScriptsCache.find(s => s.id === scriptId);
-  if (!found || !found.spoken_script) return;
-  try {
-    await navigator.clipboard.writeText(found.spoken_script);
-    showToast(`已复制「${found.title}」纯口播文案`);
-  } catch (e) {
-    showToast('复制失败');
-  }
+  const ta = document.getElementById(`script-editor-${scriptId}`);
+  const draft = _scriptDraftMap.has(scriptId) ? String(_scriptDraftMap.get(scriptId) || '').trim() : '';
+  const liveText = (ta && ta.value.trim()) ? ta.value.trim() : (draft || (found && found.spoken_script ? found.spoken_script : ''));
+  if (!liveText) return;
+  await copyToClipboard(liveText, `已复制「${(found && found.title) || '新脚本'}」口播正文`);
 }
 
 async function exportMcpSavedScript(scriptId, fmt = 'excel') {
@@ -11083,16 +12824,24 @@ async function exportMcpSavedScript(scriptId, fmt = 'excel') {
 }
 
 async function deleteMcpSavedScript(scriptId) {
-  if (!confirm('确定删除这条 AI 脚本记录吗？')) return;
+  const ok = await showAppConfirm(
+    '确定删除这条 AI 脚本记录吗？',
+    { confirmText: '删除脚本', danger: true }
+  );
+  if (!ok) return;
   try {
-    await fetch('/api/mcp/scripts/delete', {
+    const resp = await fetch('/api/mcp/scripts/delete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ script_id: scriptId })
     });
+    if (!resp.ok) throw new Error('删除请求失败');
+    _scriptDraftMap.delete(scriptId);
     showToast('已删除该条 AI 脚本');
     await refreshMcpScripts();
-  } catch (e) {}
+  } catch (e) {
+    showToast(`删除失败：${e.message || '请稍后重试'}`);
+  }
 }
 
 async function openMcpScriptsExportDir() {
@@ -11101,5 +12850,236 @@ async function openMcpScriptsExportDir() {
   } catch (e) {}
 }
 
-// Warm up SceneGIF MCP status badge right after startup
-setTimeout(() => refreshMcpStatus(), 650);
+// --- Multi-Video Viral Patterns Analytics Modal ---
+let _lastViralPatternsReport = null;
+
+function closeViralPatternsModal() {
+  const modal = document.getElementById('viralPatternsModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function openVideoFromViralPattern(jobId) {
+  if (!jobId) return;
+  closeViralPatternsModal();
+  if (typeof openHistoryJob === 'function') {
+    openHistoryJob(jobId);
+  }
+}
+
+async function openViralPatternsModal() {
+  const ids = Array.from(selectedHistoryJobIds);
+  if (!ids.length) {
+    showToast('请先勾选至少 1 条已拆解视频（建议 3 条以上同品类视频）');
+    return;
+  }
+  const modal = document.getElementById('viralPatternsModal');
+  const bodyEl = document.getElementById('viralPatternsBody');
+  const badgeEl = document.getElementById('vpSampleCountBadge');
+  if (!modal || !bodyEl) return;
+
+  modal.style.display = 'flex';
+  if (badgeEl) badgeEl.textContent = `${ids.length} 条样本`;
+  bodyEl.innerHTML = '<div class="mcp-empty-state">正在聚合分析选中视频的爆款规律...</div>';
+
+  try {
+    const resp = await fetch('/api/jobs/viral-patterns', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ job_ids: ids })
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.message || '分析失败');
+    _lastViralPatternsReport = data;
+    if (badgeEl) badgeEl.textContent = `${data.sample_count || 0} 条样本`;
+    renderViralPatternsReport(data);
+  } catch (e) {
+    bodyEl.innerHTML = `<div class="mcp-empty-state">分析失败：${escapeHtml(e.message || '请稍后重试')}</div>`;
+  }
+}
+
+function renderViralPatternsReport(data) {
+  const bodyEl = document.getElementById('viralPatternsBody');
+  if (!bodyEl || !data) return;
+  if (!data.sample_count) {
+    bodyEl.innerHTML = `<div class="mcp-empty-state">${escapeHtml(data.message || '暂无可分析样本')}</div>`;
+    return;
+  }
+
+  const h3 = data.hook_3s || {};
+  const rhy = data.editing_rhythm || {};
+  const sp = data.speech_density || {};
+  const phase = rhy.phase_median_sec || {};
+  const formulas = Array.isArray(data.structure_patterns) ? data.structure_patterns : [];
+  const timings = Array.isArray(data.key_timings) ? data.key_timings : [];
+  const vfxList = Array.isArray(rhy.vfx_usage) ? rhy.vfx_usage : [];
+  const hookSamples = Array.isArray(h3.hook_samples) ? h3.hook_samples : [];
+  const openVis = Array.isArray(h3.opening_visual_tags) ? h3.opening_visual_tags : [];
+  const openScr = Array.isArray(h3.opening_script_tags) ? h3.opening_script_tags : [];
+
+  const renderExChips = (exs, secMode = false) => {
+    if (!Array.isArray(exs) || !exs.length) return '';
+    return `<div class="vp-example-chips">${exs.map(e => {
+      const jid = escapeJsString(e.job_id || '');
+      const lbl = secMode && e.sec !== undefined
+        ? `${e.video_name || '视频'} (${e.sec}s)`
+        : `${e.video_name || '视频'}${e.likes ? ` · 👍${e.likes}` : ''}`;
+      return `<button type="button" class="vp-ex-chip" onclick="openVideoFromViralPattern('${jid}')" title="点击直达工作台查看原片">${escapeHtml(lbl)}</button>`;
+    }).join('')}</div>`;
+  };
+
+  bodyEl.innerHTML = `
+    <div class="vp-kpi-strip">
+      <div class="vp-kpi-card">
+        <span class="vp-kpi-label">中位视频时长</span>
+        <span class="vp-kpi-val">${rhy.median_total_dur_sec || 0}s</span>
+        <span class="vp-kpi-sub">中位 ${rhy.median_scene_count || 0} 镜</span>
+      </div>
+      <div class="vp-kpi-card">
+        <span class="vp-kpi-label">中位单镜时长</span>
+        <span class="vp-kpi-val">${rhy.median_cut_sec || 0}s</span>
+        <span class="vp-kpi-sub">快切(&lt;1.5s) 占 ${rhy.fast_cut_ratio_pct || 0}%</span>
+      </div>
+      <div class="vp-kpi-card">
+        <span class="vp-kpi-label">前 3 秒切镜数</span>
+        <span class="vp-kpi-val">${h3.median_cuts_in_3s || 0} 镜</span>
+        <span class="vp-kpi-sub">均值 ${h3.avg_cuts_in_3s || 0} 镜</span>
+      </div>
+      <div class="vp-kpi-card">
+        <span class="vp-kpi-label">精准前 3 秒字数</span>
+        <span class="vp-kpi-val">${h3.median_chars_in_3s || 0} 字</span>
+        <span class="vp-kpi-sub">均值 ${h3.avg_chars_in_3s || 0} 字</span>
+      </div>
+      <div class="vp-kpi-card">
+        <span class="vp-kpi-label">口播语速密度</span>
+        <span class="vp-kpi-val">${sp.median_cps || 0} 字/秒</span>
+        <span class="vp-kpi-sub">单镜中位 ${sp.median_chars_per_scene || 0} 字</span>
+      </div>
+    </div>
+
+    <div class="vp-grid-2">
+      <div class="vp-section-card">
+        <div class="vp-section-title">
+          <span>① 关键转化节点时机（中位秒数）</span>
+          <span style="font-size: 11px; color: var(--text-tertiary); font-weight: 500;">点击胶囊看原片</span>
+        </div>
+        ${timings.map(t => `
+          <div class="vp-bar-row">
+            <div class="vp-bar-top">
+              <span><strong>${escapeHtml(t.label)}</strong></span>
+              <span>${t.median_sec !== null && t.median_sec !== undefined ? `<strong>第 ${t.median_sec}s</strong>（均值 ${t.avg_sec}s）` : '暂无命中'} · ${t.hit_count}/${t.total_count} 条 (${t.hit_ratio_pct}%)</span>
+            </div>
+            <div class="vp-bar-track"><div class="vp-bar-fill" style="width: ${Math.min(100, t.hit_ratio_pct || 0)}%;"></div></div>
+            ${renderExChips(t.examples, true)}
+          </div>
+        `).join('')}
+      </div>
+
+      <div class="vp-section-card">
+        <div class="vp-section-title">
+          <span>② 高频爆款脚本结构公式</span>
+          <span style="font-size: 11px; color: var(--text-tertiary); font-weight: 500;">按命中占比排序</span>
+        </div>
+        ${formulas.length ? formulas.map(f => `
+          <div class="vp-bar-row">
+            <div class="vp-bar-top">
+              <span><strong>${escapeHtml(f.formula)}</strong></span>
+              <span>${f.count}/${data.sample_count} 条 (${f.ratio_pct}%)</span>
+            </div>
+            <div class="vp-bar-track"><div class="vp-bar-fill" style="width: ${Math.min(100, f.ratio_pct || 0)}%;"></div></div>
+            ${renderExChips(f.examples, false)}
+          </div>
+        `).join('') : '<div style="font-size:12px;color:var(--text-tertiary);">样本标签较少，建议先对所选视频执行 AI 打标。</div>'}
+      </div>
+    </div>
+
+    <div class="vp-grid-2">
+      <div class="vp-section-card">
+        <div class="vp-section-title"><span>③ 前 3 秒开头画面 &amp; 文案打法</span></div>
+        <div style="font-size:11.5px;color:var(--text-secondary);font-weight:600;">首镜高频画面：</div>
+        ${openVis.length ? openVis.map(v => `
+          <div class="vp-bar-row">
+            <div class="vp-bar-top"><span>${escapeHtml(v.tag)}</span><span>${v.count}/${data.sample_count} 条 (${v.ratio_pct}%)</span></div>
+            <div class="vp-bar-track"><div class="vp-bar-fill" style="width:${Math.min(100, v.ratio_pct || 0)}%;"></div></div>
+          </div>
+        `).join('') : '<div style="font-size:12px;color:var(--text-tertiary);">暂无数据</div>'}
+        <div style="font-size:11.5px;color:var(--text-secondary);font-weight:600;margin-top:4px;">前 3 秒高频文案类型：</div>
+        ${openScr.length ? openScr.map(v => `
+          <div class="vp-bar-row">
+            <div class="vp-bar-top"><span>${escapeHtml(v.tag)}</span><span>${v.count}/${data.sample_count} 条 (${v.ratio_pct}%)</span></div>
+            <div class="vp-bar-track"><div class="vp-bar-fill" style="width:${Math.min(100, v.ratio_pct || 0)}%;"></div></div>
+          </div>
+        `).join('') : '<div style="font-size:12px;color:var(--text-tertiary);">暂无数据</div>'}
+      </div>
+
+      <div class="vp-section-card">
+        <div class="vp-section-title"><span>④ 三段剪辑节奏 &amp; 高频特效</span></div>
+        <div class="vp-bar-row">
+          <div class="vp-bar-top"><span>前 3 秒中位镜长</span><strong>${phase.opening_3s || 0}s / 镜</strong></div>
+          <div class="vp-bar-top"><span>前半段中位镜长</span><strong>${phase.first_half || 0}s / 镜</strong></div>
+          <div class="vp-bar-top"><span>后半段中位镜长</span><strong>${phase.second_half || 0}s / 镜</strong></div>
+        </div>
+        <div style="font-size:11.5px;color:var(--text-secondary);font-weight:600;margin-top:6px;">镜头内高频后期特效：</div>
+        ${vfxList.length ? vfxList.map(v => `
+          <div class="vp-bar-row">
+            <div class="vp-bar-top"><span>✨ ${escapeHtml(v.vfx)}</span><span>${v.count}/${data.sample_count} 条 (${v.ratio_pct}%)</span></div>
+            ${renderExChips(v.examples, true)}
+          </div>
+        `).join('') : '<div style="font-size:12px;color:var(--text-tertiary);">所选样本暂未检出明显后期特效（新拆解或点击重打标后自动识别）。</div>'}
+      </div>
+    </div>
+
+    <div class="vp-section-card">
+      <div class="vp-section-title">
+        <span>⑤ 精准前 3 秒钩子原句精选（0–3.0s · 点击直达原片工作台）</span>
+      </div>
+      <div class="vp-hook-list">
+        ${hookSamples.map(h => `
+          <div class="vp-hook-item" onclick="openVideoFromViralPattern('${escapeJsString(h.job_id || '')}')">
+            <div class="vp-hook-quote">「${escapeHtml(h.hook_text)}」</div>
+            <div class="vp-hook-meta">
+              <span>🎬 ${escapeHtml(h.video_name || '')}</span>
+              ${h.likes ? `<span>👍 ${escapeHtml(h.likes)}</span>` : ''}
+              <span>前3秒 ${h.cuts_in_3s} 镜 · ${h.hook_chars} 字</span>
+              ${h.first_visual ? `<span>首镜：${escapeHtml(h.first_visual)}</span>` : ''}
+              ${h.first_script ? `<span>类型：${escapeHtml(h.first_script)}</span>` : ''}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+async function copyViralPatternsForAi() {
+  const d = _lastViralPatternsReport;
+  if (!d || !d.sample_count) return;
+  const h3 = d.hook_3s || {};
+  const rhy = d.editing_rhythm || {};
+  const sp = d.speech_density || {};
+  const phase = rhy.phase_median_sec || {};
+  const lines = [
+    `【SceneGIF 多视频爆款规律分析报告｜样本数：${d.sample_count} 条】`,
+    `请基于以下真实爆款样本规律，结合我的默认产品档案（可先调用 list_product_profiles 核对卖点与禁用词），为我输出 3 版不同前3秒钩子的可拍新脚本（严格控制每镜字数在语速容量内，定稿后调用 save_new_script 保存）：`,
+    ``,
+    `1. 剪辑节奏与口播密度`,
+    `- 中位总时长：${rhy.median_total_dur_sec}s · 中位镜数：${rhy.median_scene_count} 镜 · 中位单镜：${rhy.median_cut_sec}s（快切<1.5s 占 ${rhy.fast_cut_ratio_pct}%）`,
+    `- 三段镜长：前3秒 ${phase.opening_3s}s/镜 → 前半段 ${phase.first_half}s/镜 → 后半段 ${phase.second_half}s/镜`,
+    `- 口播语速：中位 ${sp.median_cps} 字/秒 · 精准前3秒中位 ${h3.median_chars_in_3s} 字（${h3.median_cuts_in_3s} 镜）· 单镜中位 ${sp.median_chars_per_scene} 字`,
+    ``,
+    `2. 关键转化节点中位时机`,
+    ...(d.key_timings || []).filter(t => t.median_sec !== null).map(t => `- ${t.label}：第 ${t.median_sec}s（命中 ${t.hit_count}/${t.total_count} 条，${t.hit_ratio_pct}%）`),
+    ``,
+    `3. 高频爆款结构公式`,
+    ...(d.structure_patterns || []).slice(0, 4).map(f => `- ${f.formula}（${f.count}/${d.sample_count} 条，${f.ratio_pct}%）`),
+    ``,
+    `4. 精选前 3 秒钩子原句`,
+    ...(h3.hook_samples || []).slice(0, 6).map((h, i) => `${i + 1}. 「${h.hook_text}」（${h.video_name}${h.likes ? ` · 👍${h.likes}` : ''}）`),
+  ];
+  copyToClipboard(lines.join('\n'), '📊 已复制品类爆款规律提示词，可直接发给 AI 写新脚本！');
+}
+
+// Warm up SceneGIF MCP status & AI scripts count badge right after startup
+setTimeout(() => {
+  refreshMcpStatus();
+  refreshMcpScripts();
+}, 650);
